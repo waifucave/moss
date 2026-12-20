@@ -1,7 +1,11 @@
 import JavaScriptCore
 import SwiftUI
 
-/// Run the same seeded cuts as the desktop once per identity. Only paths and numbers
+extension EnvironmentValues {
+    @Entry var personalShard: ShardDesign? = nil
+}
+
+/// Generate the same personal cut as the desktop. Only paths and numbers
 /// cross into Swift. Canvas draws every frame, including the system tab label images.
 @MainActor
 final class ShardLibrary {
@@ -13,7 +17,7 @@ final class ShardLibrary {
         struct Recipe: Decodable {
             struct Piece: Decodable { let d: String; let out: [Double] }
             struct Still: Decodable { let pieces: [String] }
-            let seam, back: String
+            let shape, seam, back: String
             let pieces: [Piece]
             let tiny, small, mid: Still
             let reach, turnDegrees, breathSeconds, staggerSeconds: Double
@@ -42,18 +46,22 @@ final class ShardLibrary {
         guard let url = Bundle.module.url(forResource: "shard-bots", withExtension: "js"),
               let source = try? String(contentsOf: url, encoding: .utf8) else { return }
         context.evaluateScript(source.replacingOccurrences(of: "\nexport ", with: "\n") +
-            "\nfunction cutForPhone(id) { return JSON.stringify(makeBot(id)); }")
+            "\nfunction cutForPhone(id, options) { return JSON.stringify(makeBot(id, options)); }")
     }
 
-    /// Mirrors the desktop kit’s DEFAULT_SHARD until the phone reads the account design.
-    func personalCut(stillSize: CGFloat?) -> Cut? {
-        cut("session-5", stillSize: stillSize)
-    }
+    // The native tab row creates its image in a detached ImageRenderer, outside
+    // SwiftUI's environment. Keep only the current account's committed design.
+    var tabDesign = ShardDesign.standard
 
-    private func cut(_ id: String, stillSize: CGFloat?) -> Cut? {
-        let key = "\(stillSize ?? 0):\(id)" as NSString
+    func personalCut(stillSize: CGFloat?, design: ShardDesign? = nil) -> Cut? {
+        let design = design ?? tabDesign
+        let key = "\(stillSize ?? 0):\(design.shape ?? ""):\(design.pieces ?? 0):\(design.seam ?? ""):\(design.seed)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        guard let json = context.objectForKeyedSubscript("cutForPhone")?.call(withArguments: [id])?.toString(),
+        var options: [String: Any] = [:]
+        if let shape = design.shape { options["shape"] = shape }
+        if let pieces = design.pieces { options["pieces"] = pieces }
+        if let seam = design.seam { options["seam"] = seam }
+        guard let json = context.objectForKeyedSubscript("cutForPhone")?.call(withArguments: [design.seed, options])?.toString(),
               let recipe = try? JSONDecoder().decode(Cut.Recipe.self, from: Data(json.utf8)),
               let value = try? Cut(recipe, stillSize: stillSize) else { return nil }
         cache.setObject(value, forKey: key)
@@ -67,17 +75,22 @@ struct ShardFrame: View {
     var working = false
     let size: CGFloat
     let time: Double?
+    var previewMood: ShardMood? = nil
+    @Environment(\.personalShard) private var design
 
     var body: some View {
-        let cut = ShardLibrary.shared.personalCut(stillSize: time == nil ? size : nil)
-        let asleep = row?.motion == .ended
+        let cut = ShardLibrary.shared.personalCut(stillSize: time == nil ? size : nil, design: design)
         let asking = waiting || row?.badge == .needsYou
+        let mood: ShardMood = previewMood ?? (row?.motion == .ended ? .asleep : asking ? .idle : working ? .working : row?.motion == .running ? .thinking : .idle)
+        let asleep = mood == .asleep
         Canvas { context, bounds in
             guard let cut else { return }
             let r = cut.recipe
             let t = time ?? 0
-            let thinking = !asking && row?.motion == .running
-            let busy = working && !asking
+            let thinking = mood == .thinking
+            let busy = mood == .working
+            let done = t.truncatingRemainder(dividingBy: 3.4) / 3.4
+            func easeOut(_ x: Double) -> Double { 1 - pow(1 - min(1, max(0, x)), 2) }
             func pulse(_ period: Double, _ offset: Double = 0) -> Double {
                 (1 - cos((t + offset) * 2 * .pi / period)) / 2
             }
@@ -85,7 +98,10 @@ struct ShardFrame: View {
             context.translateBy(x: bounds.width / 2, y: bounds.height / 2)
             context.scaleBy(x: scale, y: scale)
             if asleep { context.rotate(by: .degrees(-13)) }
-            else if time != nil && !thinking && !busy {
+            else if time != nil && mood == .done {
+                let peak = done < 0.21 ? easeOut((done - 0.15) / 0.06) : 1 - easeOut((done - 0.21) / 0.09)
+                context.scaleBy(x: 1 + peak * 0.06, y: 1 + peak * 0.06)
+            } else if time != nil && mood == .idle {
                 if r.whole == "rock" {
                     context.translateBy(x: 0, y: 300)
                     context.rotate(by: .degrees(8 * pulse(2.6) - 4))
@@ -104,6 +120,10 @@ struct ShardFrame: View {
                     let reach, turn: Double
                     if asleep {
                         reach = 4 * pulse(7.5); turn = 0
+                    } else if mood == .done {
+                        let p = easeOut(done / 0.15)
+                        reach = done < 0.15 ? 62 - 65 * p : -3 * (1 - easeOut((done - 0.15) / 0.07))
+                        turn = sign * 8 * (1 - p)
                     } else if busy {
                         let phase = (t + 2 - j * 0.5).truncatingRemainder(dividingBy: 2)
                         reach = phase < 0.52 ? 11 * (1 - cos(phase * 2 * .pi / 0.52)) : 0
@@ -127,8 +147,8 @@ struct ShardFrame: View {
         .frame(width: size, height: size)
         .opacity(asleep && time == nil ? 0.65 : 1)
         .overlay(alignment: .bottomTrailing) {
-            if asking || row?.status == .failed {
-                Circle().fill(asking ? Theme.waiting : Color(uiColor: .systemRed))
+            if asking || row?.status == .failed || working || row?.motion == .running {
+                Circle().fill(asking ? Theme.waiting : row?.status == .failed ? Color(uiColor: .systemRed) : Color.primary)
                     .frame(width: 7, height: 7)
                     .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
             }

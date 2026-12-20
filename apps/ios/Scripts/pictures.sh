@@ -97,6 +97,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS chat-files -screen conversation -scenario replyFiles -open alpha -settingsTab files
   shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
+  shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE chat-home -screen home
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments

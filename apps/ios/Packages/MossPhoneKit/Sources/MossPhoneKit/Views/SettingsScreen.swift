@@ -52,7 +52,7 @@ public struct SettingsScreen: View {
                                   onHelp: { helpEntry = $0 }, onDone: onDone)
                 } else { firstPage }
             }
-                .navigationDestination(isPresented: $previewShard) { ShardPreview() }
+                .navigationDestination(isPresented: $previewShard) { ShardCreator(model: model) }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
@@ -149,11 +149,28 @@ public struct SettingsScreen: View {
         } message: { pending in
             Text("Change \(pending.entry.title) to \(pending.choice.title)?")
         }
-        .task { await model.run() }
+        .task {
+            // Code observes the account setting while its main window is open.
+            if model.app == .code { await model.load() } else { await model.run() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && model.loadedSettings { Task { await model.reloadSettings() } }
         }
         .tint(Theme.accent)
+    }
+
+    private var shardRow: some View {
+        Button { previewShard = true } label: {
+            HStack(spacing: 14) {
+                ShardFrame(size: 28, time: nil).environment(\.personalShard, model.shardDesign)
+                Text("Shard")
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.subtle)
+            }.frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Shard")
+        .accessibilityIdentifier("settings-shard")
     }
 
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
@@ -163,19 +180,7 @@ public struct SettingsScreen: View {
                 Section {
                     tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
                 }
-                if model.app == .code {
-                    Button { previewShard = true } label: {
-                        HStack(spacing: 14) {
-                            ShardFrame(size: 28, time: nil)
-                            Text("Shard")
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(Theme.subtle).accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings-shard")
-                }
+                if model.app == .code { shardRow }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
                         ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
@@ -303,6 +308,7 @@ public struct SettingsScreen: View {
                             SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
                                 .id(entry.id)
                         }
+                        if id == "appearance", model.app == .code { shardRow }
                         if id == "appearance", appName == "MOSS" {
                             AppIconPickerRow()
                         }

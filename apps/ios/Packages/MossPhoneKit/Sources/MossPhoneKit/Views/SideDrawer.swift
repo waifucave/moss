@@ -3,6 +3,7 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var drawerFacesPaused = false
+    @Entry var drawerCoversPage = false
 }
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
@@ -161,9 +162,10 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .accessibilityIdentifier("sidebar")
                         .opacity(reduceMotion && !displayedOpen ? 0 : 1)
                         .zIndex(reduceMotion ? 2 : 0)
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .identity, removal: .opacity))
                 }
                 content
+                    .environment(\.drawerCoversPage, open)
                     .allowsHitTesting(!open)
                     .accessibilityHidden(open)
                     .background(Color(uiColor: .systemBackground))

@@ -55,12 +55,12 @@ struct SessionMap: View {
                     Button { open(row) } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
-                                AgentMarkView(backend: row.backend, size: 22).grayscale(1)
+                                ShardFrame(size: 22, time: nil)
                                 Text(row.title ?? "Untitled").font(.headline).fadesWhenLong(wrapLines: 1)
                                 Spacer(minLength: 0)
                                 StateDot(state: row.badge.rawValue)
                             }
-                            Text(row.model ?? AgentLook.of(row.backend).name).font(.subheadline).fadesWhenLong(wrapLines: 1)
+                            Text([AgentLook.of(row.backend).name, row.model].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).fadesWhenLong(wrapLines: 1)
                             Text(row.computer).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                         }
                         .padding(12).frame(width: 206, height: 100)

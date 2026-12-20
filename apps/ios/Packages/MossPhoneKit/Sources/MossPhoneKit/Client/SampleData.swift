@@ -568,6 +568,9 @@ public enum SampleData {
                             SettingChoice(value: .text("system"), title: "System"),
                         ],
                         value: .text("system"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: ShardDesign.setting, section: "appearance", title: "Shard",
+                                  apps: ["moss-code"], kind: "text", value: .text("session-5"),
+                                  belongs: .person, change: .yes, asOf: studioAt),
                     SettingsEntry(
                         id: "plugin:moss/settings.appearance.textSize", section: "appearance", title: "Text size",
                         help: "Base text size in points.",

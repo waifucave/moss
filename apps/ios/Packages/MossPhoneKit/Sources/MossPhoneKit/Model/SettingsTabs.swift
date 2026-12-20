@@ -78,8 +78,8 @@ extension SettingsModel {
             var copy = section
             copy.entries.removeAll {
                 if case .bot = $0.belongs { return true }
-                // Shard has a dedicated preview. Never offer the design JSON in a generic text editor.
-                return $0.id == "plugin:moss/shell.appearance.shard"
+                // Shard has a dedicated editor. Never expose the design as plain text.
+                return $0.id == ShardDesign.setting
             }
             return copy.entries.isEmpty ? nil : copy
         }

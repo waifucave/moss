@@ -182,6 +182,8 @@ public struct MossRoot: View {
     @State private var checked: Bool
     /// The face rail behind the open transcript.
     @State private var railOpen: Bool
+    @State private var railPictures = RailPictures()
+    @Environment(\.colorScheme) private var botScheme
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
     @State private var link: LinkKeeper
@@ -243,6 +245,7 @@ public struct MossRoot: View {
         notices.stopListening()
         link.stop()
         selectedID = nil
+        railPictures = RailPictures()
         searchTarget = nil
         railOpen = false
         showSearch = false
@@ -284,7 +287,7 @@ public struct MossRoot: View {
 
     private func botPage(_ host: PairedComputer) -> some View {
         SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
+            HostRail(pictures: railPictures, model: bots, cards: cards, current: selectedID, metrics: metrics,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
@@ -331,7 +334,10 @@ public struct MossRoot: View {
     public var body: some View {
         Group {
             if let paired {
+                let previews = RailPictures.Request(bots: (bots.pinned + bots.others).prefix(16).map(\.bot),
+                                                    dark: botScheme == .dark, active: scenePhase == .active)
                 botPage(paired)
+                .task(id: previews) { await railPictures.preload(previews) }
                 #if DEBUG
                 .overlay(alignment: .bottom) {
                     if !real && FaceProbe.shared.enabled { FaceProbeLabel() }
@@ -485,6 +491,7 @@ public struct MossCodeRoot: View {
     /// The tab bar, its sheets, and the grace the app asks for when it is put away.
     @State private var bar: TabBarModel
     @State private var previewShard: Bool
+    @State private var tabShard = ShardDesign.standard
     @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
@@ -547,6 +554,9 @@ public struct MossCodeRoot: View {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
         bar.stop()
+        tabShard = .standard
+        ShardLibrary.shared.tabDesign = .standard
+        settings = SettingsModel(client: client, app: .code)
         sessions.stopListening()
         cards.stopListening()
         notices.stopListening()
@@ -625,10 +635,20 @@ public struct MossCodeRoot: View {
                     .toolbarVisibility(.hidden, for: .tabBar)
                 } label: { Image(systemName: "desktopcomputer").accessibilityLabel("Environments") }
             }
+            // Recreate only the cached native icon row on a design change.
+            .transformEnvironment(\.phoneTabRow) { [tabShard] row in
+                if let original = row { row = AnyView(original.id(tabShard)) }
+            }
             .phoneTabs($tab, items: CodeTab.icons, shardChoice: .home)
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
+        .task(id: paired.id) { await settings.run() }
+        .onChange(of: settings.shardDesign, initial: true) { _, value in
+            ShardLibrary.shared.tabDesign = value
+            tabShard = value
+        }
+        .environment(\.personalShard, settings.shardDesign)
         .task {
             guard launch.cycleDrawer else { return }
             while !Task.isCancelled {
@@ -680,6 +700,8 @@ public struct MossCodeRoot: View {
     @ViewBuilder private func conversation(_ s: SessionRow) -> some View {
         let model = s.id == path.last?.id ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : (bar.keptConversation(s.id) ?? bar.conversation(for: s))
         ConversationScreen(model: model, cards: cards)
+            .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
+            .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
             .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }))
     }
@@ -697,7 +719,7 @@ public struct MossCodeRoot: View {
         // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.
         case .background: link.wentToBackground()
         // Back: give the time back and dial at once; the core follows every bar session again from its last event.
-        case .active: Task { await link.returnedToFront() }
+        case .active: Task { await link.returnedToFront(); await settings.reloadSettings() }
         default: break
         }
     }
@@ -708,7 +730,7 @@ public struct MossCodeRoot: View {
         Group {
             if let paired {
                 living(pairedBody(paired), paired)
-                .sheet(isPresented: $previewShard) { NavigationStack { ShardPreview() } }
+                .sheet(isPresented: $previewShard) { NavigationStack { ShardCreator(model: settings) } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
