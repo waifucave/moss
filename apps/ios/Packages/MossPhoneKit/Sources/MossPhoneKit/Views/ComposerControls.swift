@@ -122,17 +122,18 @@ struct ModelEffortLabel: View {
     }
 }
 
-/// The session's approval level shown by its own icon (the levels sheet's: eye, hand, shield with a check, clipboard, shield with a
-/// mark), amber only at the widest level. With no level this phone knows, a plain shield that says the session follows its computer's.
+/// The shield uses the shard seam for levels that allow edits without asking.
 struct PermissionButton: View {
+    @Environment(\.personalShard) private var design
     let level: PermissionLevel?
     var computerName: String?
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: level?.symbol ?? "shield")
+            Image(systemName: level?.isWidest == true ? "exclamationmark.shield" : "shield")
                 .font(.body.weight(.medium))
-                .foregroundStyle(level?.isWidest == true ? Theme.waitingText : Color.primary)
+                .foregroundStyle(level == .automatic || level == .acceptEdits
+                                 ? (design?.seam.map { Theme.color(hex: $0) } ?? Theme.waitingText) : Color.primary)
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .frame(width: 44, height: 44).contentShape(.circle)
         }

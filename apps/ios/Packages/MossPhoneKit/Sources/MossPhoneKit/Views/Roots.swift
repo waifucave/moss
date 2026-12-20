@@ -24,6 +24,7 @@ public struct AppLaunch {
             case "seenSpacing": l.scenario = .seenSpacing
             case "headerFade": l.scenario = .headerFade
             case "replyFiles": l.scenario = .replyFiles
+            case "codeLayout": l.scenario = .codeLayout
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn
             case "unpaired": l.scenario = .unpaired
@@ -689,11 +690,29 @@ public struct MossCodeRoot: View {
                         onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
+                        client: client, onClose: { sidebarOpen = false },
+                        onProject: { row in
+                            newSession.typedFolder = ""
+                            newSession.pickedFolder = row.root
+                            newSession.environment = row.computer
+                            path = []
+                            tab = .home
+                            sidebarOpen = false
+                        },
+                        composer: CodeHome(model: newSession, sessions: sessions, client: client, host: paired,
+                                           onOpen: { row, message in
+                                               sidebarOpen = false
+                                               openCreated(row, message)
+                                           }, browsing: true, compact: true),
                         hosts: hostsRail.hosts,
                         onSwitchHost: { host in
                             sidebarOpen = false
                             Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
                         })
+            .phoneTabs(Binding(get: { tab }, set: { destination in
+                tab = destination
+                sidebarOpen = false
+            }), items: CodeTab.icons, shardChoice: .home)
     }
 
     /// A session's conversation, kept by the bar's model (a bar session's stays alive with its scroll place and draft).
@@ -820,22 +839,5 @@ public struct MossCodeRoot: View {
             }
             #endif
         }
-    }
-}
-
-/// A coding session's name over the agent and model it runs, in the bar: each on one line, faded at its end when too long.
-struct SessionTitle: View {
-    let title: String
-    let subtitle: String
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title).font(.headline).fadesWhenLong(wrapLines: 1)
-            if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(subtitle)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("session-title")
     }
 }

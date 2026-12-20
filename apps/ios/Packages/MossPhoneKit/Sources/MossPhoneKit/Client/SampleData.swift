@@ -309,6 +309,27 @@ public enum SampleData {
         ]
     }
 
+    static let codeReview = [
+        ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),
+        ChatMessage(id: "review-response", role: .agent, text: """
+        Start with the **folder picker**. Open a project you used yesterday, then return to the session list.
+
+        1. **Check the title.** A long name should fade before the buttons.
+        2. **Change computers.** Only projects on the chosen computer should appear.
+        3. **Open a session.** Check the folder name under the title.
+
+        **Before sending**
+
+        - Open the keyboard and type a few lines.
+        - Switch tabs and come back to the same draft.
+        - Close the keyboard to see the last answer.
+
+        **Your draft should still be there.** You can repeat these checks with larger text.
+
+        [Review notes](https://example.com/review)
+        """, at: ago(120))
+    ]
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":

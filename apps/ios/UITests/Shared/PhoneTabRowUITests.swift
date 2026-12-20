@@ -9,7 +9,7 @@ final class PhoneTabRowUITests: XCTestCase {
         app.launch()
         let marker = app.descendants(matching: .any)["window-safe-edges"]
         let leading = app.buttons[code ? "sidebar-open" : "drawer-open"]
-        let trailing = app.buttons[code ? "new-session" : "bell"]
+        let trailing = app.buttons[code ? "session-more" : "bell"]
         let tab = app.segmentedControls["phone-tabs"]
         XCTAssertTrue(marker.waitForExistence(timeout: 30))
         XCTAssertTrue(leading.waitForExistence(timeout: 10))
@@ -22,9 +22,16 @@ final class PhoneTabRowUITests: XCTestCase {
         XCTAssertEqual(tab.frame.maxY, CGFloat(edges[1]), accuracy: 3)
         let title = app.descendants(matching: .any)[code ? "session-title" : "bot-top-name"]
         XCTAssertTrue(title.exists)
-        XCTAssertEqual(title.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 2)
-        XCTAssertGreaterThan(title.frame.maxY, leading.frame.maxY)
-        XCTAssertLessThan(title.frame.maxY, leading.frame.maxY + 75)
+        if code {
+            XCTAssertEqual(title.frame.minX, leading.frame.maxX + 12, accuracy: 2)
+            XCTAssertLessThanOrEqual(title.frame.maxX, trailing.frame.minX - 10)
+            XCTAssertEqual(title.frame.midY, leading.frame.midY, accuracy: 2)
+            XCTAssertGreaterThan(title.frame.height, 30)
+        } else {
+            XCTAssertEqual(title.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 2)
+            XCTAssertGreaterThan(title.frame.maxY, leading.frame.maxY)
+            XCTAssertLessThan(title.frame.maxY, leading.frame.maxY + 75)
+        }
     }
 
     func testTapAndDragSelectTheReleaseSlot() {

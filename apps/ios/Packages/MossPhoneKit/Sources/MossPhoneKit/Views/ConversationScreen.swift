@@ -61,6 +61,7 @@ public struct ConversationScreen: View {
     }
 
     public var body: some View {
+        let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let newestUser = model.messages.last { $0.role == .user }?.id
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -105,6 +106,9 @@ public struct ConversationScreen: View {
                             }
                             #endif
                             .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role))
+                        if m.id == lastAnswer, !m.text.isEmpty {
+                            CodeAnswerActions(message: m)
+                        }
                     }
                     let pending = waitingCards
                     ForEach(pending) { card in
@@ -394,8 +398,8 @@ struct JumpToEnd: View {
 enum ReplyStyle: Equatable {
     case bubbles, fullWidth
     var hasBubble: Bool { self == .bubbles }
-    /// The room between the conversation and the screen's edges: bubbles stand a little further in than full-width answers.
-    var sideMargin: CGFloat { self == .bubbles ? ComposerMetrics.side : 16 }
+    /// The room between the conversation and the screen's edges: the 72 px inset at 3× aligns answers with the resting pill.
+    var sideMargin: CGFloat { self == .bubbles ? ComposerMetrics.side : 24 }
     /// MOSS Code's sessions run full width; a bot's conversation keeps its bubbles.
     static func of(_ kind: ConversationKind) -> ReplyStyle { kind == .codingSession ? .fullWidth : .bubbles }
 }

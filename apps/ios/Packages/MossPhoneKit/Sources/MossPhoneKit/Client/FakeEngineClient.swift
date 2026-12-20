@@ -11,6 +11,7 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case codeLayout
         case replyFiles
         case seenSpacing
         case headerFade
@@ -189,6 +190,18 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "s_alpha#2", role: .bot, text: "", at: SampleData.now - 1000,
                             files: [ChatReplyFile(n: 0, name: "Sketch.png", picture: true, state: "too_large")])
             ]
+        case .codeLayout:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.codeReview
+            if let i = sessionList.firstIndex(where: { $0.id == "c1" }) {
+                sessionList[i].title = "Check the changes to the folder picker and session list"
+                sessionList[i].status = .idle
+            }
+            if let i = sessionList.firstIndex(where: { $0.id == "c5" }) {
+                sessionList[i].computer = "Notebook"
+                sessionList[i].status = .prompting
+            }
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -601,6 +614,9 @@ public actor FakeEngineClient: EngineClient {
 
     public func environmentStates() async throws -> [CodeEnvironment] {
         guard let paired else { return [] }
+        if scenario == .codeLayout {
+            return [CodeEnvironment(name: paired.name, state: "online"), CodeEnvironment(name: "Notebook", state: "online")]
+        }
         return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
     }
 
