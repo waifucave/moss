@@ -110,6 +110,7 @@ export interface RelayRow {
 /** A pairing of this computer with another device (spec §8.1): the code this computer shows (and the text a phone scans) with the time
  *  it stops working, then the step the engine's add card is at. The joining window shows the words for comparison. */
 export interface PairingRow {
+  bot?: string;
   joined?: true;
   /** The short code to enter on the other device, when the engine has one. */
   code?: string;
@@ -373,6 +374,8 @@ export interface BotRecordRow {
   name: string;
   model?: string;
   effort?: string;
+  manageSettings?: boolean;
+  isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
   face?: BotFace;
@@ -385,6 +388,7 @@ export interface BotEdit {
   instructions?: string;
   model?: string | null;
   effort?: string | null;
+  manageSettings?: boolean | null;
   /** `null` is on again (the switch's default). */
   visualAnswers?: boolean | null;
   face?: BotFace | null;

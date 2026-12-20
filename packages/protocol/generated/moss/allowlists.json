@@ -280,6 +280,7 @@
       "app.notify.close",
       "app.ping",
       "app.quit",
+      "app.setupStep",
       "app.show",
       "app.tab.command",
       "app.tab.list",

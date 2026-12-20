@@ -116,6 +116,12 @@ export const SETTINGS_CHOICE_LISTS = ["models"] as const;
 export const SettingsChangedEvent = coreEvent("settings_changed", { computer: ComputerName, ids: z.array(utf16(300, 1)).max(512) });
 
 export const SETTINGS_LIST_METHODS = {
+  appSetupStep: defineMethod({
+    name: "app.setupStep", owner: "J", roles: ["app"], direction: "from-daemon",
+    params: z.object({ bot: BotId, provider: utf16(256, 1).optional(), index: z.number().int().min(0).max(31).optional() }),
+    result: z.object({ ok: z.boolean(), state: utf16(128).optional() }),
+    doc: "Show pairing in the bot conversation or start a provider sign-in in MOSS. Only status comes back.",
+  }),
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ computer: ComputerName.optional() }),

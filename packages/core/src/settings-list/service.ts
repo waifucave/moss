@@ -15,6 +15,7 @@
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
 import { LINK_FEATURE_SETTINGS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
+import { changePolicy } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
@@ -91,7 +92,7 @@ export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: n
   return { ...rest, change, asOf };
 }
 
-const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional() });
+const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional(), byBot: z.boolean().optional() });
 const PeerChoicesParams = z.object({ list: z.string().min(1).max(64) });
 
 export class SettingsList {
@@ -233,22 +234,26 @@ export class SettingsList {
   }
 
   /** One change, for this caller, on the environment that owns the setting. */
-  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
-    const r = (await this.#o.request(c.device, "settings.set", { id: p.id, value: p.value, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
+    const r = (await this.#o.request(c.device, "settings.set", { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
     if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
     return { applied: true, entry: entry.data };
   }
 
   /** One change on this environment. The who-may-change rule (who.ts), the value, then the owning handler. */
-  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     // Judged on the list as it is now (a fresh build), never on a value kept from before.
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    // A cached record can lag a local change. Judge a raise again at its destination.
+    if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
+      throw new ContractError("refused", "The level changed. Read it again before raising it.");
+    }
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;
     const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });

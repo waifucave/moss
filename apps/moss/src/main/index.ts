@@ -376,6 +376,19 @@ function showSettings(section?: "menu-bar"): void {
   if (!headless) void openWindow();
   if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", page); }
 }
+// Only the app handles the pairing code or the sign-in link. Neither is a tool result.
+connection.handle("app.setupStep", async (params) => {
+  const p = params as { bot: string; provider?: string; index?: number };
+  if (!engine.hasBot(p.bot) || headless) return { ok: false };
+  if (!p.provider) return { ok: (await engine.pairBegin(p.bot)).ok };
+  const result = await engine.signIn(p.provider, p.index ?? 0);
+  if ("ok" in result) return { ok: false };
+  if (result.authorizeUrl) {
+    if (!result.authorizeUrl.startsWith("https://")) return { ok: false };
+    await shell.openExternal(result.authorizeUrl);
+  }
+  return { ok: true, state: result.state };
+});
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
   // for stays what it was, the window shown. A bot MOSS doesn't have is refused with words, never guessed (the engine says so).
@@ -1154,6 +1167,7 @@ function wireBridge(): void {
     if (typeof p.name === "string" && p.name.trim() !== "") patch.name = p.name.trim().slice(0, 80);
     if (typeof p.instructions === "string") patch.instructions = p.instructions.slice(0, 200_000);
     for (const k of ["model", "effort"] as const) if (p[k] === null || typeof p[k] === "string") patch[k] = p[k] === null ? null : String(p[k]).slice(0, 200);
+    if (typeof p.manageSettings === "boolean") patch.manageSettings = p.manageSettings;
     if (p.visualAnswers === null || typeof p.visualAnswers === "boolean") patch.visualAnswers = p.visualAnswers;
     if (p.face === null) patch.face = null;
     else if (p.face !== undefined) {

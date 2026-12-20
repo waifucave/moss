@@ -1437,10 +1437,10 @@ export class MossEngine {
   // Pairing (spec §8.1). The engine owns the pairing; this keeps the steps it sends for the page. Adding the device is the engine's
   // sealed card, raised by the engine itself once the other device is in (the join result carries the comparison words, and
   // there is no call that confirms), and so is removing one: the router places each in this window.
-  async pairBegin(): Promise<{ ok: true } | { ok: false; why: string }> {
+  async pairBegin(bot?: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, "Pairing", 15_000);
     if (!r.ok) return r;
-    this.pairingNow = { id: r.value.pairingId, row: { ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
+    this.pairingNow = { id: r.value.pairingId, row: { ...(bot ? { bot } : {}), ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
     this.changed();
     return { ok: true };
   }
@@ -1579,7 +1579,7 @@ export class MossEngine {
     // record the events keep is there (the editor row's flake).
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
-    return { id: b.id, name: textOf(b.name), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault: b.madeBy.kind === "default", manageSettings: b.madeBy.kind === "default" || b.manageSettings === true, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {
