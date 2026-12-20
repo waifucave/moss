@@ -41,7 +41,8 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Unit, options: () -> Unit, pending: Boolean, starting: Boolean) {
+internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Unit, options: () -> Unit, pending: Boolean, starting: Boolean,
+                      newProject: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var agents by remember { mutableStateOf(false) }
@@ -58,7 +59,10 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = { Text("New session", style = MossType.title) },
             navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(Icons.Outlined.Tune, "Session options", onClick = options) })
+            actions = {
+                RoundButton(Icons.Outlined.GroupAdd, "New project", onClick = newProject)
+                RoundButton(Icons.Outlined.Tune, "Session options", onClick = options)
+            })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }) {
@@ -360,7 +364,12 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
                     directory.environments.any { it.name == row.computer && it.state in listOf("offline", "asleep") } -> "Offline"
                     else -> row.badge.text.ifEmpty { "Idle" }
                 }
-                val meta = if (block.agent != null) block.agent.model else listOfNotNull(row?.model, block.effort).joinToString(" · ")
+                val meta = when {
+                    block.agent != null -> block.agent.model
+                    row?.isProjectLead == true -> "Project lead"
+                    row?.codingProject != null -> row.codingProject.name
+                    else -> listOfNotNull(row?.model, block.effort).joinToString(" · ")
+                }
                 Surface(modifier = Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
                     .requiredSize(232.dp, 96.dp).graphicsLayer {
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)

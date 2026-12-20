@@ -54,6 +54,7 @@ public struct AppLaunch {
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
+            case "projects": l.scenario = .projects
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "tabBarMany": l.scenario = .tabBarMany
@@ -505,6 +506,7 @@ public struct MossCodeRoot: View {
     @State private var paired: PairedComputer?
     @State private var showSettings: Bool
     @State private var showNew: Bool
+    @State private var showNewProject = false
     @State private var newSession: NewSessionModel
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
@@ -569,6 +571,9 @@ public struct MossCodeRoot: View {
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
+        #if DEBUG
+        _showNewProject = State(initialValue: !real && launch.scenario == .projects && launch.openID == "create-project")
+        #endif
         _previewShard = State(initialValue: launch.screen == .barEdit || launch.screen == .barIcons)
         if launch.screen == .environments { _tab = State(initialValue: .environments) }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
@@ -596,6 +601,7 @@ public struct MossCodeRoot: View {
         showCards = false
         showNotices = false
         showNew = false
+        showNewProject = false
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
@@ -702,7 +708,13 @@ public struct MossCodeRoot: View {
                     conversation(sessions.sessions.first { $0.id == row.id } ?? row)
                 } else {
                     CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated)
-                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("New project", systemImage: "person.2.badge.plus") { showNewProject = true }
+                                    .accessibilityIdentifier("new-project")
+                            }
+                        }
                 }
             }
         }
@@ -719,7 +731,8 @@ public struct MossCodeRoot: View {
         SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, current: path.last?.id,
                         onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
-                        onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
+                        onNew: { sidebarOpen = false; path = []; tab = .home },
+                        onNewProject: { sidebarOpen = false; showNewProject = true }, onNotices: { showNotices = true },
                         onAddEnvironment: {
                             addEnvironmentModel = settings.pairingModelForAddHost()
                             addingEnvironment = true
@@ -756,7 +769,7 @@ public struct MossCodeRoot: View {
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
-            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }))
+            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
@@ -777,7 +790,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNotices || previewShard }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard }
 
     public var body: some View {
         Group {
@@ -812,6 +825,12 @@ public struct MossCodeRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
+                }
+                .sheet(isPresented: $showNewProject) {
+                    ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
+                        showNewProject = false
+                        if let row { openRow(row) }
+                    }
                 }
                 .sheet(isPresented: $showNew) {
                     NewSessionScreen(model: newSession, onStarted: { id in

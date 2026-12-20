@@ -17,6 +17,7 @@ struct SessionControls {
     let row: SessionRow
     let open: () -> Void
     let create: () -> Void
+    let openSession: (SessionRow) -> Void
 }
 
 extension EnvironmentValues {

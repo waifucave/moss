@@ -170,12 +170,22 @@ public struct ConversationScreen: View {
             }
             .accessibilityIdentifier("conversation-transcript")
             .safeAreaBar(edge: .top, spacing: 0) {
-                ChatHeader(bar: BotTopBar(bot: topBot,
-                    portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
-                    waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                    working: model.turnLine != nil, edge: edges, mood: botMood,
-                    onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                    siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                VStack(spacing: 0) {
+                    ChatHeader(bar: BotTopBar(bot: topBot,
+                        portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
+                        waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
+                        working: model.turnLine != nil, edge: edges, mood: botMood,
+                        onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                    if let controls = sessionControls, let project = controls.row.codingProject {
+                        ProjectMembers(project: project, controls: controls, cards: cards)
+                    }
+                }
+                .background {
+                    if sessionControls?.row.codingProject != nil {
+                        Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    }
+                }
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             }

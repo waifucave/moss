@@ -82,6 +82,7 @@ object Typed {
     }
 
     fun session(r: CRow) = SessionRow(
+        codingProject = r.projectId?.let { id -> r.projectName?.let { name -> CodingProject(id, name) } },
         id = r.id, kind = kind(r.kind), bot = r.bot, parent = r.parent, computer = r.computer, title = r.title, status = status(r.status),
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
@@ -232,7 +233,7 @@ object Typed {
     fun backend(b: CBackend, computer: String?): AgentBackend? {
         if (!b.userStartable) return null
         if (computer != null && b.computers.isNotEmpty() && b.computers.none { it.computer == computer && it.installed }) return null
-        return AgentBackend(b.id, b.name)
+        return AgentBackend(b.id, b.name, b.canOrchestrate)
     }
 
     fun options(o: COptions) = BackendOptions(

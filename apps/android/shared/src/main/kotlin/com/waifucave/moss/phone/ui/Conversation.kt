@@ -136,6 +136,7 @@ fun ConversationScreen(
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
+    onOpenSession: (SessionRow) -> Unit = {},
     sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
     onArchived: () -> Unit = {},
     privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
@@ -218,17 +219,20 @@ fun ConversationScreen(
         if (busy) add(Item.Status)
         privatePrompts.forEach { add(Item.Private(it)) }
     }
-    val list = rememberLazyListState()
+    // Place an already-pending card above the composer in the very first layout, before it
+    // starts accepting taps. A saved reading position, search target or explicit top still wins.
+    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && scrollTo == null
+    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
+    val list = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
+        initialFirstVisibleItemScrollOffset = if (openAtCard) 1_000_000 else 0,
+    )
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
     // A card whose place in the conversation changed (a message came in above it) waits again before it takes a press.
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
-    var lastPlaces by remember { mutableStateOf(cardPlaces) }
-    LaunchedEffect(cardPlaces) {
-        for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
-        lastPlaces = cardPlaces
-    }
-    val emptyRow = model.messages.isEmpty() && model.errorText == null
-    val latest = rememberUpdatedState(rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0))
+    var lastPlaces by remember(model) { mutableStateOf(cardPlaces) }
+    val latest = rememberUpdatedState(itemCount)
     var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
@@ -263,8 +267,19 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision) {
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision, cardPlaces) {
+        // The card list and history can arrive in either order. When the first card arrives
+        // after history, the previous end is still above it. Follow once before the newly
+        // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
+        val firstCards = lastPlaces.isEmpty() && cardPlaces.isNotEmpty()
+        for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
+        lastPlaces = cardPlaces
         if (rows.isEmpty()) return@LaunchedEffect
+        if (firstCards && following && !list.isScrollInProgress && !startsAtTop && scrollTo == null) {
+            waitingCards.forEach(cards::rearm)
+            scrollToEnd()
+            return@LaunchedEffect
+        }
         if (handledSend != model.sentRevision) {
             handledSend = model.sentRevision
             positioned = true
@@ -276,7 +291,15 @@ fun ConversationScreen(
                 val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
                 if (index < 0) return@LaunchedEffect
                 list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
-            } else if (!startsAtTop && !liveCardShown()) scrollToEnd()
+            } else if (!startsAtTop && following && !list.isScrollInProgress) {
+                // History may have landed between the card's first layout and this initial position.
+                // Only complete that move while the buttons are still waiting, and restart their delay.
+                if (!liveCardShown()) scrollToEnd()
+                else if (list.canScrollForward && waitingCards.all { cards.waitLeft(it) > 0L }) {
+                    waitingCards.forEach(cards::rearm)
+                    scrollToEnd()
+                }
+            }
             if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
             positioned = true
             following = !startsAtTop && scrollTo == null && !list.canScrollForward
@@ -312,7 +335,11 @@ fun ConversationScreen(
     // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
     val side = if (bot == null) 24.dp else 22.dp
-    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight()
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
+    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    val showProject = sessions != null && row?.codingProject != null
+    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
+        (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp)
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // Both headers float over the transcript.
@@ -444,7 +471,10 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    else ConversationHeader(model, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else if (row != null) Column(if (showProject) Modifier.background(c.background) else Modifier) {
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
+        if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
+    }
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -532,10 +562,8 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
-    val session = sessions?.sessions?.firstOrNull { it.id == original.id } ?: original
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
@@ -547,7 +575,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, cre
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Open the side panel", onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
             NameText(listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
@@ -567,6 +595,10 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, cre
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
                 })
                 if (sessions != null) {
+                    if (session.isProjectLead) DropdownMenuItem({ Text("Finish project") }, {
+                        menu = false
+                        action = CodeAction.FinishProject
+                    })
                     DropdownMenuItem({ Text("Archive", color = c.destructive) }, { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
                     DropdownMenuItem({ Text("Changes") }, { menu = false; action = CodeAction.Changes })

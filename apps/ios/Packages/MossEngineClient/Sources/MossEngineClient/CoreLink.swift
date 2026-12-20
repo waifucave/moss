@@ -187,6 +187,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
+    func finishProject(session: String) async throws
     /// `models.list`: the models on offer (signed in), and the default.
     func models(session: String?) async throws -> NewBotOptions
     func runCommand(name: String) async throws
@@ -221,6 +222,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
 }
 
 public extension ConnectionLink {
+    func finishProject(session: String) async throws { throw SessionEditUnavailable() }
     func activities(kind: String) async throws -> [PhoneActivity] { throw NotAvailableYet("activity.list") }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }

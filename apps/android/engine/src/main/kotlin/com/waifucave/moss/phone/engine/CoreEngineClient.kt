@@ -1155,13 +1155,27 @@ class CoreEngineClient(
     override suspend fun backends(): List<AgentBackend> = io { c().backends().mapNotNull { Typed.backend(it, treeName) } }
     override suspend fun startOptions(backend: String): BackendOptions = io { Typed.options(c().startOptions(backend, treeName)) }
     override suspend fun recentStart(): RecentStart = io { Typed.recent(c().recentStart()) }
+    override suspend fun memberActivity(session: String): String? = io {
+        c().history(session, null, 16u).items.asReversed().firstNotNullOfOrNull { item ->
+            Typed.message(item, false) { null }?.memberActivityLine
+        }
+    }
+
+    override suspend fun finishProject(session: String) = io {
+        val link = c()
+        ReadBack.afterUncertain({ link.finishProject(session) }, ::uncertain) {
+            link.sessions().firstOrNull { it.id == session && it.projectId == null && it.projectName == null }?.let { Unit }
+        }
+    }
+
     override suspend fun startSession(request: StartRequest): String = io { try {
         val c = c()
         val before = c.sessions().map { it.id }.toSet()
         val calledAt = System.currentTimeMillis()
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
+        val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null)
         ReadBack.afterUncertain(
-            { c.startSession(CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null)) },
+            { request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start) },
             ::uncertain,
         ) { ReadBack.startedSession(before, c.sessions().map(Typed::session), request, calledAt) }
             .also { synchronized(this) { sessionKinds[it] = "coding" } }

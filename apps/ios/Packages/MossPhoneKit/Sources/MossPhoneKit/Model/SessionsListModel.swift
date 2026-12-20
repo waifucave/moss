@@ -16,6 +16,7 @@ public extension SessionRow {
     /// Needs you wins, then what the session is doing (`sessionMotion`).
     var badge: SessionBadge {
         if let n = needsYou, n.total > 0 { return .needsYou }
+        if codingProject != nil && failure != nil && status == .idle { return .failed }
         switch motion {
         case .running: return .running
         case .waiting: return .waiting
@@ -46,6 +47,13 @@ public final class SessionsListModel {
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }
     }
     public var needsYouCount: Int { sessions.reduce(0) { $0 + ($1.needsYou?.total ?? 0) } }
+
+    func finishProject(_ id: String) async throws {
+        try await client.finishProject(session: id)
+        await load()
+    }
+
+    func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
 
     func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {

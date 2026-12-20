@@ -12,6 +12,18 @@ import org.junit.Test
 
 /** After a call that changes state fails without saying whether it happened, the client reads back before anyone retries. */
 class ReadBackTest {
+    @Test fun anUncertainStartCanOnlyRecoverTheMatchingLead() {
+        val plain = row("plain")
+        val lead = row("lead").copy(codingProject = CodingProject("lead", "Store"))
+        val member = lead.copy(id = "api")
+        val project = request.copy(projectName = "Store")
+        val rows = listOf(plain, lead, member)
+        assertEquals("lead", ReadBack.startedSession(emptySet(), rows, project, 1_000_000))
+        assertEquals("plain", ReadBack.startedSession(emptySet(), rows, request, 1_000_000))
+        assertNull(ReadBack.startedSession(setOf("lead"), rows, project, 1_000_000))
+        assertNull(ReadBack.startedSession(emptySet(), rows, project.copy(projectName = "Other"), 1_000_000))
+    }
+
     private class Timeout : Exception("timeout")
     private class Refused : Exception("refused")
     private val uncertain: (Throwable) -> Boolean = { it is Timeout }

@@ -60,6 +60,12 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
+    Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
+    code("project-list", FakeLaunch.of(Screen.search, Scenario.projects)),
+    code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
+    code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
+    Picture("code-project-canvas", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "Canvas"),
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
@@ -384,6 +390,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "finish-project" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Finish project").performClick()
+                }
                 "show-changes", "show-files", "show-patch" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText(if (it == "show-files") "Files" else "Changes").performClick()
@@ -399,7 +409,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

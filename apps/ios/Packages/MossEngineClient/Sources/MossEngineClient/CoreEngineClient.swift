@@ -915,6 +915,15 @@ public actor CoreEngineClient: EngineClient {
         return (messages, page.hasMore ? next : nil)
     }
 
+    public func memberActivity(session: String) async throws -> String? {
+        // Read a small page without attaching a follow or moving this session's paging cursor.
+        let page = try await link().history(session: session, beforeSeq: nil, limit: 16)
+        for event in page.items.reversed() {
+            if case .message(let message) = event.item, let line = message.memberActivityLine { return line }
+        }
+        return nil
+    }
+
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await page(try await link(), bot: nil, session: session, before: before, limit: limit, botSession: botOfSession[session] != nil)
     }
@@ -1131,13 +1140,17 @@ public actor CoreEngineClient: EngineClient {
     public func backends() async throws -> [AgentBackend] { try await link().backends() }
     public func startOptions(backend: String) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: computer?.name) }
     public func recentStart() async throws -> RecentStart { try await link().recentStart() }
+    public func finishProject(session: String) async throws {
+        try await link().finishProject(session: session)
+    }
+
     public func startSession(_ request: StartRequest) async throws -> String {
         var r = request
         // The screens may leave the computer to the client: the one this phone is linked to.
         if r.computer.isEmpty { r.computer = computer?.name ?? "" }
         let c = try await link()
         // An earlier start of the same folder whose answer never came: looked for first, never a second session blindly.
-        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend }) {
+        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
             if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
@@ -1161,7 +1174,12 @@ public actor CoreEngineClient: EngineClient {
     }
     /// A session this request made: new since `before`, in its folder with its agent, started at or after the call (a minute's skew).
     static func started(_ r: StartRequest, in rows: [SessionRow], before: Set<String>, since: Int64) -> String? {
-        rows.first { !before.contains($0.id) && $0.computer == r.computer && $0.root == r.root && $0.backend == r.backend && $0.startedAt >= since - 60_000 }?.id
+        rows.first { row in
+            guard !before.contains(row.id), row.computer == r.computer, row.root == r.root,
+                  row.backend == r.backend, row.startedAt >= since - 60_000 else { return false }
+            if let name = r.projectName { return row.isProjectLead && row.codingProject?.name == name }
+            return row.codingProject == nil
+        }?.id
     }
 
     // MARK: Composer

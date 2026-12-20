@@ -26,8 +26,9 @@ struct SessionMap: View {
     @State private var fit = 0
 
     private var rows: [SessionRow] {
-        sessions.sessions.filter { $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") }
+        let visible = sessions.sessions.filter { $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") }
             .sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }
+        return CodingProject.groups(visible).flatMap(\.rows) + visible.filter { $0.codingProject == nil }
     }
 
 
@@ -48,7 +49,7 @@ struct SessionMap: View {
                         path.addLine(to: b)
                         context.stroke(path, with: .color(Theme.subtle), style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : []))
                     }
-                    for row in blocks { connect(row.parent, row.id, dashed: false) }
+                    for row in blocks { connect(row.codingProject?.id ?? row.parent, row.id, dashed: false) }
                     for link in links.pairs { connect(link.from.session, link.to.session, dashed: true) }
                 }
                 ForEach(blocks) { row in
@@ -61,7 +62,7 @@ struct SessionMap: View {
                                 StateDot(state: row.badge.rawValue)
                             }
                             Text([AgentLook.of(row.backend).name, row.model].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).fadesWhenLong(wrapLines: 1)
-                            Text(row.computer).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                            Text([row.isProjectLead ? "Project lead" : row.codingProject?.name, row.computer].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                         }
                         .padding(12).frame(width: 206, height: 100)
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))

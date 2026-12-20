@@ -671,6 +671,7 @@
       "account.status",
       "activity.list",
       "agent.backends",
+      "agent.finishProject",
       "agent.options",
       "agent.recent",
       "agent.start",

@@ -118,6 +118,26 @@ class CodeEndToEndTest {
             client.setSessionLevel(levelSession, "automatic", true)
             Log.i(TAG, "the level automatic was taken after the confirmation")
 
+            // Exercise the generated Kotlin binding and paired calls through the same engine as the desktop.
+            val coding = client.sessions().first { it.id == levelSession }
+            assertTrue(client.backends().any { it.id == "fake-agent" && it.canOrchestrate })
+            val projectId = client.startSession(StartRequest("fake-agent", coding.computer, requireNotNull(coding.root), projectName = "Store"))
+            val lead = client.sessions().first { it.id == projectId }
+            assertEquals(CodingProject(projectId, "Store"), lead.codingProject)
+            val projectChat = ConversationModel(ConversationModel.Source.OfSession(lead), client)
+            val listeningToLead = launch(Dispatchers.Default) { projectChat.run() }
+            try {
+                eventually("the main agent loaded") { projectChat.offers != null }
+                projectChat.draft = "Check the store"
+                assertTrue(projectChat.send())
+                eventually("the main agent answered") { projectChat.messages.any { it.text == "Coding reply" } && !projectChat.isRunning }
+            } finally { listeningToLead.cancel(); listeningToLead.join() }
+            client.finishProject(projectId)
+            val kept = client.sessions().first { it.id == projectId }
+            assertNull(kept.codingProject)
+            assertEquals(SessionStatus.stopped, kept.status)
+            Log.i(TAG, "Project started, answered, finished and kept its session")
+
             val conv = ConversationModel(ConversationModel.Source.OfSession(row), client)
             val listening = launch(Dispatchers.Default) { conv.run() }
             eventually("the session loaded") { conv.errorText == null && conv.offers != null }

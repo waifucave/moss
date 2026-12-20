@@ -257,6 +257,34 @@ class EngineFlowTests: XCTestCase {
             XCTAssertEqual(row?.level, "ask", "the level shows on the session's row")
             _ = try await client.setSessionLevel(session: sid, level: "automatic", confirmed: true)
             print("IW level: automatic taken after the confirmation")
+
+            // A real paired phone, through the generated bindings and the same desktop daemon.
+            let folder = try XCTUnwrap(row?.root)
+            let environment = try XCTUnwrap(row?.computer)
+            let agents = try await client.backends()
+            XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
+            let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,
+                                                                        root: folder, projectName: "Store"))
+            let startedRows = try await client.sessions()
+            let lead = try XCTUnwrap(startedRows.first { $0.id == projectID })
+            XCTAssertEqual(lead.codingProject, CodingProject(id: projectID, name: "Store"))
+            XCTAssertTrue(lead.isProjectLead)
+            let projectChat = ConversationModel(source: .session(lead), client: client)
+            projectChat.start()
+            try await eventually("the project conversation") { projectChat.offers != nil }
+            projectChat.draft = "Check the store"
+            let sentToLead = await projectChat.send()
+            XCTAssertTrue(sentToLead)
+            try await eventually("the lead's answer") {
+                projectChat.messages.contains { $0.text == "Coding reply" } && !projectChat.isRunning
+            }
+            projectChat.stopListening()
+            try await client.finishProject(session: projectID)
+            let finalRows = try await client.sessions()
+            let kept = try XCTUnwrap(finalRows.first { $0.id == projectID })
+            XCTAssertNil(kept.codingProject)
+            XCTAssertEqual(kept.status, .stopped)
+            print("IW project: paired start, lead conversation, finish and retained session")
         }
 
         if app == .moss {

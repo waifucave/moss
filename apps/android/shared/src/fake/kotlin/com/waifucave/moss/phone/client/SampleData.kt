@@ -424,8 +424,8 @@ object SampleData {
     )
 
     val backends: List<AgentBackend> = listOf(
-        AgentBackend("moss-code", "MOSS Code"), AgentBackend("claude-code", "Claude Code"),
-        AgentBackend("codex", "Codex"), AgentBackend("gemini", "Gemini"), AgentBackend("opencode", "OpenCode"),
+        AgentBackend("moss-code", "MOSS Code", true), AgentBackend("claude-code", "Claude Code", true),
+        AgentBackend("codex", "Codex", true), AgentBackend("gemini", "Gemini", true), AgentBackend("opencode", "OpenCode", true),
     )
 
     /** A model with six efforts, the last "persistent": what the slider's six stops show. */

@@ -11,7 +11,7 @@ import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
 import { MethodError, toMethodError } from "../rpc/handler";
-import { isPhoneCaller } from "../rpc/phone-door";
+import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
 import type { AgentManager } from "./manager";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
@@ -133,7 +133,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     },
     [AGENTS_METHODS.agentFinishProject.name]: async (raw, ctx) => {
       const { session } = parse(AGENTS_METHODS.agentFinishProject, raw);
-      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "Finish the project in MOSS Code.");
+      if (ctx.caller.kind !== "user" || (ctx.caller.client !== "app" && !isPhoneCaller(ctx.caller))) throw new ContractError("refused", "Finish the project in MOSS Code.");
+      requirePairedPhone(ctx.caller, o.phoneMayStart, "finish a project");
       await o.manager.finishProject(session);
       return { ok: true };
     },
@@ -154,7 +155,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       // is still a paired phone with an answer key (read from the registry now, so a revocation ends it), and it names this
       // computer, the one its link reaches: starting on another computer through this one is the desktop's door, not a phone's.
       const fromPhone = isPhoneCaller(ctx.caller);
-      if (p.projectName !== undefined && (fromPhone || ctx.caller.client !== "app" || p.definition !== undefined || !p.projectName.trim())) {
+      if (p.projectName !== undefined && ((!fromPhone && ctx.caller.client !== "app") || p.definition !== undefined || !p.projectName.trim() || /[\r\n]/.test(p.projectName))) {
         throw new ContractError("refused", "Start a named project in MOSS Code with a coding agent.");
       }
       if (fromPhone) {

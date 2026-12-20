@@ -275,7 +275,8 @@ describe("screen.permissions and screen.ask", () => {
     expect(allowedMethods("remote").has("secret.pending")).toBe(true);
     expect(allowedMethods("remote").has("secret.submit")).toBe(true);
     expect(allowedMethods("remote").has("phone.push")).toBe(true);
-    expect(allowedMethods("remote").size).toBe(78); // The prior 73, session.organize and session.files, and the two private entry calls (secret.pending and secret.submit).
+    expect(allowedMethods("remote").has("agent.finishProject")).toBe(true);
+    expect(allowedMethods("remote").size).toBe(79); // The prior 73, session.organize and session.files, the two private entry calls (secret.pending and secret.submit), phone.push and agent.finishProject.
   });
 
   test("permissions reads and never asks; ask asks once and answers what macOS then says", async () => {

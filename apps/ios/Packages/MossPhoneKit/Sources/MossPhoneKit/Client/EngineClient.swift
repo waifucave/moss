@@ -47,6 +47,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
+    /// Preview only. Listing members must never follow or mark their conversations read.
+    func memberActivity(session: String) async throws -> String?
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
 
@@ -71,6 +73,7 @@ public protocol EngineClient: AnyObject, Sendable {
     func startOptions(backend: String) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
+    func finishProject(session: String) async throws
 
     /// The composer's rows: what this conversation or session offers through the doors a phone may call. Nothing offered, no row.
     func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers
@@ -188,6 +191,8 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }

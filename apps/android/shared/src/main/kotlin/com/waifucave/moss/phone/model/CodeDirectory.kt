@@ -42,7 +42,9 @@ data class CanvasLine(val from: String, val to: String, val peer: Boolean)
 data class CanvasGraph(val blocks: List<CanvasBlock>, val lines: List<CanvasLine>)
 
 fun canvasGraph(sessions: List<SessionRow>, bots: List<Bot>, directory: CodeDirectory): CanvasGraph {
-    val rows = sessions.filter { it.archived != true }.sortedWith(compareBy<SessionRow> { it.startedAt }.thenBy { it.id })
+    val rows = sessions.filter { it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.isProjectLead }
+        .thenBy { it.startedAt }.thenBy { it.id })
+    val leads = rows.filter { it.isProjectLead }.mapTo(mutableSetOf()) { it.id }
     val blocks = linkedMapOf<String, CanvasBlock>()
     val botById = bots.associateBy { it.id }
     val sessionKeys = mutableMapOf<String, String>()
@@ -60,13 +62,16 @@ fun canvasGraph(sessions: List<SessionRow>, bots: List<Bot>, directory: CodeDire
     for (row in rows) {
         if (sessionKeys[row.id] != row.id) continue
         val details = directory.details[row.id]
-        val parent = when (details?.starter) {
+        // Layout only. A durable member has no session parent and can have children of its own.
+        val projectLead = row.codingProject?.id?.takeIf { it != row.id && it in leads }
+        val parent = projectLead ?: when (details?.starter) {
             "bot" -> details.parent?.let { botBlock(it) }
             "session" -> details.parent?.let(sessionKeys::get)
             null -> row.parent?.let(sessionKeys::get) ?: row.bot?.takeIf { row.kind == "agent" }?.let { botBlock(it) }
             else -> null
         }
-        blocks[row.id] = CanvasBlock(row.id, row.title?.ifBlank { null } ?: "Untitled", row,
+        val title = if (row.isProjectLead) row.codingProject?.name else row.title
+        blocks[row.id] = CanvasBlock(row.id, title?.ifBlank { null } ?: "Untitled", row,
             parent?.takeUnless { it == row.id }, effort = details?.effort)
         for (agent in details?.agents.orEmpty()) {
             val key = "sub:${row.id}:${agent.id}"

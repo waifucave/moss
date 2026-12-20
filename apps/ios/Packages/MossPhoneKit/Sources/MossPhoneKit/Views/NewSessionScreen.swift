@@ -20,13 +20,27 @@ public struct NewSessionScreen: View {
                 } else if model.loading {
                     Section { DaybreakConnecting(loading: "Loading agents", compact: true, retry: { await model.load() }) }
                 } else {
+                    if model.creatingProject {
+                        Section {
+                            TextField("Project name", text: $model.projectName)
+                                .accessibilityIdentifier("project-name")
+                            LabeledContent("Environment", value: model.hostName)
+                        } footer: {
+                            if model.cleanName.utf16.count > 120 { Text("Use up to 120 characters.") }
+                            else { Text("To use another paired environment, switch in Sessions first.") }
+                        }
+                    }
                     Section {
-                        Picker("Agent", selection: $model.backend) {
+                        Picker(model.creatingProject ? "Main agent" : "Agent", selection: $model.backend) {
                             ForEach(model.backends) { b in
                                 Label { Text(b.name) } icon: { AgentMarkView(backend: b.id, size: 22) }.tag(b.id)
                             }
                         }
                         .pickerStyle(.navigationLink)
+                        if model.creatingProject {
+                            Text(model.backends.isEmpty ? "No project leads available. Check the agents and MOSS version on this environment." : model.leadHint)
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let o = model.options, !o.known {
                             Text("This agent shows its models once the session starts.").font(.footnote).foregroundStyle(.secondary)
                         }
@@ -49,7 +63,7 @@ public struct NewSessionScreen: View {
                                 .pickerStyle(.segmented)
                             }
                         }
-                    } header: { FormHeader("Agent") }
+                    } header: { FormHeader(model.creatingProject ? "Project lead" : "Agent") }
                     Section {
                         ForEach(model.folders, id: \.self) { f in
                             Button {
@@ -69,19 +83,21 @@ public struct NewSessionScreen: View {
                                   prompt: Text("Folder path").foregroundStyle(Theme.subtle), axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
-                    } header: { FormHeader("Folder") } footer: { Text("Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }
+                    } header: { FormHeader("Folder") } footer: { Text(model.creatingProject ? "Choose a recent folder or enter a path relative to your home folder." : "Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }
                     if let e = model.errorText { Section { Label(e, systemImage: "exclamationmark.circle").foregroundStyle(.secondary) } }
                 }
             }
             // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
             // glass Start button, and the contrast audit read its grey against that shadow.
             .contentMargins(.top, 20, for: .scrollContent)
-            .navigationTitle("New session")
+            .navigationTitle(model.creatingProject ? "New project" : "New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(model.creatingProject && model.starting) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") { Task { if let id = await model.start() { onStarted(id) } } }.disabled(!model.canStart)
+                    Button(model.creatingProject ? "Create" : "Start") {
+                        Task { if let id = await model.start() { onStarted(id) } }
+                    }.disabled(!model.canStart)
                 }
             }
             .task {

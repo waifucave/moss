@@ -297,3 +297,28 @@ describe("the folder is validated as the desktop's start validates it, and no lo
     expect(coding(w)).toHaveLength(2);
   });
 });
+
+test("a paired phone can start and finish a project on its environment with the ordinary session level", async () => {
+  const { w, p, methods, start, remembered } = await make({ durableHost: true, warmStart: false, level: "ask" });
+  const { session } = await start(p.caller(), { projectName: " Store ", prompt: "", model: "fake-model-a" });
+  expect(w.host.get(session)).toMatchObject({
+    kind: "coding", backend: "fake", level: "ask", model: "fake-model-a", root: "home/Studio/project1",
+    project: { id: session, name: "Store" },
+  });
+  expect(remembered).toEqual([]);
+  expect(await methods["agent.finishProject"]!({ session }, { caller: p.caller() })).toEqual({ ok: true });
+  expect(w.host.get(session)?.project).toBeUndefined();
+  expect(w.host.get(session)?.status).toBe("stopped");
+});
+
+test("project calls use the live pairing record and the same environment as a phone session", async () => {
+  const { w, p, methods, start, refusal } = await make({ durableHost: true, warmStart: false });
+  const params = { projectName: "Store", prompt: "" };
+  expect(await refusal(p.caller(), { ...params, computer: "Laptop" })).toMatchObject({ code: "refused" });
+  const { session } = await start(p.caller(), params);
+  const caller = p.caller();
+  await p.revoke();
+  expect(await refusal(caller, params)).toMatchObject({ code: "refused" });
+  await expect(methods["agent.finishProject"]!({ session }, { caller })).rejects.toMatchObject({ code: "refused" });
+  expect(w.host.get(session)?.project?.id).toBe(session);
+});
