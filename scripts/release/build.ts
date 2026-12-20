@@ -78,6 +78,7 @@
 // and its BUILD-COMMIT-mac.txt names it a test build, which the release step refuses. Every build checks the marker in
 // the staged core and the app's app.asar: a real build carries neither the label nor the test-only code, a test build
 // both.
+import { stagePreview } from "./preview";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -727,6 +728,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       mkdirSync(staged, { recursive: true });
       copyFileSync(join(root, ...daemonOutput(target).split("/")), join(staged, `moss-core${exe}`));
       copyFileSync(join(root, ...`${LINK_OUTPUT}${exe}`.split("/")), join(staged, `moss-link${exe}`));
+      await stagePreview(root, staged, target);
       // macOS: the cross-computer mount helper (native/mount/macos, Go with cgo), beside the engine; never a package without it.
       if (a.os === "mac") {
         const goV = spawnSync("go", ["version"], { encoding: "utf8", env: mountMacEnv(process.env) as NodeJS.ProcessEnv });
@@ -811,6 +813,16 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (a.os === "mac") rmSync(mossOut, { recursive: true, force: true });
       const mossResources = a.os === "mac" ? resourcesIn(outDir, a.os, MOSS_BOTS_APP) : join(mossOut, "win-unpacked", "resources");
       for (const [label, resources] of [["the built app", resourcesIn(outDir, a.os)], ["the built MOSS", mossResources]] as const) {
+        if (target === "darwin-arm64") {
+          const preview = join(resources, "preview");
+          if (resources === mossResources) {
+            if (existsSync(preview)) throw new Error("Device preview belongs only in MOSS Code");
+          } else {
+            for (const name of readdirSync(join(staged, "preview"))) {
+              if (!readFileSync(join(preview, name)).equals(readFileSync(join(staged, "preview", name)))) throw new Error("The packaged preview file changed: " + name);
+            }
+          }
+        }
         const inApp = bundledBinaryProblems(join(resources, "daemon"), target, { kind: "dist" });
         if (inApp.length > 0) throw new Error(`the package gate, in ${label}: ${inApp.join("; ")}`);
         if (a.os === "win" && windowsMountFileProblems(join(resources, "daemon")).length > 0) throw new Error(`the mount's files, in ${label}: ${windowsMountFileProblems(join(resources, "daemon")).join("; ")}`);

@@ -1,5 +1,8 @@
 // The host half, with fakes only: `outside.run` records what it is asked, the stream source gives baguette's AVCC chunks, and the stream to the
 // panel is a writable that can hold its writes. No Simulator, no baguette.
+import { existsSync, writeFileSync } from "node:fs";
+import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
+import { runPreview, servePreview } from "../host/tools";
 import { describe, expect, test } from "bun:test";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
@@ -87,6 +90,38 @@ describe("the simulators", () => {
       { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "productFamily" },
       { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
     ]);
+  });
+
+  test("a cold boot outlives a layer call and progress checks never issue another boot", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((done) => { finish = done; });
+    const run = fakeRun();
+    const t = make({ run: { calls: run.calls, run: async (program, args, opts) => {
+      if (args?.[1] === "bootstatus") await pending;
+      return run.run(program, args, opts);
+    } } });
+    expect(await t.host.panelBoot({ udid: UDID }, 5)).toEqual({ pending: true });
+    expect(await t.host.panelBoot({ udid: UDID, poll: true }, 5)).toEqual({ pending: true });
+    finish();
+    expect(await t.host.panelBoot({ udid: UDID, poll: true })).toEqual({ ok: true });
+    expect(run.calls.map((c) => c.args[1])).toEqual(["boot", "bootstatus"]);
+    await t.host.dispose();
+  });
+
+  test("a delayed layer keeps the completed boot until it opens or closes, and a lost reply checks state", async () => {
+    const t = make({ graceMs: 10 });
+    const request = { owner: "window", udid: UDID };
+    await t.host.panelBoot(request);
+    await Bun.sleep(35);
+    expect(await t.host.panelBoot({ ...request, poll: true })).toEqual({ ok: true });
+    expect(t.run.calls.map((c) => c.args[1])).toEqual(["boot", "bootstatus"]);
+    await t.host.close(request);
+    await Bun.sleep(35);
+    expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", UDID]);
+    const fresh = make();
+    expect(await fresh.host.panelBoot({ ...request, poll: true })).toEqual({ ok: true });
+    await fresh.host.dispose();
+    expect(fresh.run.calls.some((c) => ["boot", "shutdown"].includes(c.args[1]!))).toBe(false);
   });
 
   test("boot, install and launch go through xcrun simctl, one call each", async () => {
@@ -461,4 +496,40 @@ describe("one picture and input process", () => {
     expect(shutdowns(t)).toEqual([UDID, IPAD]);
     t.streams.release();
   });
+});
+
+test("a coding agent uses the preview server without a panel, including a real image response from the fake command", async () => {
+  let picture = "";
+  const t = make({ run: fakeRun((c) => {
+    if (c.args[1] === "io") {
+      picture = c.args.at(-1)!;
+      writeFileSync(picture, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+    }
+    return simctlAnswer(c);
+  }) });
+  const caller = { currentCaller: async () => ({ sessionId: "agent_test", sessionKind: "coding" as const }) };
+  const responses: Record<string, unknown>[] = [];
+  const transport: McpServerTransport = { start: async () => {}, close: async () => {}, send: async (m) => { responses.push(m); } };
+  await servePreview(transport, t.host, caller);
+  transport.onmessage!({ id: 1, method: "tools/list" });
+  const tools = (responses[0]!.result as { tools: { name: string }[] }).tools;
+  expect(tools.map((d) => d.name)).toEqual(["PreviewDevices", "PreviewBoot", "PreviewInstall", "PreviewLaunch", "PreviewScreenshot", "PreviewTap", "PreviewSwipe", "PreviewType", "PreviewKey"]);
+  const run = (name: string, a = {}) => runPreview(t.host, caller, name, { udid: UDID, ...a });
+  expect(JSON.stringify(await run("PreviewDevices"))).toContain(UDID);
+  await run("PreviewBoot");
+  await run("PreviewInstall", { path: "/tmp/Example.app" });
+  await run("PreviewLaunch", { bundle: "com.example.App" });
+  const shot = await run("PreviewScreenshot", { path: "/tmp/never-use-this.png" });
+  expect(shot.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: expect.stringContaining("iVBOR") });
+  expect(picture).not.toBe("/tmp/never-use-this.png");
+  expect(existsSync(picture)).toBe(false);
+  await run("PreviewTap", { x: 1, y: 1, frameWidth: 1206, frameHeight: 2622 });
+  await run("PreviewSwipe", { fromX: 1, fromY: 1, toX: 1, toY: 10, frameWidth: 1206, frameHeight: 2622 });
+  await run("PreviewType", { text: "hello" });
+  await run("PreviewKey", { code: "Enter" });
+  expect(t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args[0])).toEqual(["tap", "swipe", "type", "key"]);
+  expect(t.run.calls.filter((c) => c.program === XCRUN).map((c) => c.args[1])).toEqual(expect.arrayContaining(["boot", "install", "launch", "io"]));
+  await expect(run("PreviewScreenshot", { udid: "all" })).rejects.toThrow("simulator");
+  await t.host.endAgent("agent_test");
+  expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", UDID]);
 });

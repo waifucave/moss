@@ -102,6 +102,25 @@ const EDITOR = zipOf([{ name: "dist/" }, { name: "dist/index.js", data: "export 
 files.set("/editor.zip", EDITOR);
 
 describe("a fetch", () => {
+  test("a carried archive uses the ordinary stamp offline and a missing copy falls back to fetch", async () => {
+    const home = homeOf();
+    const d = decl("/editor.zip", EDITOR);
+    const s = new PluginDownloads({ home, carriedPreview: home, platform });
+    expect((await s.prepare("preview", "baguette", d)).state).toBe("absent");
+    const file = join(home, d.sha256 + ".tar.gz");
+    writeFileSync(file, EDITOR);
+    expect((await s.prepare("other", "baguette", d)).state).toBe("absent");
+    expect((await s.prepare("preview", "baguette", { ...d, url: "https://dl.test/not-on-server" })).state).toBe("ready");
+    expect(store(home).ready("preview", "baguette", d)).toBe(true);
+    await s.forget("preview");
+    writeFileSync(file, Buffer.alloc(d.size));
+    expect(await s.prepare("preview", "baguette", d)).toMatchObject({ state: "failed", error: expect.stringContaining("SHA-256") });
+    expect(s.ready("preview", "baguette", d)).toBe(false);
+    await s.fetch("preview", "baguette", d);
+    expect(s.ready("preview", "baguette", d)).toBe(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a ready fetch: absent, fetching with bytes so far, ready with its base; its files and stamp are in place", async () => {
     const home = homeOf();
     const s = store(home);

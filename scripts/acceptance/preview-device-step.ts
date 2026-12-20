@@ -8,11 +8,15 @@
 // id and switches the bundled one off, as the conversation copy's row does. The copy is the plugin built as the release builds it (a folder install
 // builds a client load-time and cannot reach the SDK's screen viewer from outside the checkout), with only its id changed.
 //
-// Later steps of this unit (a booted device, the stream, a tap) are further rows after these two, in the same shape.
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+// On runners with an available iOS device, exercise the same panel through its first decoded picture and shutdown.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { cpSync, mkdtempSync, accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OUTSIDE_PROGRAM_LINE, downloadSizeWords } from "../../packages/plugin-sdk/src/manifest/validate";
 import { outsideProgramLabel } from "../../packages/plugin-sdk/src/manifest/servers";
+import { AvccReader, AVCC_TAG } from "../../plugins/preview/shared/avcc";
+import { checkDownloadProgram } from "../../packages/core/src/plugin-downloads/program";
 import { downloadFolder, downloadNameFolder, DOWNLOAD_FILES, DOWNLOAD_STAMP } from "../../packages/core/src/plugin-downloads/paths";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
@@ -31,6 +35,75 @@ const NOT_MAC = "the Simulator's tool is a macOS program, and the download is fo
 /** A hosted runner, and only one: nothing of this unit runs on a person's own computer. */
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted";
+}
+
+// A fresh iOS runtime on a hosted Mac can suspend the entire VM for over a minute.
+// Run the real stream and input check after the desktop processes exit. Only
+// shut down the phone this unit started, and never interact with an existing one.
+export function previewPhone(devices: Record<string, { udid: string; name: string; state: string }[]>) {
+  const phones = Object.entries(devices)
+    .filter(([runtime]) => runtime.includes(".SimRuntime.iOS-"))
+    .sort(([a], [b]) => Number(b.endsWith("iOS-26-5")) - Number(a.endsWith("iOS-26-5")))
+    .flatMap(([, list]) => list.filter((d) => d.name.startsWith("iPhone") && /^[0-9a-f-]{36}$/i.test(d.udid)));
+  return phones.find((d) => d.state === "Booted") ?? phones.find((d) => d.state === "Shutdown" && d.name === "iPhone 17e") ?? phones.find((d) => d.state === "Shutdown");
+}
+
+let helperCopy: string | undefined;
+export async function previewHardwareUnit(): Promise<void> {
+  if (!onRunner() || process.platform !== "darwin" || !helperCopy) return;
+  try {
+    const simctl = (...args: string[]) => promisify(execFile)("/usr/bin/xcrun", ["simctl", ...args], { timeout: 420_000, maxBuffer: 8 * 1024 * 1024 });
+    const result = await simctl("list", "devices", "available", "-j");
+    const phone = previewPhone(JSON.parse(result.stdout).devices);
+    if (!phone || phone.state === "Booted") return;
+    const started = Date.now();
+    await simctl("boot", phone.udid);
+    try {
+      await simctl("bootstatus", phone.udid);
+      row("runtime ready=" + phone.name + " cold_boot_ms=" + (Date.now() - started));
+      const program = join(helperCopy, "Baguette");
+      const input = JSON.stringify({ type: "key", code: "Escape" }) + "\n";
+      const child = Bun.spawn([program, "input", "--udid", phone.udid], { stdin: new TextEncoder().encode(input.repeat(2)), stdout: "pipe", stderr: "inherit" });
+      const end = setTimeout(() => child.kill("SIGKILL"), 180_000);
+      const stdout = await new Response(child.stdout).text();
+      const code = await child.exited;
+      clearTimeout(end);
+      if (code !== 0) fail("Baguette input exited with " + code);
+      if (stdout.trim().split("\n").filter((line) => JSON.parse(line).ok === true).length !== 2) fail("Baguette did not acknowledge both keys");
+      row("input processes=1 acknowledged_keys=2");
+      const opened = Date.now();
+      const stream = Bun.spawn([program, "stream", "--udid", phone.udid, "--format", "avcc", "--fps", "30", "--scale", "1"], { stdout: "pipe", stderr: "inherit", stdin: "pipe" });
+      const limit = setTimeout(() => stream.kill("SIGKILL"), 240_000);
+      try {
+        const reader = stream.stdout.getReader();
+        const avcc = new AvccReader();
+        let config = false, key = false, seed = false;
+        while (!key) {
+          const chunk = await reader.read();
+          if (chunk.done) fail("Baguette ended before a configured key frame (config=" + config + ", seed=" + seed + ")");
+          for (const frame of avcc.push(chunk.value!)) {
+            if (!seed && frame.tag === AVCC_TAG.seed) {
+              seed = true;
+              row("picture jpeg_seed_bytes=" + frame.payload.length + " ms=" + (Date.now() - opened));
+            }
+            if (frame.tag === AVCC_TAG.config && frame.payload.length > 0) config = true;
+            if (config && frame.tag === AVCC_TAG.key && frame.payload.length > 0) key = true;
+          }
+        }
+        row("picture native_avcc_key_ms=" + (Date.now() - opened));
+      } finally {
+        clearTimeout(limit);
+        stream.kill("SIGKILL");
+        await stream.exited;
+      }
+    } finally {
+      await simctl("shutdown", phone.udid);
+      row("runtime shutdown=confirmed");
+    }
+  } finally {
+    if (helperCopy) rmSync(helperCopy, { recursive: true, force: true });
+    helperCopy = undefined;
+  }
 }
 
 // ---- what the plugin's manifest says, read from the tree ----
@@ -318,6 +391,36 @@ async function openPanel(ctx: ExampleCtx, title: string, key: string): Promise<P
   });
 }
 
+// Called only under previewDownloadStep's GitHub-hosted Mac guard. The panel does the
+// boot, stream and shutdown. Never stop a simulator that was already running.
+async function firstPicture(ctx: ExampleCtx) {
+  const count = await inLayer<number>(ctx, "document.querySelectorAll('#pv-device option').length");
+  if (!count) {
+    row("picture unavailable: " + JSON.stringify(await panelState(ctx)));
+    return;
+  }
+  const boot = !!await inLayer(ctx, "!!document.querySelector('[data-preview=boot]')");
+  row("devices count=" + count + " boot_needed=" + boot);
+  const started = Date.now();
+  if (boot) return; // start the dedicated test device once the apps are down
+  {
+    const picture = await until("first decoded Simulator picture", 150_000, async () => {
+      const state = await panelState(ctx);
+      if (state?.problem) fail("preview startup: " + state.problem);
+      return inLayer<string>(ctx, `(() => {
+        const c = document.querySelector("canvas[data-preview=screen]");
+        if (!c?.width || !c.height) return;
+        const r = c.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        return JSON.stringify({ width: c.width, height: c.height, cssWidth: r.width, cssHeight: r.height });
+      })()`);
+    }, () => diagnose(ctx));
+    row("picture ms_including_boot=" + (Date.now() - started) + " " + picture);
+    const p = JSON.parse(picture);
+    if (Math.abs(p.width * p.cssHeight / (p.height * p.cssWidth) - 1) > 0.01) fail("the picture is stretched: " + picture);
+  }
+}
+
 async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: string }, d: PreviewManifest["downloads"][string], title: string): Promise<string> {
   await codingTab(ctx);
   const key = readManifest().contributes.ui[0]?.key ?? fail("the manifest names no panel key");
@@ -356,6 +459,14 @@ async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: strin
   // The plugin has no path that runs the tool for its version (its host half only spawns the stream and runs boot/tap/swipe/type), and the row runs nothing itself.
   row("tool version=not shown");
   if (layout.length > 0) fail(`the unpacked layout differs from the manifest's (root ${d.root ?? "none"}, program ${parsed.path}): ${layout.join("; ")}`);
+  await firstPicture(ctx);
+  // Preserve the approved program and its resources before plugin removal clears
+  // its store. This folder belongs solely to this run on the hosted Mac.
+  if (onRunner() && process.platform === "darwin" && process.env.RUNNER_TEMP) {
+    const checked = checkDownloadProgram(ctx.home, COPY_ID, parsed.name, d.sha256, parsed.path);
+    helperCopy = mkdtempSync(join(process.env.RUNNER_TEMP, "preview-approved-"));
+    cpSync(checked.folder, helperCopy, { recursive: true });
+  }
   await closeOwnPanel(ctx.cdp, title, 30_000, `${COPY_ID}#${key}`);
   await until("the device preview tab closed", 15_000, async () => {
     for (const doc of await treeDocs(ctx.cdp)) {

@@ -42,14 +42,14 @@ export function programDownloadFolders(home: string, pluginId: string, manifest:
   return Object.entries(manifest?.downloads ?? {}).filter(([, d]) => downloadIsFor(d, platform)).map(([name]) => downloadNameFolder(home, pluginId, name));
 }
 
-export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "read" | "program">, o: { platform?: string } = {}): ApiHandlers {
+export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "read" | "program"> & Partial<Pick<PluginDownloads, "prepare">>, o: { platform?: string } = {}): ApiHandlers {
   const platform = o.platform ?? thisPlatform();
   const ownDownload = (ctx: ApiCallContext, args: readonly unknown[]) => ownDownloadFor(ctx, args, platform);
   return {
     "downloads.list": (ctx) => Object.entries(ctx.record.manifest?.downloads ?? {}).filter(([, d]) => downloadIsFor(d, platform)).map(([name]) => name),
     "downloads.status": (ctx, args) => {
       const { name, d } = ownDownload(ctx, args);
-      return store.status(ctx.pluginId, name, d);
+      return store.prepare?.(ctx.pluginId, name, d) ?? store.status(ctx.pluginId, name, d);
     },
     "downloads.fetch": (ctx, args) => {
       const { name, d } = ownDownload(ctx, args);

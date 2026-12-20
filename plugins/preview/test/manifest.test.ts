@@ -56,6 +56,12 @@ describe("moss.json", () => {
     expect(manifest.capabilities ?? []).toEqual([]);
   });
 
+  test("the coding session can use the Mac server without ticking a per-computer server first", () => {
+    const server = JSON.parse(raw).contributes.mcpServers.preview;
+    expect(server).toMatchObject({ type: "host", scope: "agents", when: { os: ["macos"] } });
+    expect(server.perComputer).toBeUndefined();
+  });
+
   test("the stream's program is a spawn the manifest names (host.outside.spawns), the baguette download's file, by the name the host half uses", () => {
     expect(manifest.host.outside?.spawns).toEqual([{ name: "stream", program: BAGUETTE }, { name: "input", program: BAGUETTE }]);
     expect(manifest.host.outside?.spawns).toContainEqual(SPAWNS_ENTRY);

@@ -28,6 +28,7 @@ import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
 import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
+import { tools as PREVIEW_TOOLS } from "../../plugins/preview/host/tools";
 import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
 import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
 import { platformsOff } from "../../packages/core/src/contracts/plugin-registry-rules";
@@ -51,6 +52,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "moss/web/web": WEB_TOOLS.map((t) => t.name),
   "office/office": OFFICE_TOOLS.map((t) => t.name),
   "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
+  "preview/preview": PREVIEW_TOOLS.map((t) => t.name),
   "media/media": MEDIA_TOOLS.map((t) => t.name),
   // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
   // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
@@ -215,7 +217,7 @@ export interface BundledServer { key: string; notOffered?: string; startsHelper?
  *  engine's: `roots.bundle` (a packaged run's copy of the bundle's plugins) for each top plugin it holds, else
  *  `roots.source` (the repository's `plugins/`). */
 export function bundledServers(platform: string = thisPlatform(), roots: { source?: string; bundle?: string } = {}): BundledServer[] {
-  type Entry = { type?: unknown; command?: unknown; args?: unknown; env?: unknown };
+  type Entry = { when?: { os?: string[] }; type?: unknown; command?: unknown; args?: unknown; env?: unknown };
   type M = { availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown>; clients?: unknown; of?: unknown }; contributes?: { mcpServers?: Record<string, Entry> } };
   const source = roots.source ?? PLUGINS;
   const names = (v: unknown): boolean => /\$\{helper(Socket|Data)\}/.test(JSON.stringify(v ?? null));
@@ -254,7 +256,10 @@ export function bundledServers(platform: string = thisPlatform(), roots: { sourc
       : undefined;
     for (const [server, entry] of Object.entries(m.contributes?.mcpServers ?? {})) {
       const starts = (entry.type === "stdio" && hasHelper(id)) || names([entry.command, entry.args, entry.env]);
-      out.push({ key: `${id}/${server}`, ...(why === undefined ? {} : { notOffered: why }), ...(starts ? { startsHelper: true as const } : {}) });
+      // Same server-level platform gate as PluginMcp's host entries, in addition to the plugin's own.
+      const os = platform.startsWith("darwin-") ? "macos" : platform.startsWith("windows-") ? "windows" : "linux";
+      const reason = why ?? (entry.when?.os?.length && !entry.when.os.includes(os) ? "not for this computer (" + platform + ")" : undefined);
+      out.push({ key: `${id}/${server}`, ...(reason === undefined ? {} : { notOffered: reason }), ...(starts ? { startsHelper: true as const } : {}) });
     }
   }
   return out.sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -270,7 +275,11 @@ export function serverToolNamed(name: string, server: string, tool: string): boo
   return false;
 }
 
-const serverOf = (key: string): string => key.slice(key.lastIndexOf("/") + 1);
+// Only the built-in moss tree uses plain names. Other top-level plugins
+// use the engine's plugin-id/server namespace, including the preview bridge.
+export function serverOf(key: string): string {
+  return key.startsWith("moss/") ? key.slice(key.lastIndexOf("/") + 1) : key.replaceAll("/", "-");
+}
 
 /** The smoke, on the code session the run's window opens on (run.ts `uiRowRunners`): every bundled tool but Alpha's stage's,
  *  which is a bot's own (BOTS_ONLY).
@@ -284,7 +293,9 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   // machine. Its tools are checked to be offered, and no call is made.
   const marked = all.filter((s) => s.notOffered !== undefined).map((s) => s.key);
   const servers = all.filter((s) => s.notOffered === undefined).map((s) => s.key);
-  const helperStarting = new Set(all.filter((s) => s.notOffered === undefined && s.startsHelper === true).map((s) => s.key));
+  // Simulator and its input helper run only in the GitHub-hosted preview-device unit.
+  // Like the helper app, check every tool name on the bridge here without invoking it.
+  const offeredOnly = new Set(all.filter((s) => s.notOffered === undefined && (s.startsHelper === true || s.key === "preview/preview")).map((s) => s.key));
   const unknown = servers.filter((s) => SERVERS[s] === undefined);
   if (unknown.length > 0) fail(`a bundled plugin's MCP server this step doesn't call: ${unknown.join(", ")} (add its tools to SERVERS and a harmless call each to INPUTS)`);
   const gone = Object.keys(SERVERS).filter((s) => !servers.includes(s) && !marked.includes(s));
@@ -292,7 +303,7 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   // Alpha's stage server is her own (scope bots, lane MC2's until her figure is a pack): MOSS Code's run calls every other
   // bundled tool in its code session, and her stage's are proved where she has a tab.
   const botsOnly = servers.filter((s) => BOTS_ONLY.has(s));
-  const tools = servers.filter((s) => !BOTS_ONLY.has(s) && !helperStarting.has(s)).flatMap((s) => SERVERS[s] ?? []);
+  const tools = servers.filter((s) => !BOTS_ONLY.has(s) && !offeredOnly.has(s)).flatMap((s) => SERVERS[s] ?? []);
   const unoffered = marked.flatMap((s) => (SERVERS[s] ?? []).map((tool) => ({ server: serverOf(s), tool })));
   const noInput = tools.filter((t) => INPUTS[t] === undefined);
   if (noInput.length > 0) fail(`no harmless call for ${noInput.join(", ")} (add one to INPUTS)`);
@@ -340,13 +351,13 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   // turns sent, deferred or not), and none is called.
   const declared = new Set(ctx.requests().slice(from).flatMap((r) => [...r.tools, ...(((r.body as { tools?: { name: string }[] } | undefined)?.tools) ?? []).map((t) => t.name)]));
   const notCalled: string[] = [];
-  for (const key of helperStarting) {
+  for (const key of offeredOnly) {
     for (const tool of SERVERS[key] ?? []) {
       if ([...declared].some((name) => serverToolNamed(name, serverOf(key), tool))) notCalled.push(`${serverOf(key)}__${tool}`);
-      else problems.push(`${key}'s ${tool} was not offered to the session (its plugin runs here: its helper app is built); it is never called, a call starts the helper app`);
+      else problems.push(`${key}'s ${tool} was not offered to the session (the helper is checked by name only)`);
     }
   }
   if (problems.length > 0) problems.push(`the bridge servers in the requests this step sent: ${serverShapes(ctx)}`);
   if (problems.length > 0) fail(`${problems.join(" | ")}${lines.length > 0 ? ` (the rest: ${lines.join("; ")})` : ""}`);
-  return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x) && !helperStarting.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${helperStarting.size > 0 ? `; offered, not called here (a call starts its helper app): ${notCalled.join(", ")}` : ""}${marked.length > 0 ? `; not offered (not run here): ${all.filter((x) => x.notOffered !== undefined).map((x) => `${x.key} (${x.notOffered})`).join(", ")}` : ""}`;
+  return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x) && !offeredOnly.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${offeredOnly.size > 0 ? `; offered, not called here (helper app or Simulator): ${notCalled.join(", ")}` : ""}${marked.length > 0 ? `; not offered (not run here): ${all.filter((x) => x.notOffered !== undefined).map((x) => `${x.key} (${x.notOffered})`).join(", ")}` : ""}`;
 }

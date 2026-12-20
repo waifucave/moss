@@ -7,10 +7,15 @@ export class Input {
   #writer?: WritableStreamDefaultWriter<Uint8Array>;
   #pending: ((answer: Done) => void)[] = [];
   #closed = false;
+  #starting?: Promise<boolean>;
   #timer?: ReturnType<typeof setTimeout>;
   constructor(private outside: SpawnOutside, readonly udid: string) {}
 
-  async start(): Promise<boolean> {
+  start(): Promise<boolean> {
+    return this.#starting = this.#spawn();
+  }
+
+  async #spawn(): Promise<boolean> {
     try {
       const child = await this.outside.spawn(BAGUETTE, ["input", "--udid", this.udid], { name: "input", restart: true });
       if (this.#closed) return false;
@@ -66,6 +71,7 @@ export class Input {
     this.#closed = true;
     clearTimeout(this.#timer);
     this.#reset();
+    await this.#starting;
     await this.outside.stop("input").catch(() => {});
   }
 }
