@@ -14,14 +14,23 @@ test("Skip from the source chooser asks for no sign-in, pairing or approval", as
   await showWelcome(host, k => k, async (name) => {
     calls.push(name);
     if (name === "welcome.setup") return { ready: false, dismissed: false, providers: [], missing: ["provider","model"] };
+    if (name === "welcome.providers") return { providers: ["other", "opencode-go", "anthropic", "codex-oauth"].map(id => ({
+      id: "moss/model-" + id, name: id, auth: [{ index: 0, method: id === "codex-oauth" ? "oauth-pkce" : "api-key", state: "signed-out" }],
+    })) };
     return undefined;
   }, () => { closed = true; }, undefined, true);
   host.querySelector<HTMLButtonElement>("[data-moss-welcome=begin]")!.click();
-  expect(host.querySelectorAll(".day-choice").length).toBe(3);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  expect([...host.querySelectorAll("[data-moss-provider]")].map(x => x.getAttribute("data-moss-provider")))
+    .toEqual(["moss/model-codex-oauth", "moss/model-anthropic", "moss/model-opencode-go"]);
+  expect(host.querySelector("input[type=search]")).toBeNull();
+  flushSync(() => host.querySelector<HTMLButtonElement>("[data-more-providers]")!.click());
+  expect(host.querySelectorAll("[data-moss-provider]")).toHaveLength(4);
+  expect(host.querySelector("input[type=search]")).not.toBeNull();
   host.querySelector<HTMLButtonElement>("[data-moss-welcome=skip]")!.click();
   await Promise.resolve();
   expect(closed).toBe(true);
-  expect(calls.filter(c => !["welcome.setup", "welcome.sandbox", "welcome.step"].includes(c))).toEqual(["welcome.skip"]);
+  expect(calls.filter(c => !["welcome.setup", "welcome.sandbox", "welcome.step", "welcome.providers"].includes(c))).toEqual(["welcome.skip"]);
   host.remove();
 });
 
@@ -65,13 +74,13 @@ test("the model picker changes effort inline and Use this saves the live shard b
   }, () => {}, undefined, true);
   const click = async (target: string) => { flushSync(() => host.querySelector<HTMLButtonElement>(target)!.click()); await wait(); };
   await click("[data-moss-welcome=next]");
-  const picker = host.querySelector<HTMLSelectElement>("[data-moss-model-picker]")!;
-  expect(picker.closest("[hidden]")).toBeNull();
-  expect(picker.value).toBe(model);
-  const effort = host.querySelector<HTMLSelectElement>("[data-moss-effort]")!;
-  expect(effort.value).toBe("medium");
-  effort.value = "high";
-  effort.dispatchEvent(new Event("change"));
+  const picker = host.querySelector<HTMLButtonElement>("[data-moss-model-picker]")!;
+  expect(picker.dataset.mossDefault).toBe(model);
+  expect(host.querySelector("select")).toBeNull();
+  expect(host.querySelector("[data-guide-effort]")).toBeNull();
+  await click("[data-advanced]");
+  expect(host.querySelector("[data-guide-effort=medium]")?.getAttribute("aria-pressed")).toBe("true");
+  await click("[data-guide-effort=high]");
   await click("[data-moss-welcome=next]");
   await click("[data-moss-welcome=level]");
   expect(host.querySelector("[data-moss-done-model]")).toBeNull();

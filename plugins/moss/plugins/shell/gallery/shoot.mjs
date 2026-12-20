@@ -573,7 +573,7 @@ page.on("console", (m) => {
   problems.push(`console error: ${m.text()} (${m.location().url})`);
 });
 
-await page.goto(pathToFileURL(join(site, "index.html")).href);
+await page.goto(pathToFileURL(join(site, "index.html")).href + "?shoot");
 try {
   await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
 } catch (e) {
@@ -646,7 +646,7 @@ for (const [themeAt, theme] of themes.entries()) {
     const guide = frame.locator("iframe.guide-frame");
     if (id.startsWith("daybreak/") && await guide.count()) {
       await guide.evaluate((el, tone) => {
-        const url = new URL(el.src);
+        const url = new URL(el.dataset.source, document.baseURI);
         url.searchParams.set("theme", tone);
         el.src = url.href;
       }, theme);
@@ -656,6 +656,9 @@ for (const [themeAt, theme] of themes.entries()) {
     }
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
     await page.mouse.move(0, 0);
+    if (id.startsWith("daybreak/code-")) {
+      await frame.locator(".day-hero img").evaluateAll(async images => Promise.all(images.map(img => img.decode())));
+    }
     let tabsAt;
     if (id.startsWith("screen/tabs-")) {
       // The selected tab's shaded shape stands in the bar's room (above its bottom line) with the same gap above and below, and its title's text box is

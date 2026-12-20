@@ -843,8 +843,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       dialog={props.closeFirstProject ? (
         <section className="cl-first-project" role="dialog" aria-modal="true" aria-label="First session">
-          <button type="button" className="cl-new-session__button" data-skip-project="" onClick={props.closeFirstProject}>Skip</button>
-          <NewSession layout="panel" firstProject initialChoice={props.firstChoice} onStarted={session => {
+          <NewSession layout="panel" firstProject onSkip={props.closeFirstProject} initialChoice={props.firstChoice} onStarted={session => {
             props.closeFirstProject?.();
             navigate({ route: "agent", params: { session } });
           }} />

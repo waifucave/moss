@@ -37,6 +37,7 @@ export * from "../channel/index";
 export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
 export { FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
+export { ModelChoice } from "./daybreak/choices";
 export { ShardCreator } from "./shards/ShardCreator";
 export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and

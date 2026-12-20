@@ -2,12 +2,18 @@
 // document. Only the gallery's fixture entry is loaded, never an Electron preload.
 import type { Story } from "./story";
 
-const common = ["welcome", "source", "providers", "sign", "key", "local", "model", "level", "sandbox", "inherit", "join", "relay"];
+const common = ["welcome", "providers", "more", "models", "advanced", "sign", "key", "local", "model", "level", "sandbox", "inherit", "join", "relay"];
 export const guideStories: Story[] = (["bot", "code"] as const).flatMap(app =>
   [...common, ...(app === "bot" ? ["done", "face", "devices"] : ["shard", "project"])].map(step => {
     const title = (app === "bot" ? "MOSS" : "MOSS Code") + " · " + step;
     return {
       id: `daybreak/${app}-${step}`, title, width: 1000, height: 710, subject: ".guide-frame",
-      render: () => <iframe className="guide-frame" loading="lazy" title={title} src={`guide-${app}.html?step=${step}`} />,
+      render: () => {
+        const source = `guide-${app}.html?step=${step}`;
+        // During a shoot load only the guide being photographed, after the
+        // interactive gallery checks have finished with keyboard focus.
+        const shooting = new URLSearchParams(globalThis.location?.search).has("shoot");
+        return <iframe className="guide-frame" loading="lazy" title={title} data-source={source} src={shooting ? undefined : source} />;
+      },
     };
   }));

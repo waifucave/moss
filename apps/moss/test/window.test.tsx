@@ -621,6 +621,10 @@ describe("the setup guide (2026-11-20)", () => {
         row("p/none", []),
       ],
     });
+    expect(r.container.querySelectorAll("[data-setup-provider]")).toHaveLength(3);
+    expect(r.container.querySelector('.day-providers input[type="search"]')).toBeNull();
+    fireEvent.click(r.container.querySelector("[data-more-providers]")!);
+    expect(r.container.querySelector('.day-providers input[type="search"]')).not.toBeNull();
     const ways = (id: string) => r.container.querySelector(`[data-setup-ways='${id}']`)?.textContent ?? null;
     expect(ways("p/oauth")).toBe("Sign in");
     expect(ways("p/custom")).toBe("Sign in");
@@ -734,7 +738,10 @@ describe("the setup guide (2026-11-20)", () => {
     expect(writes).toEqual([]);
     await click("[data-pair-begin]");
     await click("[data-setup=return]");
-    await click("[data-setup=create-choice]");
+    r.rerender(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "level", onClose() {}, onDone() {} }));
+    await act(async () => { await new Promise(res => setTimeout(res, 20)); });
+    await click("[data-setup=level]");
+    expect(r.container.querySelector("[data-setup-step=face]")).not.toBeNull();
     fireEvent.change(r.container.querySelector('[aria-label="Bot name"]')!, { target: { value: "Pip" } });
     await click("[data-shape=drop]");
     await click("[data-color=gold]");
@@ -792,10 +799,12 @@ describe("the setup guide (2026-11-20)", () => {
     });
     const click = async (id: string) => act(async () => { r.container.querySelector<HTMLButtonElement>(`[data-setup=${id}]`)!.click(); await new Promise(res => setTimeout(res, 25)); });
     await click("next");
-    expect(r.container.querySelector<HTMLSelectElement>("[data-setup-model-picker]")?.value).toBe(model);
+    expect(r.container.querySelector("[data-setup-model-picker]")?.getAttribute("data-setup-default")).toBe(model);
+    expect(r.container.querySelector("select")).toBeNull();
     expect(r.container.querySelector("[data-setup=change]")).toBeNull();
-    const effort = r.container.querySelector<HTMLSelectElement>("[data-setup-effort]")!;
-    await act(async () => { effort.value = "high"; effort.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(r.container.querySelector("[data-guide-effort]")).toBeNull();
+    fireEvent.click(r.container.querySelector("[data-advanced]")!);
+    fireEvent.click(r.container.querySelector("[data-guide-effort=high]")!);
     await click("next");
     expect(edits).toEqual([]);
     await click("start");
@@ -835,14 +844,16 @@ describe("the setup guide (2026-11-20)", () => {
     });
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-step=model]")).not.toBeNull();
-    const select = r.container.querySelector("[data-setup-model-picker]") as HTMLSelectElement;
-    // Both added providers are offered, and neither is chosen until the person picks.
-    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual(["", "anthropic/b", "openai/a"]);
-    expect(select.value).toBe("");
-    expect(select.options[0]?.disabled).toBe(true);
+    const summary = r.container.querySelector("[data-setup-model-picker]")!;
+    expect(summary.textContent).toBe("Choose a model");
+    expect(r.container.querySelector("select")).toBeNull();
     expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(true);
+    fireEvent.click(summary);
+    expect([...r.container.querySelectorAll("[data-guide-model]")].map(o => o.getAttribute("data-guide-model"))).toEqual(["anthropic/b", "openai/a"]);
+    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")).toBeNull();
     expect(picked).toEqual([]);
-    await act(async () => { select.value = "openai/a"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    fireEvent.click(r.container.querySelector('[data-guide-model="openai/a"]')!);
+    expect(r.container.querySelector("[data-guide-model]")).toBeNull();
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(picked).toEqual(["openai/a"]);
     expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("MOSS will answer with A through OpenAI.");

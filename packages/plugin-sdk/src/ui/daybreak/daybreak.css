@@ -97,3 +97,63 @@
 .day-guide .day-words li { background:var(--dawn-soft); border-radius:12px; padding:12px; }
 .day-guide .day-words li::marker { color:var(--dawn-gold); }
 .day-art svg { stroke:none; }
+
+/* A fixed reading area keeps the actions within reach as the contents change. */
+.day-guide { --guide-height:min(520px,calc(100dvh - 100px)); }
+.setup.day-guide .setup__card,.day-guide.moss-page {
+  height:var(--guide-height); min-height:0; max-height:var(--guide-height);
+  overflow:hidden; padding-block:0; justify-content:flex-start;
+}
+#moss-page:has(.day-guide) { background:#fcfbf7; }
+@media (prefers-color-scheme:dark) { #moss-page:has(.day-guide) { background:#1c1b19; } }
+.day-guide .day-content,.day-guide .moss-page__body {
+  min-height:0; overflow:auto; flex:1 1 0; display:flex; flex-direction:column; gap:12px;
+  padding:4px; scroll-padding:6px; scrollbar-gutter:stable;
+}
+.day-guide .day-content > *, .day-guide .moss-page__body > * { flex:none; }
+.day-guide .day-footer,.day-guide .moss-page__actions { flex:none; padding:4px; }
+.day-guide .setup__actions,.day-guide .moss-page__actions {
+  display:flex; align-items:center; justify-content:flex-end; padding-top:8px; margin:0;
+}
+.day-guide [data-moss-welcome=skip] { margin-left:auto; }
+.day-guide .moss-page__actions button[data-moss-welcome=skip] { background:none; border-color:transparent; color:var(--dawn-sub); }
+.day-guide .moss-page__status:empty { display:none; }
+.day-guide h1:focus,.day-guide h1:focus-visible { outline:none; box-shadow:none; }
+.day-guide .day-providers,.day-guide .day-results,.day-guide .day-model { display:grid; gap:8px; min-width:0; margin:0; padding:0; }
+.day-guide .day-results { list-style:none; }
+.day-guide .day-results > li { min-width:0; }
+.day-guide .day-results .setup__provider-head,.day-guide .day-results .moss-page__item-head { padding:13px 15px; min-height:60px; font-size:15px; }
+.day-guide button.day-summary {
+  display:flex; align-items:center; justify-content:space-between; width:100%; min-width:0;
+  background:var(--dawn-soft); border:0; border-radius:14px; color:inherit; font:inherit;
+  text-align:start; min-height:48px; padding:13px 15px; gap:10px; overflow-wrap:anywhere;
+}
+.day-summary::after { content:"⌄"; }
+.day-summary[aria-expanded=true]::after { content:"⌃"; }
+.day-guide .day-summary .muted,.day-providers small { color:var(--dawn-sub); }
+.day-guide .day-quiet { justify-self:start; border:none; background:none; color:var(--dawn-sub); font:550 14px/1.35 system-ui; padding:8px 4px; }
+.day-guide .day-quiet:hover { color:var(--dawn-ink); }
+.day-search { display:flex; gap:10px; }
+.day-search input { flex:1; min-width:0; padding:10px 12px; border:1px solid var(--dawn-sub); border-radius:12px; color:inherit; background:var(--dawn-soft); }
+.day-guide .day-options,.day-guide .day-search + .day-results { max-height:225px; overflow:auto; padding:4px; }
+.day-guide .day-options { background:var(--dawn-soft); border-radius:14px; }
+.day-guide .day-options h3 { margin:8px 12px 4px; color:var(--dawn-sub); font:600 12px system-ui; }
+.day-guide .day-options button { display:flex; justify-content:space-between; gap:10px; width:100%; padding:10px 12px; text-align:start; background:none; color:inherit; font:inherit; border:0; border-radius:10px; overflow-wrap:anywhere; }
+.day-guide .day-options button:hover,.day-guide .day-options button[aria-pressed=true] { background:var(--dawn-bg); }
+.day-guide .day-options button[aria-pressed=true]::after { content:"✓"; color:var(--dawn-gold); }
+.day-guide .moss-page__body > .moss-page__list:has(.day-providers) { flex:none; overflow:visible; }
+@media(max-width:680px) {
+  .day-guide { --guide-height:min(520px,calc(78dvh - 74px)); }
+  .day-guide.moss-page { height:min(730px,calc(100dvh - 64px)); max-height:calc(100dvh - 64px); }
+}
+
+/* Keep all ten swatches on one line at the normal guide width. */
+.day-guide .day-content:has(.ma2-face) { gap:6px; }
+.day-guide .ma2-face { gap:3px; }
+.day-guide .ma2-face .ma2-swatch { min-width:0; height:36px; }
+.day-guide .ma2-face .ma2-swatch--shape,.day-guide .ma2-face .ma2-swatch--color { width:36px; padding:0; }
+.day-guide .ma2-face .ma2-swatch--name { padding:0 10px; height:32px; }
+.day-guide .ma2-face .ma2-face__label { margin-top:1px!important; }
+.day-guide .ma2-face + p { font-size:12px; }
+.day-guide .moss-page__field[data-moss-relay] { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center; }
+.day-guide .moss-page__field[data-moss-relay] span { grid-column:2; }

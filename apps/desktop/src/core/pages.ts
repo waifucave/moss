@@ -8,9 +8,9 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { ShardCreator } from "@waifucave/moss-plugin-sdk/shard-creator";
 import { readShard, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui/shards";
-import { previewShard, levels, paths, pathHint, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
+import { previewShard, levels, reactionFor, sharedStep, sunrise } from "@waifucave/moss-plugin-sdk/daybreak";
 import { relativeTime, renewsKind } from "./key-origin-text";
-import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
+import { ModelChoice, ProviderChoices } from "@waifucave/moss-plugin-sdk/daybreak/choices";
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
 export type Call = (name: string, params?: unknown) => Promise<unknown>;
@@ -112,14 +112,6 @@ interface PickView {
   defaultEffort?: string;
 }
 
-/** The setup guide (§3.3, the owner's 2026-11-20 ruling): add a provider, then the default model (already chosen when
- *  one provider was added, a picker when several), then done, which lands on a new code session. Skippable at every
- *  step; the engine keeps what is set up and whether it was skipped, so finishing or skipping here holds for MOSS too. */
-/** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
-function withEffort(name: string, effort: string | undefined): string {
-  return effort === undefined || effort === "" ? name : `${name} · ${effort}`;
-}
-
 /** Where the Windows sandbox for bots' commands stands (the engine's `sandbox.state`): its sentences and button are drawn as they are. */
 interface SandboxView {
   supported: boolean;
@@ -186,20 +178,18 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     done();
   };
   const skipButton = () => button(t("welcome.skip"), skip, { "data-moss-welcome": "skip" });
-  const stepNote = (n: number) => el("p", { class: "moss-page__step", "data-moss-step": String(n) }, t("welcome.step", { n, total }));
+  const stepNote = (n: number) => el("p", { class: "moss-page__step", "data-moss-step": String(n) },
+    firstRun ? ["", "Provider", "Default model", sandboxStepOn ? "Protection" : "Your shard", "Your shard"][n]! : t("welcome.step", { n, total }));
 
   // Step 1: a provider, each with its own way in (its terms first, then a key or a sign-in).
-  const providersStep = async (initialPath?: Path): Promise<void> => {
-    const page = guideFrame("providers", t("welcome.title"));
-    const providerNote = el("p", { class: "moss-page__note" }, t("welcome.no-claude"));
-    page.body.append(stepNote(1), el("p", {}, t("welcome.intro")), providerNote);
-    const search = el("input", { type: "search", class: "moss-page__search", autocomplete: "off", spellcheck: "false", "aria-label": t("welcome.search"), placeholder: t("welcome.search"), "data-moss-search": "" });
-    search.hidden = true;
+  const providersStep = async (): Promise<void> => {
+    const page = guideFrame("providers", "Choose a provider");
+    page.body.append(stepNote(1), el("p", {}, t("welcome.intro")));
     const list = el("div", { class: "moss-page__list" }, el("p", {}, t("welcome.loading")));
     // The default model's provider signed out (a key removed, a sign-in that lapsed): said once, plainly, before the list.
     const signedOut = el("p", { class: "moss-page__note", role: "status", "data-moss-signed-out": "" });
     signedOut.hidden = true;
-    page.body.append(signedOut, search, list);
+    page.body.append(signedOut, list);
     void (call("welcome.setup") as Promise<SetupView>).then((s) => {
       if (s.signedOutAs === undefined) return;
       signedOut.textContent = t(s.signedOutWhy === "not-running" ? "welcome.not-running" : "welcome.signed-out", { model: s.signedOutAs.model, provider: s.signedOutAs.provider });
@@ -208,10 +198,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         const id = s.signedOut?.split("/")[0];
         const provider = all.find(p => id && p.providers?.includes(id));
         if (!provider || s.signedOutWhy) return draw();
-        path = undefined;
-        for (const b of filters.querySelectorAll("button")) b.setAttribute("aria-pressed", "false");
-        details.textContent = "";
-        search.value = provider.name;
+        repair = provider.name;
         opened.add(provider.id);
         show();
       }));
@@ -223,34 +210,32 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const localEmpty = (p: ProviderView): boolean => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
     // Each provider is a closed row that opens to its terms and its ways in when clicked (the one shown alone is open).
     const opened = new Set<string>();
-    let path = initialPath;
-    const filters = el("div", { class: "day-paths" });
-    const details = el("p", { class: "moss-page__note", role: "status" });
-    for (const [id, label, hint] of paths) {
-      const filter = button(label, () => {
-        path = path === id ? undefined : id;
-        for (const b of filters.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === filter && path !== undefined));
-        const count = Object.values(setup?.local ?? {}).reduce((a, b) => a + b, 0);
-        details.textContent = !path ? "" : path !== "local" ? hint : count ? `${count} local ${count === 1 ? "model" : "models"} found` : "No local model found yet.";
-        search.value = "";
-        show();
-      }, { "aria-pressed": String(initialPath === id) });
-      filters.append(filter);
-    }
-    search.before(filters, details);
-    const show = () => {
-      const heading = page.body.parentElement?.querySelector("h1");
-      if (heading) heading.textContent = path === "key" ? "Use your API key" : path === "sign" ? "Sign in with your provider" : path === "local" ? "Local models" : t("welcome.title");
-      providerNote.hidden = !!path && path !== "sign";
-      if (path) details.textContent = pathHint(path, setup?.local);
-      const shown = orderProviders(all.filter(p => supportsPath(p, path)).map(p => path
-        ? { ...p, auth: p.auth.filter(a => supportsPath({ auth: [a] }, path)) } : p), search.value);
-      list.replaceChildren(...(shown.length > 0 ? shown.map((p) => provider(p, shown.length === 1)) : [el("p", {}, t("welcome.no-match"))]));
+    let repair: string | undefined;
+    let picker: Root | undefined;
+    const replaceList = (message: string) => {
+      if (!host.contains(list)) return;
+      unmountCreator(host);
+      picker = undefined;
+      list.replaceChildren(el("p", {}, message));
     };
-    search.addEventListener("input", show);
+    const show = () => {
+      if (!host.contains(list)) return;
+      if (!picker) {
+        list.replaceChildren();
+        picker = createRoot(list);
+        creators.set(host, picker);
+      }
+      flushSync(() => picker!.render(createElement(ProviderChoices<ProviderView>, {
+        rows: all, added: isAdded, repair,
+        renderRow: (row, alone) => createElement("li", {
+          key: row.id, ref: (node: HTMLLIElement | null) => { if (node) node.replaceChildren(provider(row, alone)); },
+        }),
+      })));
+    };
     const next = button(t("welcome.next"), () => modelStep(), { class: "moss-page__primary", "data-moss-welcome": "next" });
     next.disabled = true;
-    page.actions.append(button("Relay options", () => relayStep("", undefined, undefined), { class: "moss-page__link", "data-moss-welcome": "relay" }), skipButton(), next);
+    page.body.append(button("Relay options", () => relayStep("", undefined, undefined), { class: "day-quiet", "data-moss-welcome": "relay" }));
+    page.actions.append(button("Back", () => welcomeStep(), { "data-moss-welcome": "back" }), skipButton(), next);
     // The newest read wins: an older one (started before a sign-in finished elsewhere) that answers late draws nothing.
     let newestDraw = 0;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -270,7 +255,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           (call("welcome.setup") as Promise<SetupView>).catch(() => undefined),
         ]);
       } catch (err) {
-        if (mine === newestDraw) list.replaceChildren(el("p", {}, t("welcome.failed", { error: message(err) })));
+        if (mine === newestDraw) replaceList(t("welcome.failed", { error: message(err) }));
         return;
       }
       if (mine !== newestDraw) return;
@@ -278,19 +263,18 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         // Asked again after each pause while this page is here; a newer draw starts afresh. After the last try the text stays.
         if (attempt < rereadWaits.length) {
           again = setTimeout(() => { again = undefined; if (mine === newestDraw && list.isConnected) void draw(attempt + 1); }, rereadWaits[attempt]);
-        } else list.replaceChildren(el("p", {}, t("welcome.failed", { error: lost })));
+        } else replaceList(t("welcome.failed", { error: lost }));
         return;
       }
       setup = state;
       if (providers.length === 0) {
-        list.replaceChildren(el("p", {}, t("welcome.none")));
+        replaceList(t("welcome.none"));
         return;
       }
       const ready = providers.filter(isAdded).length;
       page.status.textContent = ready > 0 ? t("welcome.ready", { count: ready }) : t("welcome.need-provider");
       next.disabled = ready === 0;
       all = providers;
-      search.hidden = providers.length < SEARCH_FROM;
       show();
     };
     // The ways in, as one small line under a provider's name: "Sign in", "API key", both, or "No key needed" for a server with none.
@@ -302,7 +286,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const provider = (p: ProviderView, alone: boolean): HTMLElement => {
       const isReady = isAdded(p);
       const open = alone || opened.has(p.id);
-      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, t("welcome.signed-in")) : null);
+      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, "Added") : null);
       head.addEventListener("click", () => {
         if (opened.has(p.id)) opened.delete(p.id);
         else opened.add(p.id);
@@ -316,6 +300,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       if (!open) return row;
       const box = el("div", { class: "moss-page__item-body" });
       row.append(box);
+      if (p.id === "moss/model-anthropic") box.append(el("p", { class: "moss-page__note" }, t("welcome.no-claude")));
       // The terms come first (§5.7): each sign-in waits until they are accepted.
       let accepted = p.terms === undefined;
       const signIns: HTMLElement[] = [];
@@ -429,71 +414,34 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       return;
     }
     const named = (id: string) => models.find((m) => m.id === id);
-    const select = el("select", { class: "moss-page__select", "aria-label": t("welcome.model-label"), "data-moss-model-picker": "" });
-    let group: HTMLOptGroupElement | undefined;
-    for (const m of models) {
-      if (group?.label !== m.providerName) select.append(group = el("optgroup", { label: m.providerName }));
-      group.append(el("option", { value: m.id }, m.name));
-    }
-    const current = models.find(m => m.id === setup.default?.model)?.id;
+    const current = named(setup.default?.model ?? "")?.id;
     const only = setup.providers.length === 1 ? setup.providers[0] : undefined;
-    const first = current ?? (only ? setup.recommended?.[only]?.model : undefined);
-    if (first && named(first)) select.value = first;
-    else {
-      select.prepend(el("option", { value: "", disabled: "" }, "Choose a model"));
-      select.value = "";
-    }
-    const pickerRow = el("label", { class: "moss-page__field" }, t("welcome.model-label"), select);
-    const effortSelect = el("select", { class: "moss-page__select", "aria-label": "First session effort", "data-moss-effort": "" });
-    const effortRow = el("label", { class: "moss-page__field" }, "First session effort", effortSelect);
-    const refreshEffort = () => {
-      const row = named(select.value);
-      const levels = row?.efforts ?? [];
-      effortRow.hidden = levels.length === 0;
-      effortSelect.replaceChildren(...levels.map(level => el("option", { value: level }, level)));
-      const preferred = (select.value === current ? setup.default?.effort : undefined) ?? row?.defaultEffort;
-      if (preferred && levels.includes(preferred)) effortSelect.value = preferred;
-      else effortSelect.prepend(el("option", { value: "", selected: "" }, "Default"));
-    };
-    select.addEventListener("change", refreshEffort);
-    refreshEffort();
+    const recommended = only ? setup.recommended?.[only]?.model : undefined;
+    let chosen = current ?? named(recommended ?? "")?.id ?? "";
+    let picked: string | undefined;
     const next = button(t("welcome.next"), async () => {
-      const chosen = select.value;
-      if (chosen === "") return;
+      if (!chosen) return;
       try {
-        const effort = chosen !== current ? ((await call("welcome.setDefault", { model: chosen })) as SetupView).default?.effort : setup.default?.effort;
-        await afterModel(chosen, named(chosen), effortSelect.value || effort);
-      } catch (err) {
-        page.status.textContent = t("welcome.failed", { error: message(err) });
-      }
+        const saved = chosen !== current ? await call("welcome.setDefault", { model: chosen }) as SetupView : setup;
+        await afterModel(chosen, named(chosen), picked ?? saved.default?.effort);
+      } catch { page.status.textContent = "Couldn’t save the model. Try again."; }
     }, { class: "moss-page__primary", "data-moss-welcome": "next" });
-    next.disabled = select.value === "";
-    select.addEventListener("change", () => { next.disabled = select.value === ""; });
-    if (models.length === 0) {
-      page.body.append(el("p", { class: "moss-page__note" }, t("welcome.model-none")));
-      next.disabled = true;
-    } else {
-      page.body.append(pickerRow, effortRow);
-      const summary = el("p", { class: "moss-page__note" });
-      const update = () => {
-        const selected = named(select.value);
-        summary.hidden = !selected;
-        if (!selected) return;
-        summary.dataset.mossDefault = selected.id;
-        const effort = effortSelect.value || (selected.id === current ? setup.default?.effort : undefined);
-        summary.textContent = withEffort(selected.name, effort) + " · " + selected.providerName;
-      };
-      select.addEventListener("change", update);
-      effortSelect.addEventListener("change", update);
-      update();
-      page.body.append(summary);
+    next.disabled = !chosen;
+    if (!models.length) page.body.append(el("p", { class: "moss-page__note" }, t("welcome.model-none")));
+    else if (host.contains(page.body)) {
+      const field = el("div");
+      const local = el("p", { class: "moss-page__note", "data-moss-local-tools": "" }, t("welcome.local-tools"));
+      page.body.append(field, local);
+      const refresh = () => { local.hidden = setup.local?.[named(chosen)?.provider ?? ""] === undefined; };
+      refresh();
+      const root = createRoot(field);
+      creators.set(host, root);
+      flushSync(() => root.render(createElement(ModelChoice, {
+        models: models.map(m => ({ ...m, title: m.name, provider: m.providerName })),
+        initial: chosen, initialEffort: current ? setup.default?.effort : undefined, scope: "First session",
+        onPick: (model, effort) => { chosen = model; picked = effort; next.disabled = false; refresh(); },
+      })));
     }
-    // A model on a local server: one honest line (2026-11-24: its listing says nothing of tool use).
-    const localTools = el("p", { class: "moss-page__note", "data-moss-local-tools": "" }, t("welcome.local-tools"));
-    const showLocal = () => { const id = select.value; localTools.hidden = setup.local?.[id.slice(0, Math.max(0, id.indexOf("/")))] === undefined; };
-    select.addEventListener("change", showLocal);
-    showLocal();
-    if (models.length > 0) page.body.append(localTools);
     page.actions.append(button(t("welcome.back"), () => providersStep(), { "data-moss-welcome": "back" }), skipButton(), next);
   };
 
@@ -624,6 +572,18 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     refresh();
   };
 
+  const welcomeStep = () => {
+    const page = guideFrame("welcome", "I’m your first shard.");
+    page.body.append(el("p", {}, "Let’s choose a model and find your first project."));
+    if (joinComputer) page.body.append(button("Join another environment", async () => {
+      await call("welcome.step", { step: "join" });
+      await call("page.close");
+      done();
+      joinComputer();
+    }, { class: "day-choice", "data-moss-welcome": "join" }));
+    page.actions.append(skipButton(), button("Get started", providersStep, { class: "moss-page__primary", "data-moss-welcome": "begin" }));
+  };
+
   if (firstRun) {
     const state = await call("welcome.setup").catch(() => undefined) as SetupView | undefined;
     if (state?.shared) {
@@ -657,28 +617,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       return resume === "done" ? doneStep(model, undefined, effort) : review(model, undefined, effort);
     }
     if (resume !== "join" && state && !state.dismissed && state.providers?.length === 0 && !state.signedOutAs) {
-      const welcome = () => {
-        const page = guideFrame("welcome", "I’m your first shard.");
-        page.body.append(el("p", {}, "Let’s choose a model and find your first project."));
-        if (joinComputer) page.body.append(button("Join another environment", async () => {
-          await call("welcome.step", { step: "join" });
-          await call("page.close");
-          done();
-          joinComputer();
-        }, { class: "day-choice", "data-moss-welcome": "join" }));
-        const chooseSource = () => {
-          const source = guideFrame("source", "What powers replies?");
-          source.body.append(el("p", {}, "Use a provider you already have. No MOSS account needed."));
-          for (const [id, label] of paths) {
-            const choice = button(label, () => providersStep(id), { class: "day-choice" });
-            choice.append(el("small", {}, pathHint(id, state.local)));
-            source.body.append(choice);
-          }
-          source.actions.append(button("Back", welcome), skipButton(), button("All providers", () => providersStep(), { "data-moss-welcome": "all" }));
-        };
-        page.actions.append(skipButton(), button("Get started", chooseSource, { class: "moss-page__primary", "data-moss-welcome": "begin" }));
-      };
-      welcome();
+      welcomeStep();
       return;
     }
   }

@@ -12,6 +12,7 @@
     "./ui/faces": "./src/ui/faces/index.tsx",
     "./shard-creator": "./src/ui/shards/ShardCreator.tsx",
     "./ui/shards": "./src/ui/shards/index.tsx",
+    "./daybreak/choices": "./src/ui/daybreak/choices.tsx",
     "./daybreak": "./src/ui/daybreak/index.ts",
     "./faces-kit": "./src/ui/faces/living-bots.js",
     "./ui/help-mark": "./src/ui/HelpMark.tsx",
