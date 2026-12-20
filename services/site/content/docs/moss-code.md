@@ -11,6 +11,8 @@ MOSS Code is the app for working with coding agents. A session in it is a conver
 
 Its window is made of plugins, so it can be restyled and rearranged. There are no bots in MOSS Code; they live in MOSS.
 
+You can [design your shard](/docs/shard/) in the first-run guide or Settings. To get a finished file from an agent, ask it to [attach the file to its reply](/docs/reply-files/).
+
 ## The agents it runs
 
 MOSS Code comes with a plugin for each of these agents. You install the agent itself the way its makers say, and sign in to it the way it asks; MOSS Code finds it on your environment.

@@ -13,15 +13,15 @@ On both environments, open MOSS's Settings (press **You** at the bottom of the l
 
 1. On the first environment, press **Show a code**. MOSS shows a code, a picture of it to scan with a phone's camera, and until when it works. A code works for up to 10 minutes.
 2. On the second environment, type the code in **Code from another device** and press **Join**.
-3. A card now asks you to compare **four words** with the other device's screen. The words are on the card, not on the settings page. When the four words are the same on both screens, press the card's button. If they differ, don't: someone else may be in the middle.
+3. Compare the four words on the second environment with the card on the first. Confirm on the first environment only if the words match. Otherwise, cancel.
 
 That's it: the two environments are paired. A code that ran out says *The code stopped working*; show a new one to try again. **Cancel** stops a pairing you started.
 
-The same steps will pair a phone once the [phone apps](/docs/phones/) are out (not in this release yet): the phone scans the picture, then you compare the four words.
+For a [phone](/docs/phones/), scan the QR code instead of typing the code. Compare the words and confirm on the environment that showed the code.
 
 ## Your devices
 
-**Devices** lists each paired device with its kind (*Environment*, *Phone*, *Tablet*, *Cloud environment*, *Browser*; phones and cloud environments are not in this release yet) and *online now* or when it was last seen. The environment you are on says *(this environment)*.
+**Devices** shows each device’s kind and whether it is online or when it was last seen. The environment you are on says *(this environment)*.
 
 Your devices talk to each other over one encrypted link per pair, directly where they can and through a relay where they can't. [Relays](/docs/relays/) says how to choose one, and [What leaves your environment](/docs/privacy/#paired-devices) what each service involved can see.
 
