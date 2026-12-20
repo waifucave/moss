@@ -927,6 +927,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               elements.forEach(e => observer.observe(e));
               setTimeout(() => { observer.disconnect(); resolve([]); }, 2000);
             })`;
+            const tracked = await frame?.executeJavaScript(`document.querySelectorAll('.own .seal-button[data-uncovered="yes"]').length`);
+            approvalReport += " | already uncovered " + tracked;
+            if (tracked !== 2) { scriptFailed = true; console.error("The pairing comparison was not fully visible before input"); }
             const outer = await win.webContents.executeJavaScript(observe("iframe[data-card-frame]"));
             const inner = await frame?.executeJavaScript(observe(".seal-button"));
             approvalReport += " | frame " + JSON.stringify(outer) + " buttons " + JSON.stringify(inner);

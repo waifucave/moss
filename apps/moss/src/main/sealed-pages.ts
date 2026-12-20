@@ -562,6 +562,17 @@ export function ownCardPage(input: {
   // Hidden and shown again: the pointer must come in again and a second pass, as on a fresh page.
   document.addEventListener("visibilitychange", () => { openedAt = Date.now(); pointerEntered = false; mark(); });
   mark();
+  // A cross-process frame asks its parent to track occlusion asynchronously.
+  // Keep that request alive from layout, including between presses. This passive
+  // observer cannot approve a press: askFresh still makes its own observer and
+  // requires both new readings. The marker is for the renderer check only.
+  addEventListener("DOMContentLoaded", () => {
+    const tracking = new IntersectionObserver(entries => {
+      for (const entry of entries) entry.target.dataset.uncovered =
+        entry.isVisible === true && entry.intersectionRatio >= 1 ? "yes" : "no";
+    }, { threshold: [0, 1], trackVisibility: true, delay: 100 });
+    document.querySelectorAll(".own .seal-button").forEach(button => tracking.observe(button));
+  });
   // The card's boxes. A cut list (more than a few) stays closed until it is opened, and Approve counts only once its end has been seen
   // on screen (an observer on every box, root the window: a box clipped by the list's own scroll box is not seen). The ticks sent are
   // the ones on screen at the press. Until the boxes are wired, nothing is read.
@@ -913,6 +924,12 @@ body:has(.seal-button.glyph) .state { display: none }
 .own:has(> .pair) .own-foot { flex: none; position: static; background: transparent; padding-block: 10px; }
 .own:has(> .pair) .state { min-height: 18px; line-height: 18px; }
 .own:has(> .pair) .seal-button { min-width: 100px; min-height: 36px; line-height: 22px; }
+@media (max-height: 410px) {
+  .own > .pair .pair-words { gap: 3px; margin-bottom: 5px; }
+  .own > .pair .pair-word { padding: 3px 10px; }
+  .own > .pair .pair-w { font-size: 1.3em; }
+  .own > .pair .pair-device { margin-bottom: 4px; }
+}
 .own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
