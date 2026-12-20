@@ -120,9 +120,12 @@ class CardColoursTest {
     @Test fun aBotsCardWearsTheBotsFaceColour_lunaFromHerNameLight() = botWears("Luna", null, false)
     @Test fun aBotsCardWearsTheBotsFaceColour_wrenFromHerNameDark() = botWears("Wren", null, true)
 
-    @Test fun aHexPinnedFaceGivesANeutralCard() {
-        val accent = CardPalette.botAccent("Bot", BotFaceSpec(color = "#12ab34", eyes = "dot"))
+    @Test fun aHexPinnedFaceKeepsItsOwnFill() {
+        val accent = CardPalette.replyAccent("Bot", BotFaceSpec(color = "#12ab34", eyes = "dot"))
         draw("""root = Card([Buttons([Button("Go", null, "primary")]), Stat("Total", 4)])""", accent = accent)
+        assertTrue(showsColour(picture(), "#12ab34", false))
+        assertTrue(CardPalette.inkFor(CardPalette.colour("#22765B", false)) == Color.White)
+        assertTrue(CardPalette.inkFor(CardPalette.colour("#eeeeee", true)) == Color.Black)
         assertFalse(showsAnyName(picture()))
     }
 

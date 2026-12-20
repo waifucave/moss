@@ -250,7 +250,9 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
+) + listOf("coral", "custom").flatMap { pin ->
+    replyPrograms.keys.map { page -> moss("reply-$pin-$page", FakeLaunch.of(scenario = Scenario.quiet)) }
+} + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
     val name = "daybreak-${phase.name.lowercase()}"
     listOf(moss(name, launch), code(name, launch))
@@ -297,6 +299,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                 Connecting(preview = phase)
                             }
                         }
+                        return@Themed
+                    }
+                    if (picture.name.startsWith("moss-reply-") && picture.name.substringAfterLast('-') in replyPrograms) {
+                        MossTheme(dark) { CompositionLocalProvider(LocalStill provides true) { ReplyGallery(picture.name) } }
                         return@Themed
                     }
                     if (materials != null) {

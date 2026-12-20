@@ -37,8 +37,9 @@ describe("electron-builder.yml", () => {
     expect(config.publish).toEqual({ provider: "github", owner: "waifucave", repo: "moss" });
   });
 
-  test("each package wears MOSS's icon (lane G's, scripts/brand-icons.ts): the .icns, the .ico and Linux's PNG set", () => {
-    expect(config.mac.icon).toBe("build/icon.icns");
+  test("each package wears MOSS's icon (lane G's, scripts/brand-icons.ts): the appearance catalogue, volume icns, .ico and Linux PNG set", () => {
+    expect(config.mac.icon).toBe("build/Icon.icon");
+    expect(config.dmg.icon).toBe("build/icon.icns");
     expect(config.win.icon).toBe("build/icon.ico");
     expect(config.linux.icon).toBe("build/icons");
     // In buildResources, which electron-builder never packs into the app's files.

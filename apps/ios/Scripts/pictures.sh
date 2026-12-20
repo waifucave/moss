@@ -138,6 +138,11 @@ for AP in light dark; do
   shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
   shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
   shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  for pin in coral custom; do
+    for part in report charts fields choices; do
+      shoot "$AP" moss "$MOSS" "reply-$pin-$part" -screen home -scenario quiet -settingsTab "reply-$pin-$part"
+    done
+  done
   # MOSS
   # Fake metadata only. No value is entered and the secure field stays unfocused.
   shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha

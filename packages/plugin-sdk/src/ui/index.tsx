@@ -36,7 +36,7 @@ export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export * from "../channel/index";
 export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
-export { FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
+export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { ModelChoice } from "./daybreak/choices";
 export { ShardCreator } from "./shards/ShardCreator";

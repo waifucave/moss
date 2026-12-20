@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
@@ -105,10 +106,10 @@ object ChartMath {
         return Scale(lo, hi, ticks)
     }
 
-    /** A label cut to what fits in `room`, an ellipsis at its end. */
+    /** A label cut at a code point. The painter fades its last glyphs when cut. */
     fun short(label: String, room: Double): String {
         val most = max(3, floor(room / 6.5).toInt())
-        return if (label.length > most) label.take(most - 1) + "…" else label
+        return if (label.codePointCount(0, label.length) > most) label.substring(0, label.offsetByCodePoints(0, most)) else label
     }
 
     /** A gridline's number: 1.5k, 2M, 3B, else the number to six digits. */
@@ -144,7 +145,7 @@ private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, ser
     val c = MossTheme.colors
     val colors = seriesColors()
     // Each series' colour name: its own pick, else (with a bot's accent) the accent and the next names in the fixed order.
-    val hues = CardPalette.seriesColours(LocalCardAccent.current, series.map { it.color?.name })
+    val hues = if (LocalNeutralReply.current) List<String?>(series.size) { null } else CardPalette.seriesColours(LocalCardAccent.current, series.map { it.color?.name })
     val dark = c.dark
     /** A series' line and legend colour: its name's value, else its neutral shade. */
     fun line(si: Int): Color = hues[si]?.let { CardPalette.colour(it, dark) } ?: colors[si % colors.size]
@@ -171,8 +172,13 @@ private fun VisualChart(kind: VisualStrings.ChartKind, labels: List<String>, ser
                 drawText(laid, topLeft = Offset(left - 6.dp.toPx() - laid.size.width, y(t) - laid.size.height / 2f))
             }
             for (i in 0 until count) {
-                val laid = measurer.measure(ChartMath.short(names[i], (band / density).toDouble()), tick, softWrap = false)
-                drawText(laid, topLeft = Offset(x(i) - laid.size.width / 2f, size.height - bottom + 6.dp.toPx()))
+                val label = ChartMath.short(names[i], (band / density).toDouble())
+                val laid = measurer.measure(label, tick, softWrap = false)
+                val origin = Offset(x(i) - laid.size.width / 2f, size.height - bottom + 6.dp.toPx())
+                if (label == names[i]) drawText(laid, topLeft = origin)
+                else drawText(laid, brush = Brush.horizontalGradient(listOf(c.secondary, c.secondary.copy(alpha = 0f)),
+                    startX = (laid.size.width - 14.dp.toPx()).coerceAtLeast(0f), endX = laid.size.width.toFloat().coerceAtLeast(1f)),
+                    topLeft = origin)
             }
             if (kind == VisualStrings.ChartKind.bar) {
                 series.forEachIndexed { si, s ->

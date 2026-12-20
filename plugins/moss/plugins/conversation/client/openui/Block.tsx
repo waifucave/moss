@@ -10,6 +10,7 @@
 //   that would go to the assistant becomes the person's next message through `onAction`, as plain words (the button's
 //   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
 import "./no-devtools";
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui";
 import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
 import { Component, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { safeLink } from "../links";
@@ -80,6 +81,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   const canSend = onAction !== undefined;
   const canOpen = onOpenLink !== undefined;
   const accent = useContext(AccentContext);
+  const paint = useMemo(() => accent && faceAccentPaint(accent), [accent]);
   // A link in a card's text opens through the host, by the link rule (`Link`); it is the host's own `onOpenLink`.
   const open = useCallback((url: string) => latest.current.onOpenLink?.(url), []);
   const api = useMemo<BlockApi>(
@@ -136,7 +138,8 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   if (!ok) return <>{fallback}</>;
   return (
     <Boundary code={code} fallback={fallback}>
-      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined} data-accent={accent}>
+      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined} data-accent={accent}
+        data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
         <BlockContext.Provider value={api}>
           <Renderer.Root response={code} library={library} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>
             <Renderer.Content className="cl-conv-ui__content" />

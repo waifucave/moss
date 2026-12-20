@@ -42,10 +42,10 @@ class ChartScaleTest {
         assertEquals("-5", ChartMath.tickText(-5.0))
     }
 
-    @Test fun longLabelsAreCutWithAnEllipsis() {
+    @Test fun longLabelsUseTheSpaceUpToTheFade() {
         assertEquals("May 3", ChartMath.short("May 3", 60.0))
-        assertEquals("Three w…", ChartMath.short("Three weekends", 52.0))
-        assertEquals("ab…", ChartMath.short("abcdef", 10.0))
+        assertEquals("Three we", ChartMath.short("Three weekends", 52.0))
+        assertEquals("abc", ChartMath.short("abcdef", 10.0))
     }
 
     @Test fun theSpokenSummaryIsTheDesktops() {

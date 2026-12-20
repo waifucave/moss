@@ -45,9 +45,20 @@ function scale(values: readonly number[]): { lo: number; hi: number; ticks: numb
   return { lo, hi, ticks };
 }
 
-function short(label: string, room: number): string {
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function axisLabel(label: string, room: number) {
   const max = Math.max(3, Math.floor(room / 6.5));
-  return label.length > max ? `${label.slice(0, max - 1)}…` : label;
+  if (label.length <= max) return label;
+  const shown: string[] = [];
+  for (const { segment } of graphemes.segment(label)) {
+    if (shown.length === max) {
+      // Only the two edge glyphs fade. The chart summary retains the whole name.
+      return <>{shown.slice(0, -2).join("")}<tspan fillOpacity={0.65}>{shown.at(-2)}</tspan><tspan fillOpacity={0.25}>{shown.at(-1)}</tspan></>;
+    }
+    shown.push(segment);
+  }
+  return label;
 }
 
 function tickText(v: number): string {
@@ -108,7 +119,7 @@ export function Chart({ kind, labels, series, title }: { kind: "bar" | "line"; l
         ))}
         {names.slice(0, count).map((label, i) => (
           <text key={`l${i}`} className="cl-conv-ui__tick" x={x(i)} y={H - PAD.bottom + 16} textAnchor="middle">
-            {short(label, band)}
+            {axisLabel(label, band)}
           </text>
         ))}
         {kind === "bar"

@@ -24,7 +24,7 @@ import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, u
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
-import { colourName, type ColourName } from "./openui/palette";
+import { faceAccent, type ReplyAccent } from "./openui/palette";
 import { TurnLiveContext } from "./openui/press";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
@@ -32,7 +32,7 @@ import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, Sh
 
 export interface ConversationEntryProps {
   waitingStatus?: boolean;
-  bot: { id: string; name: string };
+  bot: { id: string; name: string; face?: Parameters<typeof botFaceLook>[1] };
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
@@ -155,10 +155,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [conv, archived, props.session]);
   const shownKind = archived ? "archived" : kindOf?.session === props.session ? kindOf.kind : undefined;
   const hints = useMemo(() => (shownKind === undefined ? {} : { session: shownKind }), [shownKind]);
-  // A card in a bot's reply wears that bot's face colour (the faces kit's own, from its name: the bot's record is not read
-  // here, so a colour the person pinned on the face is not seen). An agent's or a coding session's reply has no bot face: neutral.
+  // Use only the face already supplied by the host. Agents stay neutral.
   const botName = props.bot.name;
-  const accent = useMemo<ColourName | undefined>(() => (shownKind === "bot" || shownKind === "side-thread" ? colourName(botFaceLook(botName).colorName) : undefined), [shownKind, botName]);
+  const accent = useMemo<ReplyAccent | undefined>(() => (shownKind === "bot" || shownKind === "side-thread" ? faceAccent(botFaceLook(botName, props.bot.face)) : undefined), [shownKind, botName, props.bot.face]);
 
   useEffect(() => {
     let live = true;

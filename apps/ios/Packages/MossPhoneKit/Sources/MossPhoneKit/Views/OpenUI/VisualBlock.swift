@@ -24,6 +24,7 @@ struct VisualBlock<Fallback: View>: View {
     @Environment(\.openURL) private var openURL
 
     @Environment(\.replyStyle) private var style
+    @Environment(\.botControls) private var botControls
 
     var body: some View {
         if VisualLibrary.drawable(code) {
@@ -44,7 +45,7 @@ struct VisualBlock<Fallback: View>: View {
         OpenUIView(code, isStreaming: false, state: $state)
             .openUILibrary(VisualLibrary.library)
             .onOpenUIAction { gate.handle($0) }
-            .environment(\.visualAccent, accent)
+            .environment(\.visualAccent, CardPalette.customPin(botControls?.bot.face?.color) ?? accent)
             .environment(\.visualBlock, VisualBlockAPI(
                 live: live || sent,
                 canSend: canSend,

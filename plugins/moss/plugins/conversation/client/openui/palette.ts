@@ -7,6 +7,14 @@
 export const COLOUR_NAMES = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"] as const;
 export type ColourName = (typeof COLOUR_NAMES)[number];
 
+/** Only a face supplied by the host can contribute a custom colour. The
+ * program's own picks still go through the catalogue of ten names. */
+export type ReplyAccent = ColourName | `#${string}`;
+export function faceAccent(face: { colorName: string; color: string }): ReplyAccent | undefined {
+  return face.colorName === "custom" && /^#[a-f0-9]{6}$/i.test(face.color)
+    ? face.color as ReplyAccent : colourName(face.colorName);
+}
+
 /** A value as a colour name, or undefined when it is none of the ten (an unknown name falls back to the default). */
 export function colourName(value: unknown): ColourName | undefined {
   if (typeof value !== "string") return undefined;
@@ -21,7 +29,7 @@ export function colourName(value: unknown): ColourName | undefined {
  *    skipping the accent and every name a series of this chart picked. When the names run out they begin again (still
  *    skipping the accent): every series also has its own dash and marker, so none depends on its hue.
  *  `picks[i]` is what series `i` asked for. */
-export function seriesColours(accent: ColourName | undefined, picks: readonly (ColourName | undefined)[]): (ColourName | undefined)[] {
+export function seriesColours(accent: ReplyAccent | undefined, picks: readonly (ColourName | undefined)[]): (ReplyAccent | undefined)[] {
   if (accent === undefined) return [...picks];
   const taken = new Set<ColourName>(picks.filter((p): p is ColourName => p !== undefined));
   const free = COLOUR_NAMES.filter((n) => n !== accent && !taken.has(n));

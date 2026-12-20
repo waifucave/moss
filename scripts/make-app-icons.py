@@ -9,6 +9,7 @@
 import io
 import json
 import pathlib
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -275,6 +276,13 @@ def main():
             render(moss_svg(d), 180, tmp, f"preview{i}").convert("RGB").save(prev / "preview.png")
             (prev / "Contents.json").write_text(json.dumps({"images": [{"filename": "preview.png", "idiom": "universal", "scale": "1x"}], "info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
         ios_set(ROOT / "apps/ios/Apps/MOSSCode/Assets.xcassets/AppIcon.appiconset", svg1024(gem_light_tile), svg1024(body(CODE / "app-icon.svg").replace("#221D1C", "#100F0E")), tmp)
+
+        # Icon Composer takes the same full-bleed appearance artwork as iOS.
+        for folder, product in [("moss", "MOSS"), ("desktop", "MOSSCode")]:
+            layers = ROOT / f"apps/{folder}/build/Icon.icon/Assets"
+            layers.mkdir(parents=True, exist_ok=True)
+            for image in (ROOT / f"apps/ios/Apps/{product}/Assets.xcassets/AppIcon.appiconset").glob("icon-*.png"):
+                shutil.copyfile(image, layers / image.name)
 
         # Android adaptive icons: background colour + foreground vector inside the safe zone.
         write_android(tmp)

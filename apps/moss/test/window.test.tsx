@@ -1080,13 +1080,14 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     r.unmount();
   });
 
-  test("a card wears the bot's face colour: its pinned colour by name; a colour pinned as a hex is none of the ten names, so the card stays neutral", async () => {
+  test("a card wears the bot's face colour: a named colour, a custom pin with readable ink, or its generated colour", async () => {
     const withFace = (color: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false, face: { color } }] });
     const named = await draw(withFace("coral"), reply());
     expect(named.container.querySelector(".cl-conv-ui")?.getAttribute("data-accent")).toBe("coral");
     named.unmount();
     const custom = await draw(withFace("#336699"), reply());
-    expect(custom.container.querySelector(".cl-conv-ui")?.hasAttribute("data-accent")).toBe(false);
+    expect(custom.container.querySelector(".cl-conv-ui")?.getAttribute("data-accent")).toBe("#336699");
+    expect(custom.container.querySelector(".cl-conv-ui")?.getAttribute("data-ink")).toBe("#FFFFFF");
     custom.unmount();
     const own = await draw(IDLE(), reply());
     expect(own.container.querySelector(".cl-conv-ui")?.getAttribute("data-accent")).toMatch(/^(gold|coral|sky|mint|violet|lagoon|lime|orchid|ember|iris)$/);

@@ -103,7 +103,7 @@ fun VisualBlock(
     val api = remember(gate, live, gate.sent, canSend) { VisualBlockApi(live = live || gate.sent, canSend = canSend, press = gate::press, plain = gate::plain) }
     // The bot's colour: given here, else the conversation's (null in a coding session, whose replies have no bot face).
     val botAccent = accent ?: LocalReplyInterface.current?.accent
-    CompositionLocalProvider(LocalVisualBlock provides api, LocalCardAccent provides botAccent) {
+    CompositionLocalProvider(LocalVisualBlock provides api, LocalCardAccent provides botAccent, LocalNeutralReply provides neutralReply()) {
         val drawn: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth().semantics { contentDescription = VisualStrings.REGION; isTraversalGroup = true }) {
                 OpenUIView(
