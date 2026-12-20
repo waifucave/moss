@@ -13,6 +13,7 @@ struct SessionsSidebar: View {
     let onBell: () -> Void
     let onNew: () -> Void
     let onNotices: () -> Void
+    let onAddEnvironment: () -> Void
     let client: any EngineClient
     let onClose: () -> Void
     let onProject: (SessionRow) -> Void
@@ -20,6 +21,8 @@ struct SessionsSidebar: View {
     var hosts: [PairedHost] = []
     var onSwitchHost: ((PairedHost) -> Void)? = nil
     @State private var environments: [CodeEnvironment] = []
+    @State private var order = CodeSessionOrder.project
+    @State private var newestFirst = true
     @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var query = ""
@@ -36,14 +39,22 @@ struct SessionsSidebar: View {
         let sessions: [SessionRow]
     }
 
-    private var groups: [Project] {
-        let rows = Self.filter(model.groups, query).flatMap(\.sessions)
+    private var matching: [SessionRow] {
+        Self.filter(model.groups, query).flatMap(\.sessions)
             .filter { selected == nil || $0.computer == selected }
+    }
+
+    private func groups(_ rows: [SessionRow]) -> [Project] {
         let folders = Dictionary(grouping: rows) { Project.Location(computer: $0.computer, root: $0.root) }
         return folders.map { location, sessions in
             let name = sessions.first?.project ?? ""
             return Project(id: location, project: name.isEmpty ? "No project" : name, sessions: sessions)
-        }.sorted { ($0.sessions.first?.updatedAt ?? 0) > ($1.sessions.first?.updatedAt ?? 0) }
+        }.sorted {
+            let a = $0.sessions.first?.updatedAt ?? 0
+            let b = $1.sessions.first?.updatedAt ?? 0
+            if a == b { return ($0.project, $0.id.computer, $0.id.root ?? "") < ($1.project, $1.id.computer, $1.id.root ?? "") }
+            return newestFirst ? a > b : a < b
+        }
     }
 
     private var names: [String] {
@@ -75,13 +86,16 @@ struct SessionsSidebar: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Button("New session", systemImage: "square.and.pencil", action: onNew)
+                            Section {
+                                Button("New session", systemImage: "square.and.pencil", action: onNew)
+                            }
                             Button("Search", systemImage: "magnifyingglass") { searching = true }
+                            CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
                                 Button("Needs you (\(cards.waitingCount))", systemImage: "bell", action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
-                                Section("Computers") {
+                                Section("Environments") {
                                     ForEach(hosts) { host in
                                         Button(host.name, systemImage: host.isActive ? "checkmark" : "desktopcomputer") {
                                             onSwitchHost(host)
@@ -91,9 +105,13 @@ struct SessionsSidebar: View {
                                     }
                                 }
                             }
-                            Button("Settings", systemImage: "gearshape", action: onSettings)
-                                .accessibilityIdentifier("rail-settings")
+                            Section("Manage") {
+                                Button("Add an environment", systemImage: "link.badge.plus", action: onAddEnvironment)
+                                Button("Settings", systemImage: "gearshape", action: onSettings)
+                                    .accessibilityIdentifier("rail-settings")
+                            }
                         } label: { Label("Session list actions", systemImage: "ellipsis") }
+                        .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
                 }
@@ -102,7 +120,6 @@ struct SessionsSidebar: View {
                 .task(id: model.connection == .connected) {
                     environments = (try? await client.environmentStates()) ?? []
                 }
-                .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { composer } }
         }
     }
 
@@ -138,7 +155,8 @@ struct SessionsSidebar: View {
 
     private var list: some View {
         let waiting = waiting
-        let visible = groups
+        let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
+        let visible = order == .project ? groups(rows) : []
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -150,30 +168,42 @@ struct SessionsSidebar: View {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } })
                 }
                 if !model.loaded { ProgressView("Loading").frame(maxWidth: .infinity) }
-                else if visible.isEmpty {
+                else if rows.isEmpty {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
                     else { ContentUnavailableView("No sessions", systemImage: "terminal") }
+                } else if order != .project {
+                    ForEach(rows) { row in
+                        sessionButton(row, waiting: waiting.contains(row.id))
+                    }
                 } else {
                     Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
                         .padding(.leading, 24).padding(.bottom, 14)
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
                         ForEach(group.sessions) { row in
-                            Button { onPick(row) } label: {
-                                SessionListRow(session: row, waiting: waiting.contains(row.id))
-                            }
-                            .buttonStyle(.plain).padding(.horizontal, 24)
-                            .accessibilityAddTraits(row.id == current ? .isSelected : [])
-                            .accessibilityIdentifier("list-row")
-                            .id(row.id)
+                            sessionButton(row, waiting: waiting.contains(row.id))
                         }
                     }
                 }
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        // Attach the system edge directly to the scrolling content, before
+        // search and navigation can introduce another scroll container.
+        .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { composer } }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .launchScroll()
+    }
+
+    private func sessionButton(_ row: SessionRow, waiting: Bool) -> some View {
+        Button { onPick(row) } label: {
+            SessionListRow(session: row, waiting: waiting, grouped: order == .project)
+        }
+        .buttonStyle(.plain).padding(.horizontal, 24)
+        .accessibilityAddTraits(row.id == current ? .isSelected : [])
+        .accessibilityIdentifier("list-row")
+        .id(row.id)
     }
 
     private func project(_ group: Project, duplicate: Bool) -> some View {

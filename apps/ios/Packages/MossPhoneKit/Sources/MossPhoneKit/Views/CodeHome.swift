@@ -101,6 +101,13 @@ struct CodeHome: View {
             }
             .padding(.horizontal, compact ? 1 : (model.firstMessage.isEmpty ? 16 : 8))
             .frame(minHeight: compact ? 46 : ComposerView.restingHeight)
+            .background {
+                if compact {
+                    // A dense material inside the pill keeps refracted text out
+                    // while the system scroll edge remains visible around it.
+                    Capsule().fill(.thickMaterial)
+                }
+            }
             .modifier(ComposerChrome(horizontal: compact ? 24 : ComposerMetrics.side, bottom: ComposerMetrics.lift,
                                      radius: focused ? 24 : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })

@@ -1,0 +1,47 @@
+import SwiftUI
+
+enum CodeSessionOrder: String, CaseIterable {
+    case priority = "Priority", project = "By project", time = "By time"
+
+    var symbol: String {
+        switch self {
+        case .priority: "bell"
+        case .project: "folder"
+        case .time: "clock"
+        }
+    }
+
+    func ordered(_ rows: [SessionRow], waiting: Set<String>, newestFirst: Bool) -> [SessionRow] {
+        func rank(_ row: SessionRow) -> Int {
+            if waiting.contains(row.id) || row.badge == .needsYou { return 0 }
+            switch row.badge {
+            case .failed: return 1
+            case .running, .waiting: return 2
+            default: return 3
+            }
+        }
+        return rows.sorted { a, b in
+            if self == .priority, rank(a) != rank(b) { return rank(a) < rank(b) }
+            if a.updatedAt == b.updatedAt { return a.id < b.id }
+            return newestFirst ? a.updatedAt > b.updatedAt : a.updatedAt < b.updatedAt
+        }
+    }
+}
+
+struct CodeSessionOrderMenu: View {
+    @Binding var order: CodeSessionOrder
+    @Binding var newestFirst: Bool
+
+    var body: some View {
+        Section {
+            Picker("Order", selection: $order) {
+                ForEach(CodeSessionOrder.allCases, id: \.self) { choice in
+                    Label(choice.rawValue, systemImage: choice.symbol).tag(choice)
+                }
+            }.pickerStyle(.inline)
+        }
+        Section {
+            Toggle(isOn: $newestFirst) { Label("Newest first", systemImage: "arrow.up.arrow.down") }
+        }
+    }
+}

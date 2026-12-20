@@ -71,7 +71,7 @@ enum ComposerControls {
     static let permissionQuestion = "What may this session do without asking?"
     static let permissionMore = "The level is this session's own: your other sessions keep theirs. Cards still come for what a level asks about."
     /// The model and effort sheet's title (the desktop's own words for that menu).
-    static let modelSheetTitle = "Model and effort"
+    static let modelSheetTitle = "Advanced"
     /// The open composer's hint: where the session's work happens.
     static func workHint(computer: String?) -> String? {
         guard let computer, !computer.isEmpty else { return nil }
@@ -133,7 +133,7 @@ struct PermissionButton: View {
             Image(systemName: level?.isWidest == true ? "exclamationmark.shield" : "shield")
                 .font(.body.weight(.medium))
                 .foregroundStyle(level == .automatic || level == .acceptEdits
-                                 ? (design?.seam.map { Theme.color(hex: $0) } ?? Theme.waitingText) : Color.primary)
+                                 ? ShardLibrary.shared.accent(for: design) : Color.primary)
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .frame(width: 44, height: 44).contentShape(.circle)
         }
@@ -146,69 +146,39 @@ struct PermissionButton: View {
 
 // MARK: The effort slider
 
-/// One stop per effort level, in the order and number the model offers. Drag the knob (it snaps stop to stop, a light tap of the
-/// phone at each) or tap a stop. `onChange` follows the finger (the title reads it live); `onCommit` is called once, when it lifts.
+/// A stepped system slider supplies the ticks, thumb, tracking and VoiceOver
+/// adjustments. A drag previews each stop and sends only the final choice.
 struct EffortSlider: View {
     let levels: [String]
     let selected: String?
     let onChange: (String) -> Void
     let onCommit: (String) -> Void
+    @State private var tracking = false
+    @State private var pending: String?
 
-    static let height: CGFloat = 52, inset: CGFloat = 6
-
-    /// The stop a touch at `x` means, in a slider `width` wide with `count` stops (clamped to the first and the last).
-    static func stop(at x: CGFloat, width: CGFloat, count: Int, height: CGFloat = 52, inset: CGFloat = 6) -> Int {
-        guard count > 1 else { return 0 }
-        let knob = height - inset * 2
-        let step = max(width - inset * 2 - knob, 1) / CGFloat(count - 1)
-        return min(max(Int(((x - inset - knob / 2) / step).rounded()), 0), count - 1)
+    static func level(at value: Double, in levels: [String]) -> String? {
+        guard !levels.isEmpty else { return nil }
+        let bounded = min(max(value.rounded(), 0), Double(levels.count - 1))
+        return levels[Int(bounded)]
     }
-    private var index: Int { levels.firstIndex(of: selected ?? "") ?? 0 }
 
     var body: some View {
-        GeometryReader { geo in
-            let height = Self.height, inset = Self.inset
-            let knob = height - inset * 2
-            let span = max(geo.size.width - inset * 2 - knob, 1)
-            let step = levels.count > 1 ? span / CGFloat(levels.count - 1) : 0
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.softButton)
-                // What is chosen so far, up to the knob: the neutral "on" fill (MOSS has no accent colour).
-                Capsule().fill(Theme.switchTint).frame(width: inset * 2 + knob + step * CGFloat(index))
-                ForEach(levels.indices, id: \.self) { i in
-                    Circle().fill(i <= index ? Color.white.opacity(0.45) : Color.primary.opacity(0.25))
-                        .frame(width: 8, height: 8)
-                        .position(x: inset + knob / 2 + step * CGFloat(i), y: height / 2)
-                }
-                Circle().fill(Color.white).frame(width: knob, height: knob)
-                    .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
-                    .offset(x: inset + step * CGFloat(index))
-            }
-            .frame(height: height)
-            .contentShape(Capsule())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { g in
-                    guard !levels.isEmpty else { return }
-                    let i = Self.stop(at: g.location.x, width: geo.size.width, count: levels.count)
-                    if levels[i] != selected { onChange(levels[i]) }
-                }
-                .onEnded { g in
-                    guard !levels.isEmpty else { return }
-                    let i = Self.stop(at: g.location.x, width: geo.size.width, count: levels.count)
-                    if levels[i] != selected { onChange(levels[i]) }
-                    onCommit(levels[i])
-                })
-            .animation(Motion.stillForTests ? nil : .snappy(duration: 0.18), value: index)
-        }
-        .frame(height: Self.height)
-        .sensoryFeedback(.selection, trigger: index)
-        .accessibilityElement()
+        let index = levels.firstIndex(of: selected ?? "") ?? 0
+        Slider(value: Binding(get: { Double(index) }, set: { value in
+            guard let next = Self.level(at: value, in: levels) else { return }
+            pending = next
+            onChange(next)
+            if !tracking { onCommit(next) }
+        }), in: 0...Double(max(1, levels.count - 1)), step: 1, onEditingChanged: { active in
+            tracking = active
+            if !active, let pending, levels.contains(pending) { onCommit(pending) }
+            pending = nil
+        })
         .accessibilityLabel("Effort")
+        .controlSize(.extraLarge)
+        .frame(minHeight: 48)
+        .tint(ShardLibrary.shared.accent(for: nil))
         .accessibilityValue(selected.map(EffortWord.label) ?? "")
-        .accessibilityAdjustableAction { direction in
-            let next = direction == .increment ? index + 1 : index - 1
-            if levels.indices.contains(next) { onChange(levels[next]); onCommit(levels[next]) }
-        }
         .accessibilityIdentifier("composer-effort-slider")
     }
 }
@@ -239,8 +209,10 @@ struct EffortOverlay: View {
     var body: some View {
         GeometryReader { geo in
             let card = composer.isEmpty ? CGRect(x: 12, y: geo.size.height - 160, width: geo.size.width - 24, height: 104) : composer
-            let titleY = card.minY + 6
-            let sliderY = card.maxY - 34
+            // 216 px of glass at 3×, centred 24 pt above the open card's bottom.
+            // Keep the 70 pt centre spacing even with a multiline draft.
+            let sliderY = card.maxY - 24 - (noteLine == nil ? 0 : 28)
+            let titleY = sliderY - 70
             ZStack(alignment: .topLeading) {
                 backdrop(in: geo.size, around: card)
                 title
@@ -248,14 +220,14 @@ struct EffortOverlay: View {
                     .position(appeared || reduceMotion || label.isEmpty ? CGPoint(x: card.midX, y: titleY) : CGPoint(x: label.midX, y: label.midY))
                 VStack(spacing: 8) {
                     EffortSlider(levels: levels, selected: shown ?? effort, onChange: { shown = $0 }, onCommit: commit)
-                        .padding(6)
+                        .padding(12)
                         .glassEffect(.regular, in: .capsule)
                     if let line = noteLine {
                         Text(line).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                             .accessibilityIdentifier("composer-effort-note")
                     }
                 }
-                .frame(width: max(card.width - 56, 200))
+                .frame(width: min(340, max(card.width - 48, 0)))
                 .position(x: card.midX, y: sliderY + (noteLine == nil ? 0 : 14))
                 .scaleEffect(appeared || reduceMotion ? 1 : 0.96, anchor: .bottom)
             }
@@ -267,6 +239,7 @@ struct EffortOverlay: View {
             if still { appeared = true } else { withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.18)) { appeared = true } }
         }
         .onChange(of: effort) { _, now in shown = now }
+        .onChange(of: levels) { _, _ in shown = effort }
         .accessibilityAction(.escape) { close() }
     }
 
@@ -280,8 +253,8 @@ struct EffortOverlay: View {
             HStack(spacing: 6) {
                 (Text(modelName).foregroundStyle(.primary)
                  + Text((shown ?? effort).map { " " + EffortWord.label($0) } ?? "").foregroundStyle(Theme.subtle))
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(1)
+                    .font(.title2.weight(.medium))
+                    .fadesWhenLong(alwaysFade: true)
                 Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.subtle)
             }
             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
@@ -301,8 +274,8 @@ struct EffortOverlay: View {
         let stops: [Gradient.Stop] = [
             .init(color: .clear, location: at(card.minY - 170)),
             .init(color: .black, location: at(card.minY - 50)),
-            .init(color: .black, location: at(card.maxY + 70)),
-            .init(color: .clear, location: at(card.maxY + 170)),
+            .init(color: .black, location: at(card.maxY + 110)),
+            .init(color: .clear, location: at(card.maxY + 240)),
         ]
         return Rectangle().fill(.ultraThinMaterial)
             .mask(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
@@ -351,10 +324,14 @@ struct ModelEffortSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(ComposerControls.modelSheetTitle).font(.headline)
-                .padding(.top, 24).padding(.bottom, 4)
+            HStack(spacing: 6) {
+                Text(ComposerControls.modelSheetTitle)
+                Image(systemName: "chevron.right").font(.subheadline.bold()).accessibilityHidden(true)
+            }
+                .font(.headline)
+                .padding(.top, 30).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
-            PhoneList {
+            List {
                 Section {
                     if !groups.isEmpty {
                         let usual = groups.filter { $0.base.usual == true }
@@ -404,11 +381,13 @@ struct ModelEffortSheet: View {
                         .listRowBackground(Color.clear)
                 }
             }
+            // The grouped rows span 150 px at 3×. Let larger type grow them.
+            .listStyle(.insetGrouped)
+            .environment(\.defaultMinListRowHeight, 50)
             .scrollContentBackground(.hidden)
             .pickerStyle(.menu)
             .tint(Theme.accent)
         }
-        .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .accessibilityElement(children: .contain)
