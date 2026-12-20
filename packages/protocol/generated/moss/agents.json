@@ -375,6 +375,44 @@
         "additionalProperties": false
       }
     },
+    "agent.finishProject": {
+      "doc": "Finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "agent.options": {
       "doc": "What a backend offers to start with, before any session exists: its models with their efforts and its defaults, or that they are unknown until it starts (§9.5). A paired phone (`remote`) is answered from what the engine already holds a moment ago, as for `agent.backends`.",
       "owner": "CA",

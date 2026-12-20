@@ -297,6 +297,7 @@ export interface SessionHost {
   stop(id: string, reason?: string): Promise<void>;
   /** Last delivered report, indexed alongside the lead's inputs, never a scan of a member's history. */
   projectReport?(lead: string, member: string): { reason: string; text: string } | undefined;
+  finishProject?(lead: string): Promise<void>;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe;
   watch(fn: (view: SessionView) => void): Unsubscribe;

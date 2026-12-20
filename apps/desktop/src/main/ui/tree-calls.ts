@@ -153,6 +153,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // person's own press, in a folder they picked in main's dialog (a pick token, `agentStart`), with no prompt.
   "agent.backends": read(SESSIONS_READ),
   "agent.start": press(SESSIONS_START),
+  "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the

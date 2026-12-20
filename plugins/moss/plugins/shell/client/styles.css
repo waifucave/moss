@@ -1776,6 +1776,15 @@ button.cl-tab--start[data-selected] {
   font-size: var(--moss-font-size-caption);
   color: var(--moss-color-text-muted);
 }
+.cl-project-members {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: var(--moss-space-s);
+  overflow-x: auto;
+  min-width: 0;
+}
+.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
 .cl-project button {
   border: 1px solid var(--moss-color-hairline-raised);
   background: var(--moss-color-surface);

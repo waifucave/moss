@@ -15,7 +15,7 @@ export function projectLead(view?: SessionView): view is SessionView & { project
 
 export function projectInstructions(backends: readonly AgentBackend[], root: string): string {
   const kinds = backends.filter((b) => b.userStartable !== false && b.quirks.placement === "local").map((b) => b.id);
-  return `You coordinate this project. Use ProjectCreate, ProjectList, ProjectMessage and ProjectStop. The default folder is ${JSON.stringify(root)}. Registered agent kinds (may need setup) are ${kinds.join(", ")}. Delegate all implementation, research and other work to durable member sessions, never to subagents of your own. Create as many roles as needed. Start independent tasks together or sequence them as you decide. Reuse members and follow up by session id. Each turn sends you its final report automatically. You may end your turn and wait for reports. Distinguish progress from completion. Summarize outcomes and remaining issues in plain words for the person. Run commands only for checks they ask for. Never implement changes or merge yourself. When merging is requested delegate it to a merger member.`;
+  return `You coordinate this project. Use ProjectCreate, ProjectList, ProjectMessage and ProjectStop. The default folder is ${JSON.stringify(root)}. Registered agent kinds (may need setup) are ${kinds.join(", ")}. Delegate all implementation, research and other work to durable member sessions, never to subagents of your own. Create as many roles as needed. Start independent tasks together or sequence them as you decide. Reuse members and follow up by session id. When resuming, check ProjectList for missed reports. Each turn sends you its final report automatically. You may end your turn and wait for reports. Tell the person when a member fails, stops, cannot be reached, or needs approval. Name the member and what needs attention. Only the person reviews approval cards in that member. Distinguish progress from completion. Summarize outcomes and remaining issues in plain words for the person. Run commands only for checks they ask for. Never implement changes or merge yourself. When merging is requested delegate it to a merger member.`;
 }
 
 const member = z.string().min(1).max(128).describe("Member session id from ProjectList or ProjectCreate");
@@ -23,7 +23,7 @@ const brief = z.string().trim().min(1).max(SESSION_MESSAGE_MAX_CHARS);
 const create = z.strictObject({
   role: z.string().trim().min(1).max(120),
   brief,
-  folder: z.string().min(1).max(4096).optional().describe("Folder in this environment, home/<Environment>/path. Omit for the project folder."),
+  folder: z.string().min(1).max(4096).optional().describe("Folder on this or a paired environment, home/<Environment>/path. Omit for the project folder."),
   backend: z.string().min(1).max(128).optional().describe("Agent kind. Defaults to the project agent kind."),
   model: z.string().min(1).max(200).optional(),
 });
@@ -67,7 +67,7 @@ export async function projectCall(host: SessionHost, manager: AgentManager, lead
       const { member } = list.parse(input);
       return result(JSON.stringify(host.list({ kind: "coding" }).filter((v) => belongs(v) && (!member || v.id === member)).map((v) => ({
         member: v.id, role: v.title, backend: v.backend, model: v.model, folder: v.root,
-        status: v.status, needsYou: v.needsYou, waiting: v.waiting, report: latest(host, lead.id, v.id, !!member),
+        environment: v.computer, status: v.status, failure: v.failure, needsYou: v.needsYou, waiting: v.waiting, report: latest(host, lead.id, v.id, !!member),
       }))));
     }
     if (name !== "ProjectMessage" && name !== "ProjectStop") return result("Use a project tool.", true);

@@ -81,6 +81,7 @@ import {
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
 } from "../contracts/session-host";
+import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { finalReplyText, hasLocalFileTargets, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
@@ -399,6 +400,8 @@ class FoldChannel {
 }
 
 interface Running {
+  /** A member whose driver answered while another completion was being committed. */
+  completed?: TurnEnd;
   origin: TurnOrigin;
   abort: AbortController;
   folds: FoldChannel;
@@ -974,6 +977,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #botLetGoOf: DurableSessionHostOptions["botLetGo"];
   readonly #warn: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
+  #projectEnds: Promise<void> = Promise.resolve();
   /** `close` ran: nothing owed is delivered after it. */
   #closed = false;
   readonly #watchers = new Listeners<SessionView>();
@@ -1493,6 +1497,7 @@ export class DurableSessionHost implements SessionHost {
     s.stopping = true;
     s.stopReason = reason;
     s.compacting?.abort.abort(reason);
+    if (s.running?.completed) this.#ended(s, s.running, s.running.completed);
     const running = s.running;
     running?.abort.abort(reason);
     this.#approvals?.cancelSession(id);
@@ -1541,6 +1546,9 @@ export class DurableSessionHost implements SessionHost {
     // The graph let it go when it ended: it joins again, so its starter waits for it as for any child.
     this.graph.forget(id);
     this.#graphAdd(s);
+    if (s.meta.project?.id === id) {
+      for (const member of this.#sessions.values()) if (member.meta.project?.id === id && member !== s) this.#settleOwed(member);
+    }
   }
 
   /** Whether a message to this stopped session would start it again (ListAgents says "resumable"). */
@@ -1606,6 +1614,38 @@ export class DurableSessionHost implements SessionHost {
    *  messages from MOSS. */
   drivenFrom(id: string): string | undefined {
     return this.#sessions.get(id)?.driver?.drivenFrom;
+  }
+
+  /** One durable decision, on the lead. Membership is effective only while that lead
+   *  still owns the project. The members' drivers, levels, cards and logs stay intact. */
+  async finishProject(id: string): Promise<void> {
+    const lead = this.#sessions.get(id);
+    if (!lead || lead.meta.kind !== "coding" || lead.meta.project?.id !== id || this.#elsewhere(lead)) {
+      throw new ContractError("invalid", "Choose a project on this environment.");
+    }
+    if (lead.running || lead.compacting || lead.cards || lead.queue.length || lead.releasing || this.#resuming.has(id)) {
+      throw new ContractError("conflict", "Wait for the main agent to finish or stop it first.");
+    }
+    // Discard the live coordinating tool list. An explicit message later opens an ordinary coding session.
+    await this.stop(id, "stopped");
+    if (this.#sessions.get(id) !== lead || !isEnded(lead.view.status)) throw new ContractError("conflict", "The main agent is still running.");
+    const { project: _project, ...meta } = lead.meta;
+    writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, id), meta);
+    lead.meta = meta;
+    delete lead.view.project;
+    delete lead.projectReports;
+    this.#emitView(lead);
+    for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#detachMember(s);
+  }
+
+  #detachMember(s: Hosted): void {
+    const lead = s.meta.project?.id;
+    delete s.meta.project;
+    delete s.view.project;
+    for (const [id, owed] of s.owed) {
+      if (owed.to === lead && (owed.input.from === "task-notification" || owed.input.from === "notice")) this.#owedDone(s, id, "project finished");
+    }
+    this.#emitView(s);
   }
 
   projectReport(lead: string, member: string) {
@@ -1713,6 +1753,7 @@ export class DurableSessionHost implements SessionHost {
     // What it owed goes with it: a settle pass still waiting on a delivery writes nothing into its log after this.
     s.owed.clear();
     this.#sessions.delete(id);
+    if (s.meta.project?.id === id) for (const m of this.#sessions.values()) if (m.meta.project?.id === id) this.#detachMember(m);
     this.graph.forget(id);
     this.depths.ended(id);
   }
@@ -2564,8 +2605,8 @@ export class DurableSessionHost implements SessionHost {
         return driver.turn(structuredClone(input), ctl);
       })
       .then(
-        (end) => this.#ended(s, running, end),
-        (err: unknown) => this.#ended(s, running, { reason: "failed", failure: "error", text: errorText(err) }),
+        (end) => this.#completed(s, running, end),
+        (err: unknown) => this.#completed(s, running, { reason: "failed", failure: "error", text: errorText(err) }),
       )
       .catch((err: unknown) => this.#warn(`session ${s.meta.id}: ending a turn failed: ${errorText(err)}`));
   }
@@ -2696,8 +2737,23 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
+  // A burst of completed members used to flush all reports in one microtask drain. Yield
+  // between completions, without moving a single record past its durability boundary.
+  #completed(s: Hosted, running: Running, end: TurnEnd): void | Promise<void> {
+    if (!s.meta.project || s.releasing || s.stopping || this.#closed) return this.#ended(s, running, end);
+    running.completed = end;
+    const commit = this.#projectEnds.then(() => {
+      if (s.running === running) blocking("project: finish turn and deliver report", () => this.#ended(s, running, end));
+    });
+    const pause = () => new Promise<void>((done) => setTimeout(done, 0));
+    this.#projectEnds = commit.then(pause, pause);
+    return commit;
+  }
+
   #ended(s: Hosted, running: Running, end: TurnEnd): void {
     if (s.running !== running) return;
+    // A release can arrive before the queued completion. Keep the actual answer.
+    end = running.completed ?? end;
     // A reply held for its file checks lands first, with everything queued behind it: the turn's end after them.
     if (s.replyPending !== undefined) {
       const held = s.replyPending;
@@ -2828,6 +2884,16 @@ export class DurableSessionHost implements SessionHost {
       let failed = false;
       for (const [id, owed] of [...s.owed]) {
         if (this.#closed) break;
+        // A stopped lead waits for an explicit message. Its members stay live and keep
+        // their original delivery ids on disk, including across restart, until it resumes.
+        const lead = this.#sessions.get(owed.to);
+        if (s.meta.project?.id === owed.to && lead?.meta.project?.id === owed.to &&
+          (lead.stopping || lead.view.status === "stopped")) continue;
+        if (owed.input.from === "notice" && id.startsWith(`${ENGINE_DELIVERY_PREFIX}approval:`) &&
+            !this.#approvals?.pending?.().some((c) => c.session === s.meta.id)) {
+          this.#owedDone(s, id, "approval no longer pending");
+          continue;
+        }
         const target = this.#owedTarget(owed);
         if (target === undefined) {
           this.#warn(`session ${s.meta.id}: its delivery ${id} has nowhere to go (${owed.to} and its bot's conversation are gone); given up`);
@@ -2890,8 +2956,7 @@ export class DurableSessionHost implements SessionHost {
   /** Where an owed delivery goes now: its session while it takes messages, else its bot's main conversation. */
   #owedTarget(owed: Owed): string | undefined {
     const to = this.#sessions.get(owed.to);
-    if (to !== undefined && !to.stopping && (!isEnded(to.view.status) ||
-        (to.meta.project?.id === to.meta.id && this.#resumable(to)))) return owed.to;
+    if (to !== undefined && !to.stopping && !isEnded(to.view.status)) return owed.to;
     if (to !== undefined && (seenDelivery(to.deliveryIds, owed.input.deliveryId) !== undefined || this.#tookFromLog(to, owed.input.deliveryId))) return owed.to;
     const bot = owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
     const main = bot === undefined ? undefined : this.#sessions.get(mainSessionIdFor(bot));
@@ -3085,6 +3150,12 @@ export class DurableSessionHost implements SessionHost {
           }
         } else this.#load(meta);
       }
+    }
+    // A finish writes only the lead's meta. Reconcile after all folders are loaded,
+    // before delivering any reports a restart found in an old member's log.
+    for (const s of this.#sessions.values()) {
+      const id = s.meta.project?.id;
+      if (id && id !== s.meta.id && !s.copy && this.#sessions.get(id)?.meta.project?.id !== id) this.#detachMember(s);
     }
     // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
     for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);
@@ -3372,8 +3443,20 @@ export class DurableSessionHost implements SessionHost {
     for (const s of this.#sessions.values()) {
       const n = counts.get(s.meta.id) ?? 0;
       if (n === s.cards) continue;
+      const first = s.cards === 0 && n > 0;
       s.cards = n;
       this.#emitView(s);
+      // The member alone owns the card. Only the fact that the person is needed
+      // reaches the lead, via the same durable notice queue as other engine notices.
+      const lead = s.meta.project?.id;
+      if (first && lead && lead !== s.meta.id && !s.copy && this.#sessions.get(lead)?.meta.project?.id === lead) {
+        this.#owe(s, { to: lead, input: {
+          from: "notice", label: "Approval needed",
+          text: `${s.meta.title ?? "A member"} (${s.meta.id}) is waiting for approval. Open the member to review the card.`,
+          deliveryId: `${ENGINE_DELIVERY_PREFIX}approval:${s.meta.id}:${this.#logOf(s).length}`,
+        } });
+        this.#settleOwed(s);
+      }
     }
   }
 

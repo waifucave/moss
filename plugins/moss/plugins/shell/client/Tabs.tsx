@@ -1,5 +1,6 @@
 // The tab the shell ships: a session's live tab (`main` keyed `agent`, and `panel` keyed `agent` for a coding agent
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
+import { useEffect, useState } from "react";
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
@@ -39,7 +40,13 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
-  const session = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
+  const initial = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
+  const [latest, setLatest] = useState<SessionView>();
+  useEffect(() => {
+    if (!initial?.project || initial.id !== id) return;
+    return api.sessions?.watch?.((s) => { if (s.id === id) setLatest(s); });
+  }, [api, id, initial]);
+  const session = latest && latest.id === id ? latest : initial;
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
   const inPanel = props.app === "agent";
