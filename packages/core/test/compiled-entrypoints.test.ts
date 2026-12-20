@@ -32,6 +32,7 @@ const COVERED: Record<string, Cover> = {
   "plugin-host/mux.ts:worker-main.ts": { kind: "entry", compile: ".build/moss-plugin-worker.bundle", note: "default only; process-main passes MOSS_PLUGIN_WORKER, the pre-built worker bundle" },
   "registry/client-builds.ts:client-build-main.ts": { kind: "entry", compile: ".build/moss-plugin-builder.bundle", note: "the pre-built builder bundle" },
   "runtime-sdk/embedded.ts:embedded-worker-entry.ts": { kind: "entry", compile: "src/embedded-worker.ts", note: "COMPILED_EMBEDDED_WORKER_ENTRY" },
+  "runtime-sdk/embedded-worker-entry.ts:linux-confine-entry.ts": { kind: "dispatch", main: '"__linux-confine"', note: "the runtime's Linux worker launcher" },
   "runtime-sdk/embedded.ts:runtime-workflow-worker-entry.ts": { kind: "dispatch", main: "RUNTIME_WORKFLOW_WORKER_ARG", note: "compiled: `<moss-core> __runtime-workflow-worker`" },
   "workflows/runtime.ts:subprocess-entry.ts": { kind: "dispatch", main: '"__workflow-worker"', note: "compiled: `<moss-core> __workflow-worker`" },
   "fence/fenced-process.ts:linux-bus-relay.ts": { kind: "dispatch", main: '"__linux-bus-relay"', note: "`<moss-core> __linux-bus-relay`, routed by main.ts" },

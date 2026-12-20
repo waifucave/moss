@@ -2977,6 +2977,10 @@ if (import.meta.main) {
   if (process.argv[2] === RUNTIME_WORKFLOW_WORKER_ARG) {
     await runRuntimeWorkflowWorker();
   }
+  if (process.argv[2] === "__linux-confine") {
+    const { runLinuxConfine } = await import("../../core/src/runtime-sdk/linux-confine-entry");
+    runLinuxConfine();
+  }
   // K-M1: the agents' MCP bridge, which an ACP agent starts as `<moss-core> bridge` (`bridgeCommand()`). POSITIONAL,
   // like the workers here, and checked before anything else: it speaks MCP on stdio and exits when the agent closes it.
   if (process.argv[2] === "bridge") {

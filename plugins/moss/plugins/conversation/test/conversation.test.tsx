@@ -138,9 +138,11 @@ describe("the view", () => {
     const { items } = project([{ type: "tool_call", name: "Script", callId: "script", ts: NOW }, child, result]);
     expect(items).toHaveLength(1);
     const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Script · Read a file");
     expect(container.querySelector(".cl-conv-call")).toBeNull();
     fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
     expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
+    expect(container.querySelector(".cl-conv-call__children .cl-conv-call__name")?.textContent).toBe("Read a file");
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 

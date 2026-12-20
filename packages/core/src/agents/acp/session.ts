@@ -116,6 +116,7 @@ export interface OpenOptions {
    *  own side can: the call's server and tool by its tool call id and the request's own title and kind, or undefined
    *  (moss-code, in the daemon, gives a plugin tool on its own bridge, from the runtime's real tool name). */
   mcpCallOf?: (toolCallId: string, asked: { title?: string; kind?: string }) => { server: string; tool: string } | undefined;
+  scripts?: import("../../projector/script-calls").ScriptCalls;
   /** Names each step of the start that ends (`initialize`, `session/new`, ...), for the start's timing line. */
   mark?: (step: string) => void;
 }
@@ -189,6 +190,7 @@ export class AcpAgentSession implements AgentSession {
   #level: Level | undefined;
   readonly #modeConfirmMs: number;
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
+  readonly #scripts: OpenOptions["scripts"];
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
   #readOnly = false;
@@ -220,6 +222,7 @@ export class AcpAgentSession implements AgentSession {
     this.#level = opts.level;
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
     this.#mcpCallOf = opts.mcpCallOf;
+    this.#scripts = opts.scripts;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
       write: (line) => this.#proc.write(line),
@@ -476,7 +479,10 @@ export class AcpAgentSession implements AgentSession {
       return await run;
     } finally {
       turn.abort.abort();
-      if (this.#turn === turn) this.#turn = undefined;
+      if (this.#turn === turn) {
+        this.#scripts?.clear();
+        this.#turn = undefined;
+      }
       if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited ? "failed" : "idle";
     }
   }
@@ -938,6 +944,13 @@ export class AcpAgentSession implements AgentSession {
   }
 
   #emit(event: AgentEvent): void {
+    if (this.#scripts && (event.type === "tool_call" || event.type === "tool_call_update")) {
+      const action = this.#scripts.action(event.id, event.status === "completed" || event.status === "failed");
+      if (action) {
+        event.parentCallId = action.parentCallId;
+        if (event.type === "tool_call") event.title = action.name;
+      }
+    }
     this.#events.emit(event);
   }
 }

@@ -94,6 +94,8 @@ function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { f
  *  `seq` names a thought's block when its record names none (a log written before blocks). */
 export function acpRecordEvent(event: { type: string; [key: string]: unknown }, seq?: number): { type: string; [key: string]: unknown } | undefined {
   const s = (k: string) => (typeof event[k] === "string" ? (event[k] as string) : undefined);
+  const parent = s("parentCallId");
+  const ancestry = parent && parent.length <= 256 && parent !== event.id ? { parentCallId: parent } : {};
   switch (event.type) {
     case "agent_text":
       if (s("text") === undefined || s("text") === "") return undefined;
@@ -134,7 +136,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
       // A plugin tool's declared title, as a bot's call carries it (display only; the driver read it from the bridge),
       // made plain and bounded again here (a log may come from elsewhere).
       const displayTitle = toolDisplayTitle(event["displayTitle"]);
-      return { type: "tool_call", callId: id, name, argsJson, ...(displayTitle === undefined ? {} : { displayTitle }) };
+      return { type: "tool_call", callId: id, name, argsJson, ...ancestry, ...(displayTitle === undefined ? {} : { displayTitle }) };
     }
     case "agent_tool_call_update": {
       const id = s("id");
@@ -142,14 +144,14 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
       if (!id || (status !== "completed" && status !== "failed")) return undefined;
       const told = typeof event["output"] === "string" ? event["output"] : undefined;
       // A call MOSS closed when the agent's turn was cancelled (it left the call open) reads as interrupted.
-      if (event["closedByMoss"] === true) return { type: "tool_result", callId: id, output: told ?? "Interrupted.", isError: true, interrupted: true };
+      if (event["closedByMoss"] === true) return { type: "tool_result", callId: id, output: told ?? "Interrupted.", isError: true, interrupted: true, ...ancestry };
       const output = told ?? (status === "completed" ? "" : event["refused"] === true ? "Refused." : "Failed.");
       // What a plugin tool's successful result showed (`ToolDisplay`, already plain and bounded), as a bot's carries it.
       const display = status === "completed" ? toolDisplay(event["display"]) : undefined;
       // MCP Apps: the page a plugin tool's successful result named (the driver stamped it; a log may come from elsewhere, so
       // it is parsed again here).
       const app = status === "completed" ? ToolApp.safeParse(event["app"]) : undefined;
-      return { type: "tool_result", callId: id, output, isError: status === "failed", ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
+      return { type: "tool_result", callId: id, output, isError: status === "failed", ...ancestry, ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
     }
     default:
       return undefined;

@@ -336,6 +336,19 @@ fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit()
 }
 
 #[test]
+fn nested_action_and_result_keep_the_same_script_parent() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/protocol/generated/fixtures");
+    for (name, failed) in [("tool_call_nested", None), ("tool_result_nested", Some(false))] {
+        let bytes = std::fs::read(dir.join(format!("{name}.json"))).unwrap();
+        let event: Value = serde_json::from_slice(&bytes).unwrap();
+        let action = engine::session_item(&event).unwrap().action.unwrap();
+        assert_eq!(action.call_id, "action_1");
+        assert_eq!(action.parent_call_id.as_deref(), Some("script_1"));
+        assert_eq!(action.failed, failed);
+    }
+}
+
+#[test]
 fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
     let mut event = json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"child",
         "name":"read_file", "parentCallId":"outer", "argsJson":"not displayed"});

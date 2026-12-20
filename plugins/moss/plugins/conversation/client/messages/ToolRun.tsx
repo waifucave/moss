@@ -9,7 +9,7 @@ import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { isOwnTool, runStatus, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { isOwnTool, runStatus, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -180,10 +180,10 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   // and its result in a few words.
   const kind = kindIcon(runKind(calls));
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
-  const detail = single ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
+  const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
   useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
-  function action(call: ToolCall): ReactNode {
+  function action(call: ToolCall, nested = false): ReactNode {
     const drawn = ToolResult({ call, agents: ctx.agents });
     const standard = (
       <>
@@ -197,14 +197,14 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
       <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
         <div className="cl-conv-call__head">
           <StatusGlyph status={call.status} />
-          <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{shortenPaths(callName(call, ctx.botId))}</span>
+          <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(callName(call, ctx.botId))}</span>
           {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
           <CallDetail call={call} ctx={ctx} />
           {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         </div>
         {custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
-        {call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map(action)}</ol>}
+        {call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
       </li>
     );
   }
@@ -252,7 +252,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
       )}
       {expanded && (
         <ol className="cl-conv-tools__calls" id={bodyId}>
-          {calls.map(action)}
+          {calls.map((call) => action(call))}
         </ol>
       )}
       {apps.map((call) => (

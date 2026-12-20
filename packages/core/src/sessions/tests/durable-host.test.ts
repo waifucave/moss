@@ -159,6 +159,23 @@ describe("DurableSessionHost on disk", () => {
     expect(d2.turns.map((t) => t.input)).toMatchObject([{ from: "user", text: "are you back?" }]);
   });
 
+  test("a release during a script keeps the parent on the interrupted action", async () => {
+    const { host } = durable();
+    const d = new FakeSessionDriver();
+    d.interrupt = () => new Promise<void>(() => {});
+    d.stop = () => new Promise<void>(() => {});
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.sendUser("b_alpha", user("read a file"));
+    await flush();
+    d.emit({ type: "tool_call", callId: "outer", name: "exec" });
+    d.emit({ type: "tool_call", callId: "inner", parentCallId: "outer", name: "read" });
+    void host.release("b_alpha");
+    const results = host.history("b_alpha").flatMap((r) => r.type === "driver" && r.event.type === "tool_result" ? [r.event] : []);
+    expect(results).toHaveLength(2);
+    expect(results.find((r) => r.callId === "inner")).toMatchObject({ parentCallId: "outer", interrupted: true, isError: true });
+    expect(results.find((r) => r.callId === "outer")).not.toHaveProperty("parentCallId");
+  });
+
   test("a release mid tool call: the open call gets its interrupted result before the turn's end, and the driver's late result is dropped", async () => {
     const { home, host } = durable();
     const d1 = new FakeSessionDriver();

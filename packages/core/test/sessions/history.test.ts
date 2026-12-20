@@ -26,6 +26,19 @@ describe("readHistoryPage", () => {
     return { store, sessionId };
   }
 
+  test("a script parent survives phone history and live filtering on both actions and results", () => {
+    const { store, sessionId } = boot();
+    const base = { sessionId, threadId: "main", callId: "inner", parentCallId: "outer" };
+    store.append(sessionId, { ...base, type: "tool_call", name: "Read", argsJson: "{}", displayTitle: "Read it" });
+    store.append(sessionId, { ...base, type: "tool_result", output: "done", isError: false, app: { resourceUri: "ui://charts/open" } });
+    const events = readHistoryPage(store, { sessionId }).events.filter((e) => e.type === "tool_call" || e.type === "tool_result");
+    expect(events).toHaveLength(2);
+    for (const e of events) {
+      expect(phoneViewOf(e)).toMatchObject(base);
+      expect(filterRemoteStreamEvent(e)).toMatchObject(base);
+    }
+  });
+
   test("the allowlist is exactly the 21 persisted content/control types", () => {
     // Widening cast: HISTORY_EVENT_TYPES is a ReadonlySet<SessionEvent["type"]>, so the plain
     // string[] literal below (not a member of that narrower union type) would otherwise fail

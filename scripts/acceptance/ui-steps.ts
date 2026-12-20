@@ -60,6 +60,7 @@ export const UI_STEPS = [
   "a plugin keeps a part running in the background (`app.background`, the owner, November 15): it is mounted in a hidden window of its own while the app is open, keeps counting at its real rate while hidden and through the main window being closed and opened again, plays a generated tone with no press when its plugin holds `audio` (made and measured in the page, muted at the app's output), gets no sound without it, and goes when the plugin is turned off",
   "a point that takes one filler at a time (P4, the owner, November 15): a folder plugin declares one and three folder plugins fill it; the first installed is the default, Settings › Plugins draws one picker titled by the point's own title, the user's press picks the second (the declarer's host reads it and hears it, the filler reads it too), the second turned off lets the first stand in (the picker says so and the user is told once), and turned on again it is the one again",
   "a plugin that holds `microphone` opens the microphone from its own frames (the owner, November 15): its composer.action button and its background part see the microphone granted for their frame (a test build opens no device and asks no system), and a second plugin without the capability sees it denied",
+  "one script reads two files in order, with both calls and results under the script in history and the expanded window row",
 ] as const;
 
 /** A file the acceptance-preview fixture opens through `file.open`: a binary body, so Files has no text to show for it. */
@@ -3064,5 +3065,45 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       for (const id of ids) await rpc.request("plugin.remove", { id }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
     }
+  });
+
+  await step(31, async () => {
+    const id = "coding.toolType";
+    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string }[] }[] }>("settings.list", {});
+    const local = settings.computers.find((c) => c.self) ?? fail("no local settings");
+    const previous = local.entries.find((e) => e.id === id)?.value ?? fail("no coding tool type");
+    const set = (value: string) => rpc.request("settings.set", { computer: local.computer, id, value });
+    const f = figureCtx();
+    await set("script");
+    try {
+      const session = await f.startCodingSession!();
+      const history = async () => (await rpc.request<{ events: Record<string, unknown>[] }>("session.history", { id: session, limit: 100 })).events;
+      await until("the coding session's opening reply", 60_000, async () => (await history()).find((e) => e.type === "assistant_message" && String(e.text).includes("ACCEPTANCE-REPLY-OK")));
+      const files = ["script-first.txt", "script-second.txt"];
+      for (const file of files) writeFileSync(join(dirname(ctx.home!), "alpha-code-work", file), file);
+      const code = files.map((path) => `text(await tools.read_file(${JSON.stringify({ path })}));`).join(" ");
+      const { result } = await f.callTool!(session, "exec", { code });
+      if (result.isError || !files.every((file) => result.text.includes(file))) fail("the script did not return both file contents");
+      const events = (await history()).filter((e) => e.type === "tool_call" || e.type === "tool_result");
+      const script = events[0]?.callId;
+      if (events.length !== 6 || !script || events[0]?.type !== "tool_call" || events[0]?.name !== "exec" ||
+          events[5]?.type !== "tool_result" || events[5]?.callId !== script || events[5]?.isError !== false ||
+          events[1]?.callId === events[3]?.callId) fail(`unexpected script sequence: ${events.map((e) => e.name ?? e.type).join(", ")}`);
+      files.forEach((file, i) => {
+        const call = events[1 + i * 2], end = events[2 + i * 2];
+        if (call?.type !== "tool_call" || call.name !== "Read" || !call.callId || call.parentCallId !== script || !String(call.argsJson).includes(file) ||
+            end?.type !== "tool_result" || end.callId !== call.callId || end.parentCallId !== script || end.isError !== false) fail(`missing or out-of-order read of ${file}`);
+      });
+      await toCodingSession(cdp, session, clickIn);
+      await tabShown("the script's session");
+      const row = ".cl-conv-tools[data-tool=exec]";
+      await until("the script's one-line summary", 30_000, () => inTree<boolean>(cdp, `document.querySelector('${row} .cl-conv-tools__sentence')?.textContent === 'Script · Read 2 files'`), () => dumpFrames(cdp));
+      if (await inTree<boolean>(cdp, `!!document.querySelector('${row} .cl-conv-tools__summary[aria-expanded=false]')`)) await clickIn("the script summary", row + " .cl-conv-tools__summary", undefined);
+      await until("both completed read rows under the script", 15_000, () => inTree<boolean>(cdp, `(() => {
+        const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
+        return rows.length === 2 && rows.every((r, i) => r.dataset.tool === 'read' && r.dataset.status === 'succeeded' && r.innerText.includes(${JSON.stringify(files)}[i]));
+      })()`), () => dumpFrames(cdp));
+      return "Script · Read 2 files expanded to both reads, in history order, with matching results";
+    } finally { await set(previous); }
   });
 }

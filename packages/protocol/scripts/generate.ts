@@ -62,6 +62,8 @@ const fixtures: Record<string, unknown> = {
   "provider_retry": { ...base, threadId: "main", type: "provider_retry", attempt: 3, maxRetries: 10, retryDelayMs: 8000, status: 429, message: "rate_limit" },
   "tool_call": { ...base, threadId: "main", type: "tool_call", callId: "call_1", name: "read", argsJson: '{"path":"a.txt"}' },
   "tool_result": { ...base, threadId: "main", type: "tool_result", callId: "call_1", output: "line1\nline2", isError: false },
+  "tool_call_nested": { ...base, threadId: "main", type: "tool_call", callId: "action_1", name: "Read", argsJson: "{}", parentCallId: "script_1" },
+  "tool_result_nested": { ...base, seq: 8, threadId: "main", type: "tool_result", callId: "action_1", output: "recorded", isError: false, parentCallId: "script_1" },
   // diff-tabs Task 3: fileDiff is additive/optional on the EXISTING tool_result shape — a dedicated
   // fixture (distinct from tool_result.json above) so Swift round-trips one carrying it, mirroring
   // approval_requested_with_reviewer_reason's with/without pattern. added/removed deliberately
