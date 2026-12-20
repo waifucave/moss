@@ -308,6 +308,19 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     schedule(now);
   }
 
+  // A window resize can replace the composited surface under a dialog without
+  // changing the canvas dimensions. Settled faces have no next paint under
+  // reduced motion. Refresh once on the next frame, keeping the resting pose.
+  function onWindowResize(): void {
+    const now = clock.now();
+    for (const h of mounted) {
+      if (!h.seen || !h.isCalm() || needsFullRate(h, now)) continue;
+      h.lastStepAt = now;
+      h.dirty = true;
+    }
+    schedule(now);
+  }
+
   function onReducedMotion(): void {
     const now = clock.now();
     for (const h of mounted) {
@@ -329,6 +342,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   function ensureDocumentHooks(): void {
     if (!visibilityHooked && typeof document !== "undefined") {
       visibilityHooked = true;
+      if (typeof window !== "undefined") window.addEventListener("resize", onWindowResize);
       document.addEventListener("visibilitychange", onSurfaceVisibility);
       document.addEventListener(WINDOW_VISIBILITY_EVENT, onSurfaceVisibility);
     }
@@ -566,6 +580,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     resizer?.disconnect();
     resizer = null;
     if (visibilityHooked && typeof document !== "undefined") {
+      if (typeof window !== "undefined") window.removeEventListener("resize", onWindowResize);
       document.removeEventListener("visibilitychange", onSurfaceVisibility);
       document.removeEventListener(WINDOW_VISIBILITY_EVENT, onSurfaceVisibility);
       visibilityHooked = false;
