@@ -386,6 +386,18 @@ edit("crates/ui-egui/src/home.rs", [
   ["    let hue = DataColor::new(egui::Color32::from_rgb(g.hue[0], g.hue[1], g.hue[2]));", "    let hue = DataColor::new(egui::Color32::from_gray(0x8A));"],
 ]);
 
+// --- 0008: the solid accent pin itself stays neutral (it may carry the host's system accent) ---
+edit("crates/ui-egui/src/moss.rs", [
+  [`        let solid = pins.get(craft::theme::ColorToken::AccentSolid);`,
+   `        let solid = pins.get(craft::theme::ColorToken::StateSelected).or_else(|| pins.get(craft::theme::ColorToken::AccentSolid));
+        if let Some(solid) = solid {
+            pins.colors.insert(craft::theme::ColorToken::AccentSolid, solid);
+        }`],
+  [`            pins.colors.insert(craft::theme::ColorToken::AccentText, text);`,
+   `            pins.colors.insert(craft::theme::ColorToken::AccentText, text);
+            pins.colors.insert(craft::theme::ColorToken::AccentBorder, text);`],
+]);
+
 if (misses.length > 0) {
   console.log("[pdf-diff] MISSES:");
   for (const m of misses) console.log(`[pdf-diff] ${m}`);

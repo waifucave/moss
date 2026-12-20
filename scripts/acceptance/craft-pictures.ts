@@ -761,10 +761,11 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       }
       if ((panel?.key === "vector" || panel?.key === "pdf") && size !== undefined) {
         // MOSS's look is neutral: no saturated blue in the editor's body (its chrome, selection and links included).
-        // The fixtures they open are monochrome, so blue here is the editor's own.
+        // PDF's fixture is monochrome text, so blue there is the editor's own; Vector's fixture is a coloured
+        // drawing (the file's own artwork, like Design's page), so its blue is printed, not judged.
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
-        if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of ${panel.title} is blue`);
+        if (panel.key === "pdf" && drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of ${panel.title} is blue`);
       }
       if (panel?.key === "sheets" && size !== undefined) {
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
