@@ -7,7 +7,7 @@ import type { ConversationPage, MossBridge, MossView } from "../src/shared/view"
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
-const noop = new Proxy({}, { get: (_, key) => key === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => undefined });
+const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -739,6 +739,11 @@ describe("the setup guide (2026-11-20)", () => {
     await click("[data-shape=drop]");
     await click("[data-color=gold]");
     await click("[data-eyes=calm]");
+    for (const material of ["clay", "glass", "fold"]) {
+      await click(`button[data-material=${material}]`);
+      expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe(material);
+      expect(r.container.querySelector(".day-hero svg clipPath, .day-hero svg clippath")).not.toBeNull();
+    }
     await click("[data-material=glow]");
     expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe("glow");
     await click("[data-setup=create]");

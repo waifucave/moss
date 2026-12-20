@@ -18,7 +18,7 @@ import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
 
 GlobalRegistrator.register();
-const noop = new Proxy({}, { get: (_, key) => key === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => undefined });
+const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -1184,19 +1184,19 @@ describe("a bot's memory", () => {
 });
 
 describe("making a bot", () => {
-  test("the new bot previews both materials and saves Glow", async () => {
+  test("the new bot previews all materials and saves Glass", async () => {
     const { e, engine } = await setup();
     const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));
     await click(r.container.querySelector('[aria-label="New bot"]'));
     await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
     await act(async () => { fireEvent.change(r.container.querySelector(".new-bot input")!, { target: { value: "Wren" } }); });
-    expect(r.container.querySelectorAll('.bot-materials canvas[data-face="Wren"]').length).toBe(2);
+    expect(r.container.querySelectorAll('.bot-materials canvas[data-face="Wren"]').length).toBe(5);
     expect(r.container.querySelector("[data-material=flat]")!.getAttribute("aria-pressed")).toBe("true");
-    await click(r.container.querySelector("[data-material=glow]"));
-    expect(r.container.querySelector(".new-bot > canvas")!.getAttribute("data-material-fill")).toBe("glow");
+    await click(r.container.querySelector("[data-material=glass]"));
+    expect(r.container.querySelector(".new-bot > canvas")!.getAttribute("data-material-fill")).toBe("glass");
     await click(r.container.querySelector("[data-make-bot]"));
     await until(() => callsOf(e, "bot.create").length === 1);
-    expect(callsOf(e, "bot.create")[0]).toMatchObject({ name: "Wren", face: { material: "glow" } });
+    expect(callsOf(e, "bot.create")[0]).toMatchObject({ name: "Wren", face: { material: "glass" } });
     r.unmount();
   });
 

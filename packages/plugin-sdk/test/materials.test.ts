@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { makeBot, PALETTE, wake } from "../src/ui/faces/living-bots";
-import { glowStops, renderFace } from "../src/ui/faces/materials";
+import { glowStops, materialSVG, renderFace, type Material } from "../src/ui/faces/materials";
 
-function draw(material?: "flat" | "glow") {
+function draw(material?: Material) {
   const calls: unknown[] = [];
   const ctx = new Proxy({}, {
     get: (_, key) => (...args: unknown[]) => {
       calls.push([key, ...args]);
-      if (key === "createRadialGradient") return { addColorStop: (at: number, color: string) => calls.push([at, color]) };
+      if (key === "createRadialGradient" || key === "createLinearGradient") return { addColorStop: (at: number, color: string) => calls.push([at, color]) };
     },
   }) as CanvasRenderingContext2D;
   const bot = makeBot("Pip", { color: "gold", shape: "pill" });
@@ -38,5 +38,25 @@ test("the palette keeps its dominant channel and gets a lighter rim", () => {
     expect(peak(channels(core))).toBe(peak(channels(color)));
     expect(peak(channels(rim))).toBe(peak(channels(color)));
     expect(Math.max(...channels(rim))).toBeGreaterThan(Math.max(...channels(color)));
+  }
+});
+
+test("the finishes keep the kit's eye paths and clip the rim or crease to the body", () => {
+  const calls = (material: Material) => draw(material) as unknown[][];
+  const eyes = (ops: unknown[][]) => {
+    const paths = ops.flatMap(([op], i) => op === "beginPath" ? [i] : []);
+    return ops.slice(paths.at(-2));
+  };
+  const bot = makeBot("Pip", { color: "mint", shape: "dome" });
+  for (const material of ["clay", "glass", "fold"] as const) {
+    const ops = calls(material);
+    expect(eyes(ops)).toEqual(eyes(calls("glow")));
+    expect(ops.filter(c => String(c[0]).endsWith("Gradient"))).toHaveLength(material === "fold" ? 0 : 1);
+    const clip = ops.findIndex(c => c[0] === "clip");
+    expect(clip).toBeGreaterThan(0);
+    expect(ops.findIndex(c => c[0] === (material === "fold" ? "moveTo" : "stroke"))).toBeGreaterThan(clip);
+    const svg = materialSVG(bot, { life: wake(bot, "thinking") }, material, "test");
+    expect(svg).toContain('clip-path="url(#test-clip)"');
+    expect(svg.includes("Gradient")).toBe(material !== "fold");
   }
 });
