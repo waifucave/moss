@@ -476,7 +476,7 @@ function sweep(dir: string): number {
     const abs = join(root, rel);
     if (statSync(abs).isDirectory()) {
       changed += sweep(rel);
-    } else if (name.endsWith(".rs") || name.endsWith(".js") || name.endsWith(".md")) {
+    } else if (name.endsWith(".rs") || name.endsWith(".js") || name.endsWith(".md") || name.endsWith(".toml")) {
       const before = readFileSync(abs, "utf8");
       // Word-boundary only: identifiers like LightCraftApp are code, not names a person reads.
       const after = before
