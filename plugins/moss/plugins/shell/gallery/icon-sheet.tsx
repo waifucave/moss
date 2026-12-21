@@ -40,7 +40,8 @@ function Sheet() {
   );
 }
 
-const sizesInUse = [8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64];
+// Include intermediate text-sized glyphs and the iPhone's 21 pt actions (composer, copy and share).
+const sizesInUse = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64];
 const cellWidths = sizesInUse.map(size => Math.max(34 + size % 2, size + 16));
 const rowWidth = 160 + cellWidths.reduce((n, width) => n + width, 0) + 48;
 const gridTemplateColumns = `160px ${cellWidths.map(width => width + "px").join(" ")}`;

@@ -122,6 +122,10 @@ describe("the gallery", () => {
       const actual = [...root!.querySelectorAll(`[data-icon-sheet="${sheet}"] [data-icon-masters] svg`)];
       expect(actual.map(el => el.getAttribute("data-moss-icon")).sort()).toEqual(expected);
     }
+    const sizes = [...root!.querySelectorAll('[data-icon-sheet="sizes"] svg[data-moss-icon="share"]')];
+    expect(sizes.map(el => Number(el.getAttribute("width")))).toEqual([
+      8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64,
+    ]);
   });
 
   test("no story failed, and nothing logged an error", () => {
