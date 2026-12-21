@@ -2816,3 +2816,5 @@ span.cl-conv-user__open {
 [data-expanded] > .cl-code-picture img { max-height: 36em; }
 .cl-code-entity summary { cursor: pointer; font-weight: 550; }
 .cl-code-entity svg { vertical-align: middle; }
+.cl-code-pin { fill: var(--moss-color-surface); }
+.cl-code-plot g:has(> .cl-code-pin), .cl-code-plot circle { cursor: pointer; }

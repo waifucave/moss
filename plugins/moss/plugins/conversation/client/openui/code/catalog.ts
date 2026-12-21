@@ -68,8 +68,24 @@ const media = [
   part("Pronounce", "Speak a disambiguating phrase using an installed local voice. Include language tag and written cue.", { phrase: text, language: text, cue: text }),
   part("Video", "Local file player with chapter offsets in seconds. External source opens separately.", { title: text, source: opt, seconds: z.array(number).optional(), transcript: opt }),
 ];
-const groups = { media, learning, "Additional fields": controls, "Local tools": layout, "Discovery": explore };
-const data = [Picture, Point, Slice, Question, Flashcard, Step, Item];
+const Pin = part("Pin", "Place with coordinates and optional address or hours.", { title: text, latitude: number, longitude: number, detail: opt, url: opt });
+const Reading = part("Reading", "Timestamped status or forecast. Use ISO dates with offsets for tracking scans.", { when: text, status: text, detail: opt });
+const origin = { asOf: text, source: opt };
+const connected = [
+  part("Clock", "Compare live local times in IANA zones. Supply an ISO instant with offset for a fixed comparison.", { zones: strings, instant: opt }),
+  part("Exchange", "Local two-way currency converter. Rate is target per one base.", { base: text, target: text, rate: number, ...origin }),
+  part("Stock", "Quote history with elapsed x, price y and dated point labels. Include exchange and currency.", { title: text, prices: z.array(Point.ref), ...origin }),
+  part("Weather", "Observation and separately dated forecast.", { place: text, now: text, forecast: z.array(Reading.ref), ...origin }),
+  part("Scoreboard", "Use reported state, including scheduled or suspended. Omit unknown scores.", { home: text, away: text, status: text, ...origin, homeScore: number.optional(), awayScore: number.optional() }),
+  part("Tracking", "Flight or package timeline. Include destination day and zone. Never infer landing or delivery.", { kind: z.enum(["flight","package"]), title: text, updates: z.array(Reading.ref), ...origin }),
+  part("Places", "Selectable location map without street tiles. Supply known coordinates only.", { pins: z.array(Pin.ref), ...origin }),
+  part("Route", "Route options, one Item per mode with verified legs in detail. Mark gaps and omit incomplete totals.", { title: text, routes: z.array(Item.ref), ...origin }),
+  part("Offers", "Public comparisons. Include availability, price basis, fees and occurrence or variant in each Item. Use direct links for final decisions.", {
+    kind: z.enum(["flights", "shopping", "restaurants", "events"]), title: text, items: z.array(Item.ref), ...origin,
+  }),
+];
+const groups = { connected, media, learning, "Additional fields": controls, "Local tools": layout, "Discovery": explore };
+const data = [Pin, Reading, Picture, Point, Slice, Question, Flashcard, Step, Item];
 const extra = Object.values(groups).flat();
 const refs = extra.map(c => c.ref);
 const children = z.array(z.union([...BLOCKS, ...refs]));
@@ -81,5 +97,15 @@ export const codeComponents = [...COMPONENTS.filter(c => c !== Card && c !== Sta
 export const codeGroups = [...GROUPS, ...Object.entries({ ...groups, "Data entries": data }).map(([name, list]) => ({ name, components: list.map(c => c.name) }))];
 export const codeCatalog = createLibrary({ components: codeComponents, componentGroups: codeGroups, root: ROOT, id: "moss-code-replies" });
 export function codePrompt() {
-  return visualAnswersPrompt({}, codeCatalog);
+  return visualAnswersPrompt({}, codeCatalog) + `
+
+## Coding session replies
+Use bound Slider or Input values with Stat, Plot or Breakdown for calculators, simulations and dashboards. Use Explorer for local search and selection, Flow for branching diagrams, Draft for editable text. Local changes last while mounted. Only ordinary buttons, forms and explicit requests like Ask to run or Ask for update send a turn. Never treat a selection as approval or execute code from a widget directly.
+
+For current information use available web tools first. Use only the original provider's public, no-account, no-key pages. Give the source URL and observation time with zone. These are snapshots, except Clock. On update get new data for that same entity. Never invent results, prices, hours, scores or availability. If unavailable, explain what is missing and offer a direct source link. Never put credentials or private tracking links in a reply. Purchases, reservations and tickets finish at the source. Never claim that a draft was sent or a booking completed.
+
+Example:
+root = Card([graph, check])
+graph = Grapher(["x^2", "2*x+3"])
+check = Quiz([Question("Where do the curves intersect?", ["x = -1 and 3", "x = 0"], "x = -1 and 3", "Factor x^2 - 2x - 3.")])`;
 }

@@ -35,13 +35,13 @@ Props typed `ActionExpression` accept one @step, or Action([@steps...]) for seve
 Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
 
 ### Layout and text
-Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack | Gallery | Entity | Pronounce | Video | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — Root of the reply, integrated into the transcript.
+Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack | Clock | Exchange | Stock | Weather | Scoreboard | Tracking | Places | Route | Offers | Gallery | Entity | Pronounce | Video | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — Root of the reply, integrated into the transcript.
 CardHeader(title: string, subtitle?: string) — A card's title, with an optional line under it.
 TextContent(text: string, size?: "small" | "default" | "large") — A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks).
 Callout(title: string, description?: string, variant?: "info" | "success" | "warning" | "error") — A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning.
 Stat(label: string, value: string | number, color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 Separator() — A thin line between sections.
-Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Gallery | Entity | Pronounce | Video | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], direction?: "row" | "column") — Lays its children out in a row or a column.
+Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Clock | Exchange | Stock | Weather | Scoreboard | Tracking | Places | Route | Offers | Gallery | Entity | Pronounce | Video | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], direction?: "row" | "column") — Lays its children out in a row or a column.
 
 ### Lists, tables and charts
 List(items: ListItem[], ordered?: boolean) — A list of rows.
@@ -63,6 +63,17 @@ RadioGroup(name: string, options: Option[], value?: $binding<string>) — Option
 CheckBoxGroup(name: string, options: Option[], value?: $binding<string[]>) — Options of which any number are ticked.
 Option(value: string, label: string) — A choice for Select, RadioGroup or CheckBoxGroup.
 Slider(name: string, min: number, max: number, step?: number, value?: $binding<number>) — A number picked on a scale, for sums.
+
+### connected
+Clock(zones: string[], instant?: string) — Compare live local times in IANA zones. Supply an ISO instant with offset for a fixed comparison.
+Exchange(base: string, target: string, rate: number, asOf: string, source?: string) — Local two-way currency converter. Rate is target per one base.
+Stock(title: string, prices: Point[], asOf: string, source?: string) — Quote history with elapsed x, price y and dated point labels. Include exchange and currency.
+Weather(place: string, now: string, forecast: Reading[], asOf: string, source?: string) — Observation and separately dated forecast.
+Scoreboard(home: string, away: string, status: string, asOf: string, source?: string, homeScore?: number, awayScore?: number) — Use reported state, including scheduled or suspended. Omit unknown scores.
+Tracking(kind: "flight" | "package", title: string, updates: Reading[], asOf: string, source?: string) — Flight or package timeline. Include destination day and zone. Never infer landing or delivery.
+Places(pins: Pin[], asOf: string, source?: string) — Selectable location map without street tiles. Supply known coordinates only.
+Route(title: string, routes: Item[], asOf: string, source?: string) — Route options, one Item per mode with verified legs in detail. Mark gaps and omit incomplete totals.
+Offers(kind: "flights" | "shopping" | "restaurants" | "events", title: string, items: Item[], asOf: string, source?: string) — Public comparisons. Include availability, price basis, fees and occurrence or variant in each Item. Use direct links for final decisions.
 
 ### media
 Gallery(pictures: Picture[], mode?: "grid" | "carousel") — One image, grid or swipeable carousel. Include local Markdown images outside this fence so previews are available.
@@ -98,6 +109,8 @@ Explorer(title: string, items: Item[], mode?: "list" | "grid" | "carousel") — 
 DataTable(headers: string[], rows: (string | number | any)[][]) — Sortable, searchable data. Use numbers for amounts and put units in headers.
 
 ### Data entries
+Pin(title: string, latitude: number, longitude: number, detail?: string, url?: string) — Place with coordinates and optional address or hours.
+Reading(when: string, status: string, detail?: string) — Timestamped status or forecast. Use ISO dates with offsets for tracking scans.
 Picture(file: string, alt: string, source?: string) — File name of a local Markdown image in this same reply, alternative text and optional public source.
 Point(x: number, y?: number, label?: string) — One coordinate pair. Use null for a missing reading.
 Slice(label: string, amount?: number) — One amount, null when missing.
@@ -197,3 +210,13 @@ Before finishing, walk your output and verify:
 - Fence every program with ```openui-lang and close the fence. Text outside fences is Markdown.
 - There are no tools: never write Query() or Mutation().
 - @ToAssistant and a Button without an action both send the button's label; @OpenUrl opens an http or https link in the person's browser.
+
+## Coding session replies
+Use bound Slider or Input values with Stat, Plot or Breakdown for calculators, simulations and dashboards. Use Explorer for local search and selection, Flow for branching diagrams, Draft for editable text. Local changes last while mounted. Only ordinary buttons, forms and explicit requests like Ask to run or Ask for update send a turn. Never treat a selection as approval or execute code from a widget directly.
+
+For current information use available web tools first. Use only the original provider's public, no-account, no-key pages. Give the source URL and observation time with zone. These are snapshots, except Clock. On update get new data for that same entity. Never invent results, prices, hours, scores or availability. If unavailable, explain what is missing and offer a direct source link. Never put credentials or private tracking links in a reply. Purchases, reservations and tickets finish at the source. Never claim that a draft was sent or a booking completed.
+
+Example:
+root = Card([graph, check])
+graph = Grapher(["x^2", "2*x+3"])
+check = Quiz([Question("Where do the curves intersect?", ["x = -1 and 3", "x = 0"], "x = -1 and 3", "Factor x^2 - 2x - 3.")])

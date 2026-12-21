@@ -130,3 +130,43 @@ test("video and pronunciation wait for a press and retain written cues", () => {
   expect(screen.getByText("Copper")).toBeTruthy();
   expect((screen.getByText("0:18") as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("two-way conversion accepts decimal commas and clearing either amount", () => {
+  const send = draw('Exchange("EUR","GBP",0.8,"Friday")');
+  const eur = screen.getByLabelText("EUR") as HTMLInputElement;
+  const gbp = screen.getByLabelText("GBP") as HTMLInputElement;
+  fireEvent.change(eur, { target: { value: "12,50" } });
+  expect(gbp.value).toBe("10");
+  fireEvent.change(gbp, { target: { value: "" } });
+  expect(eur.value).toBe("");
+  expect(send).not.toHaveBeenCalled();
+  press(screen.getByText("Ask for update"));
+  expect(send.mock.calls[0]?.[0]).toContain("EUR · GBP");
+});
+
+test("stock periods use known readings, unplayed fixtures omit scores and missing observations preserve forecasts", () => {
+  draw('Stock("Price",[Point(0,5),Point(1,7),Point(2,2),Point(3,5),Point(4,6),Point(5,9)],"Monday"), Scoreboard("East","West","Scheduled","Today"), Weather("Porto","",[Reading("Friday","Showers")],"Today")');
+  fireEvent.click(screen.getByText("Last five"));
+  expect(document.querySelectorAll("circle")).toHaveLength(5);
+  expect(screen.getByText("Scheduled")).toBeTruthy();
+  expect(screen.getByText("Observation unavailable")).toBeTruthy();
+  expect(screen.getByText("Showers")).toBeTruthy();
+  expect(document.querySelectorAll(".cl-conv-ui__stat-value")).toHaveLength(1);
+});
+
+test("late scans are ordered by event time, fixed times retain their offsets", () => {
+  draw('Tracking("package","Parcel",[Reading("2026-10-25T01:15:00Z","Delivered"),Reading("2026-10-25T01:45:00+01:00","Dispatched")],"Sunday"), Clock(["Europe/Lisbon"],"2026-10-25T01:15:00Z")');
+  expect(Array.from(document.querySelectorAll(".cl-code-list strong"), e => e.textContent)).toEqual(["Dispatched","Delivered"]);
+  expect(screen.getByText("Fixed time")).toBeTruthy();
+});
+
+test("coincident pins remain individually selectable, route selection and offers stay local", () => {
+  const send = draw('Places([Pin("A",40,1,"Shop"),Pin("B",40,1,"Cafe")],"Thursday"), Route("Trip",[Item("Rail","Leg unavailable")],"Thursday"), Offers("flights","Options",[Item("Morning","09:00"), Item("Evening","19:00")],"Thursday")');
+  fireEvent.click(screen.getByText("2 · B"));
+  expect(screen.getByText(/Cafe ·/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Rail"));
+  expect(screen.getByText("Selected · Rail")).toBeTruthy();
+  fireEvent.click(screen.getByText("Next"));
+  expect(screen.getByText("Evening")).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+});
