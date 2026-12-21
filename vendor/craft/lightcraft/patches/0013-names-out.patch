@@ -14762,6 +14762,7 @@ index c42a3a8..eeb64f9 100644
  
 @@ -1547,7 +1547,7 @@
    few pixels.
+ 
  ### HDR merges keep the white balance
 -- An HDR merged from raws that LightCraft colours from the camera's JPEG (CR2, NEF, ARW…) now opens at the same
 +- An HDR merged from raws that Photo library colours from the camera's JPEG (CR2, NEF, ARW…) now opens at the same
