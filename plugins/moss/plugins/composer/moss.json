@@ -53,6 +53,7 @@
     "computers.read",
     "approvals",
     "approvals.all",
-    "commands.run"
+    "commands.run",
+    "files"
   ]
 }
