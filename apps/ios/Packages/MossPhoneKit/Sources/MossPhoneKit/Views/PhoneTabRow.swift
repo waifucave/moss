@@ -1,14 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Only the preview views observe finger movement. The real page keeps its
+/// Only the preview views observe changes of slot. The real page keeps its
 /// scroll position, draft and navigation stack until a destination is chosen.
 @Observable
 final class PhoneTabScrub {
     struct Hover {
         let index: Int
         let slotOffset: CGFloat
-        let distance: CGFloat
     }
     var hover: Hover?
 }
@@ -201,10 +200,9 @@ final class PhoneTabStrip: UIView {
         }
     }
 
-    private func showPreview(_ index: Int, at x: CGFloat) {
-        let button = buttons[index]
-        scrub.hover = .init(index: index, slotOffset: button.center.x - bounds.midX,
-                            distance: (button.center.x - x) / button.bounds.width)
+    private func showPreview(_ index: Int) {
+        guard scrub.hover?.index != index else { return }
+        scrub.hover = .init(index: index, slotOffset: buttons[index].center.x - bounds.midX)
     }
 
     private func settle() {
@@ -236,7 +234,7 @@ final class PhoneTabStrip: UIView {
                 hold = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
                     guard let self, let index = self.preview else { return }
-                    self.showPreview(index, at: self.lens.center.x)
+                    self.showPreview(index)
                 }
             } else {
                 // No easing or snapping while the finger is down.
@@ -245,7 +243,7 @@ final class PhoneTabStrip: UIView {
                 if scrub.hover != nil || abs(point.x - startX) >= 5 {
                     hold?.cancel()
                     hold = nil
-                    showPreview(nearest, at: x)
+                    showPreview(nearest)
                 }
             }
             preview = nearest
@@ -292,8 +290,8 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
                         }
                     }
                     .foregroundStyle(.primary)
-                    .opacity(still ? 0.17 : 0.17 * max(0, 1 - abs(hover.distance) * 2))
-                    .offset(x: still ? 0 : hover.distance * 88)
+                    .frame(width: 56, height: 56)
+                    .opacity(0.14)
                     .padding(.bottom, bottom)
                     .id(hover.index)
                     .transition(.opacity)

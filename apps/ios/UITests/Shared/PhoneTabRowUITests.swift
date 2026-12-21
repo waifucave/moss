@@ -118,6 +118,32 @@ final class PhoneTabRowUITests: XCTestCase {
         }
     }
 
+    /// Sample the empty part of the Home field, away from both the hint
+    /// and the pill rim. A horizontal rule is an abrupt step across a row.
+    private func checkHomeField(_ app: XCUIApplication, in shot: XCUIScreenshot) throws {
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let frame = field.frame
+        let image = try XCTUnwrap(shot.image.cgImage)
+        let scale = CGFloat(image.width) / app.windows.firstMatch.frame.width
+        let region = CGRect(x: frame.minX + frame.width * 0.18, y: frame.midY - 14,
+                            width: frame.width * 0.1, height: 28)
+        let sample = try XCTUnwrap(image.cropping(to: region.applying(CGAffineTransform(scaleX: scale, y: scale)).integral))
+        let w = sample.width, h = sample.height
+        var pixels = [UInt8](repeating: 0, count: w * h)
+        try pixels.withUnsafeMutableBytes { raw in
+            let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        let rows = (0..<h).map { y in
+            pixels[(y * w)..<((y + 1) * w)].reduce(0) { $0 + Int($1) } / w
+        }
+        let step = zip(rows, rows.dropFirst()).map { abs($0 - $1) }.max() ?? 0
+        print("IW Home field largest row step \(step)")
+        XCTAssertLessThanOrEqual(step, 8, "No line beneath the Message hint")
+    }
+
     /// The CI picture script captures the simulator from outside XCTest during the hold.
     func testHoldTabLensForPicture() throws {
         let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
@@ -132,7 +158,9 @@ final class PhoneTabRowUITests: XCTestCase {
             XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 10))
             let folder = FileManager.default.temporaryDirectory
             let rest = folder.appendingPathComponent("moss-native-rest-\(appearance).png")
-            try XCUIScreen.main.screenshot().pngRepresentation.write(to: rest, options: .atomic)
+            let shot = XCUIScreen.main.screenshot()
+            try shot.pngRepresentation.write(to: rest, options: .atomic)
+            if code { try checkHomeField(app, in: shot) }
             let from = row.coordinate(withNormalizedOffset: CGVector(dx: 1.0 / 6, dy: 0.5))
             // Hold off-centre so the picture distinguishes tracking from snapping.
             let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5))
