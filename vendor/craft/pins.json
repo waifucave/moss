@@ -6,7 +6,8 @@
     "patches": {
       "0001-web-host-theme-message.patch": "e8d1256d09a754e102104288e2bff8b1c1207c15c90b4486be7e10282c525a5d",
       "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
-      "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8"
+      "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8",
+      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -132,7 +133,9 @@
       "commit": "84fad67b66816941bd8b35adf86f60ec5155413c",
       "libsRev": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
       "eguiRev": "6d518fc799681571963842f95b55a6b68431b15a",
-      "libsPatches": [],
+      "libsPatches": [
+        "0004-lightcraft-names.patch"
+      ],
       "patches": {
         "0001-page-palette.patch": "c528c44eb879201222af4f6177cbc173767102901c122bd52e42bba78157772e",
         "0002-host-and-chrome.patch": "e1a701abcb2de9fae05989e07e2d08cc2b859cca4857ee5cabd9f100ff0e9f31",
