@@ -115,7 +115,15 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "3D surfaces", names: ["uv-map", "uv-unwrap", "normal-map", "texture", "roughness", "metal", "emission", "surface-paint", "skeleton", "ik-chain", "weight-paint", "axis-lock", "loop-cut", "mesh-weld"] },
   { title: "Directions", names: ["chevrons-right", "chevrons-up", "chevrons-down", "rotate-right", "arrow-up-left", "arrow-down-right", "arrow-down-left", "swap-vertical", "call-in", "call-out", "text-flow", "align-start", "align-end", "switch-windows"] },
 ];
-const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
+const labels: Partial<Record<MossIconName, string>> = {
+  json: "JSON", pdf: "PDF", vr: "VR", wifi: "Wi-Fi", "wifi-off": "Wi-Fi off", "uv-map": "UV map",
+  "uv-unwrap": "UV unwrap", "ik-chain": "IK chain", "text-rtl": "Right to left", "text-ltr": "Left to right",
+  "sheet-rtl": "Sheet RTL", "fx": "Function", "chart-bar-stack": "Stacked bars", "comp-add": "New composition",
+  "corner-tl": "Top left", "corner-tr": "Top right", "corner-br": "Bottom right", "corner-bl": "Bottom left",
+  "puppet-firm": "Puppet stiffness",
+  "pop-up-blocked": "Block pop-ups",
+};
+const label = (name: MossIconName) => labels[name] ?? name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
 
 // One overview for choosing a name, followed by proof pages with a column for each real control size.
 // The browser captures the actual vector at every size and prints both the CSS and device pixel versions.
