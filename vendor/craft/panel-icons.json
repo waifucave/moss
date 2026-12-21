@@ -3,6 +3,8 @@
     "plugin": "office",
     "panel": "Documents",
     "tag": "v0.21.0",
+    "commit": "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+    "libsRev": "21804e1e7e523b7d17d6ad6b80d401eee3e14320",
     "controls": {
       "absolute-position": ["position"],
       "accessibility": ["accessibility"],
@@ -268,6 +270,7 @@
     "plugin": "office",
     "panel": "Slides",
     "tag": "v0.20.0",
+    "commit": "99f845c691382f9d6e38d224cd19b617ac49096d",
     "controls": {
       "accessibility": ["Accessibility"],
       "account": ["Account"],
@@ -484,6 +487,8 @@
     "plugin": "creative",
     "panel": "Vector",
     "tag": "v0.25.3",
+    "commit": "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+    "libsRev": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
     "controls": {
       "analysis": ["dc-measure-inspect"],
       "anchor-point": ["dc-slide-anchor"],
@@ -594,6 +599,8 @@
     "plugin": "creative",
     "panel": "PDF",
     "tag": "v0.23.2",
+    "commit": "1955e5635f37405e001a086eb00f06762d3296a7",
+    "libsRev": "9888a585552d872ec94734daf064f96a0a25c41e",
     "controls": {
       "accessibility": ["accessibility"],
       "account": ["user-round"],
@@ -688,6 +695,7 @@
     "plugin": "creative",
     "panel": "Photo library",
     "tag": "v0.22.0",
+    "commit": "84fad67b66816941bd8b35adf86f60ec5155413c",
     "controls": {
       "album": ["Album"],
       "arrow-left": ["Back"],
@@ -778,6 +786,7 @@
     "plugin": "media",
     "panel": "Video",
     "tag": "v0.21.1",
+    "commit": "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
     "controls": {
       "arrow-up": ["ArrowUp"],
       "automate": ["Automate"],
@@ -885,6 +894,7 @@
     "plugin": "media",
     "panel": "Motion",
     "tag": "v0.26.0",
+    "commit": "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
     "controls": {
       "adjustment": ["Adjustment"],
       "anchor-point": ["PanBehind"],

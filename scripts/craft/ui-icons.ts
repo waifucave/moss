@@ -13,7 +13,16 @@ export function editorIcons(id: string): string {
   return enumPainter(mappings[id]);
 }
 
-export function enumPainter(table: Record<string, string | Record<string, string>>): string {
+export function enumPainter(table: Record<string, string | Record<string, string>>, turned = false): string {
+  return painter(table, turned ? "turn" : "enum");
+}
+
+/** Named toolbar entries share the same contours. An unknown name can still belong to a document or extension. */
+export function namedPainter(table: ReadonlyMap<string, string>): string {
+  return painter(Object.fromEntries(table), "name");
+}
+
+function painter(table: Record<string, string | Record<string, string>>, kind: "name" | "turn" | "enum"): string {
   const patterns = new Map<string, string[]>();
   function map(variant: string, name: string) {
     if (!Object.hasOwn(paths, name)) throw new Error(`Missing MOSS drawing: ${name}`);
@@ -22,6 +31,11 @@ export function enumPainter(table: Record<string, string | Record<string, string
     patterns.set(name, keys);
   }
   for (const [variant, target] of Object.entries(table)) {
+    if (kind === "name") {
+      if (!/^[a-zA-Z][a-zA-Z0-9._-]*$/.test(variant) || typeof target !== "string") throw new Error(`Bad control: ${variant}`);
+      map(JSON.stringify(variant), target);
+      continue;
+    }
     if (!/^[A-Z][A-Za-z0-9_]*$/.test(variant)) throw new Error(`Bad icon name: ${variant}`);
     if (typeof target === "string") map(`Icon::${variant}`, target);
     else for (const [kind, name] of Object.entries(target)) {
@@ -36,27 +50,36 @@ export function enumPainter(table: Record<string, string | Record<string, string
     });
     return `        ${keys.join(" | ")} => &[ // ${name}\n${contours.join("\n")}\n        ],`;
   });
+  if (kind === "name") arms.push("        _ => &[],");
+  const source = kind === "name" ? "&str" : "Icon";
+  const placement = kind === "turn"
+    ? `let (cos, sin) = turn.unwrap_or((1.0, 0.0));
+    let place = |&(x, y): &(f32, f32)| {
+        let v = start + egui::vec2(x, y) * k - rect.center();
+        rect.center() + egui::vec2(cos * v.x - sin * v.y, sin * v.x + cos * v.y)
+    };`
+    : `let place = |&(x, y): &(f32, f32)| start + egui::vec2(${kind === "name" ? "if mirrored { " + float(art.grid) + " - x } else { x }" : "x"}, y) * k;`;
   return `// MOSS controls. Generated from the UI kit by scripts/craft/ui-icons.ts.
-use super::Icon;
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke};
+${kind === "name" ? "" : "use super::Icon;\n"}use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke};
 
 type Contour = (bool, &'static [(f32, f32)]);
 
-fn contours(icon: Icon) -> &'static [Contour] {
+fn contours(icon: ${source}) -> &'static [Contour] {
     match icon {
 ${arms.join("\n")}
     }
 }
 
-pub(super) fn paint(p: &Painter, rect: Rect, icon: Icon, ink: Color32) {
+${kind === "name" ? "pub(super) fn known(name: &str) -> bool { !contours(name).is_empty() }\n\n" : ""}pub(super) fn paint(p: &Painter, rect: Rect, icon: ${source}, ink: Color32${kind === "name" ? ", mirrored: bool" : kind === "turn" ? ", turn: Option<(f32, f32)>" : ""}) {
     if !p.is_visible() || !p.clip_rect().intersects(rect) { return; }
     let side = rect.width().min(rect.height());
     if side <= 0.0 { return; }
     let k = side / ${float(art.grid)};
     let start = rect.center() - egui::vec2(side, side) * 0.5;
     let pen = Stroke::new(${float(art.stroke)} * k, ink);
+    ${placement}
     for &(closed, line) in contours(icon) {
-        let points: Vec<Pos2> = line.iter().map(|&(x, y)| start + egui::vec2(x, y) * k).collect();
+        let points: Vec<Pos2> = line.iter().map(place).collect();
         if closed {
             p.add(Shape::closed_line(points, pen));
         } else {

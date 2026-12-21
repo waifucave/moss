@@ -42,6 +42,10 @@ on:
         type: choice
         options: [toolbar, themed]
         default: toolbar
+      canvas_previews:
+        description: "Also build and picture the seven downloaded editors with the MOSS icon paths in CI (Linux only)"
+        type: boolean
+        default: false
       web_builds:
         description: "Optional same-commit web builds for these pictures, e.g. figcraft=123,gridcraft=456. Empty uses the bundled pins."
         type: string
@@ -247,3 +251,73 @@ jobs:
           path: ${{ runner.temp }}/craft-pictures-logs
           retention-days: 7
           if-no-files-found: warn
+
+  # These jobs are independent of the installed panels above. They run the editor's
+  # web build in its own MOSS client, and retain only pictures. No release staging.
+  preview:
+    name: source canvas · ${{ matrix.editor }}
+    if: inputs.canvas_previews && inputs.os == 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        editor: [wordcraft, deckcraft, vectorcraft, pdfcraft, lightcraft, filmcraft, effectcraft]
+    env:
+      PANEL_ID: ${{ matrix.editor }}
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare the client, its sample document and Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        run: |
+          HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$PANEL_ID" "$RUNNER_TEMP/client"
+          bash scripts/ci/apt-retry.sh update -qq
+          node plugins/moss/plugins/shell/node_modules/playwright/cli.js install --with-deps chromium
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # as in craft-build
+        with:
+          toolchain: 1.99.1
+          targets: wasm32-unknown-unknown
+      - name: Connect the UI kit at the pinned editor's painting entry point
+        run: bun scripts/craft/panel-preview.ts "$PANEL_ID"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: canvas-${{ matrix.editor }}-${{ hashFiles('vendor/craft/panel-icons.json', 'vendor/craft/pins.json') }}
+          workspaces: .craft-work/${{ matrix.editor }} -> target
+      - name: Compile the web canvas
+        working-directory: .craft-work/${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          case "$PANEL_ID" in
+            lightcraft|filmcraft|effectcraft)
+              cargo install wasm-bindgen-cli --version "=$WASM_BINDGEN_VERSION" --locked
+              cargo xtask web
+              if [ "$PANEL_ID" = lightcraft ]; then dist=target/web-site; else dist=target/web/dist; fi
+              ;;
+            *)
+              cargo install trunk --locked --version 0.21.14
+              (cd "apps/$PANEL_ID-web" && trunk build --release)
+              dist=dist/web
+              ;;
+          esac
+          echo "CANVAS_DIST=$PWD/$dist" >> "$GITHUB_ENV"
+      - name: Open a sample, verify an icon painted and print both appearances
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        run: HOME="$(mktemp -d)" node scripts/craft/panel-shots.mjs "$RUNNER_TEMP/client" "$CANVAS_DIST"

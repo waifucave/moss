@@ -1,0 +1,50 @@
+// Browser entry for the CI canvas pictures. Use the same startup, open and
+// import methods as the panel. Only the location of the web build is different.
+import { Editor } from "../../plugins/office/client/editor";
+import { appById as office } from "../../plugins/office/shared/apps";
+import { PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
+import { LightEditor } from "../../plugins/creative/client/light";
+import { appById as creative } from "../../plugins/creative/shared/apps";
+import { LIBRARY } from "../../plugins/creative/shared/library";
+import { FilmEditor } from "../../plugins/media/client/editor";
+import { EffectEditor } from "../../plugins/media/client/effect-editor";
+import { appById as media } from "../../plugins/media/shared/apps";
+import type { Panel } from "./panel-icons";
+
+interface Files { glue: string; wasm: string }
+
+function client(id: Panel, files: Files) {
+  switch (id) {
+    case "wordcraft":
+    case "deckcraft": return new Editor({ ...office(id)!, ...files });
+    case "vectorcraft": return new VectorEditor({ ...creative(id)!, ...files });
+    case "pdfcraft": return new PdfEditor({ ...creative(id)!, ...files });
+    case "filmcraft": return new FilmEditor({ ...media(id)!, ...files });
+    case "effectcraft": return new EffectEditor({ ...media(id)!, ...files });
+    case "lightcraft":
+      if (files.glue !== LIBRARY.glue || files.wasm !== LIBRARY.wasm) throw new Error("Unexpected Photo library web files");
+      return new LightEditor();
+  }
+}
+
+export async function show(id: Panel, files: Files, documentName: string) {
+  const panel = client(id, files);
+  const bytes = new Uint8Array(await (await fetch("/sample")).arrayBuffer());
+  const base = new URL("/build/", location.href).href;
+  panel.attach(document.body);
+  await panel.start(base, (file: string) => import(new URL(file, base).href));
+  if (panel.status !== "ready") throw new Error(id + " did not start");
+  if (panel instanceof LightEditor) {
+    const row = await panel.add(documentName, bytes);
+    if (row.fileName !== documentName) throw new Error("Missing photo");
+  } else if (panel instanceof FilmEditor || panel instanceof EffectEditor) {
+    const imported = await panel.importMedia(documentName, bytes);
+    if (!imported.items.length) throw new Error("Missing media");
+  } else {
+    const result = await panel.open(documentName, bytes);
+    if (!result.opened) throw new Error(id + " did not show its sample file");
+  }
+  // Wait for the accepted document to pass through the browser's paint loop.
+  await document.fonts.ready;
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}

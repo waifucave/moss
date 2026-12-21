@@ -155,8 +155,18 @@ The names select the kit's paths. No artwork comes from the packages.
 Picture runs with `web_builds` include a `controls` folder for the next builds of these editors.
 It contains one SVG per drawing and a `controls.json` lookup and `moss_icons.rs` per web package.
 Slides, Photo library, Video and Motion use enum variants. Documents, Vector and PDF use named SVGs.
-This export does not modify any installed package. The internal controls need a source build and a new
-download pin before they appear in the app.
+This export does not modify any installed package.
+
+To see the controls inside the seven canvases, select `canvas_previews` in the Linux `picture-craft` job.
+Each preview checks out the source commit for the manifest's version, connects the editor's paint function
+to the MOSS paths, and builds its web canvas on the runner. Documents also connects its text formatting
+glyphs. Only names from the control list qualify, so a document's own artwork keeps its normal renderer.
+
+The preview uses the MOSS panel client to open a small sample in Chromium. A marker from the new painter
+and a nonblank canvas must both be present. The job prints the pictures as `<editor>-preview-light.png`
+and `<editor>-preview-dark.png`. These names record the browser appearance requested. An editor may keep
+its own palette. The full MOSS Code window pictures still use the installed packages. A new approved
+build and download pin are needed to change those packages.
 
 ## What ships, and the credit
 

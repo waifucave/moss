@@ -1,0 +1,33 @@
+// Build only the web client and tiny sample used for a preview. This is separate
+// from the public editor packages and the normal full-window picture job.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { richDocx, titledPptx } from "../acceptance/craft-fixtures";
+import { onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
+import { panelNames, type Panel } from "./panel-icons";
+
+function sample(id: Panel): [string, Uint8Array] {
+  switch (id) {
+    case "wordcraft": return ["Report.docx", richDocx()];
+    case "deckcraft": return ["Deck.pptx", titledPptx(solidPng(96, 72, [135, 113, 90]))];
+    case "vectorcraft": return ["Logo.svg", smallSvg("Logo")];
+    case "pdfcraft": return ["Plan.pdf", onePagePdf("CRAFT PICTURE")];
+    case "lightcraft": return ["Amber.png", solidPng(96, 64, [210, 122, 44])];
+    case "filmcraft":
+    case "effectcraft": return ["Clip.png", solidPng(160, 90, [161, 98, 68])];
+  }
+}
+
+if (import.meta.main) {
+  const id = panelNames.find(panel => panel === process.argv[2]);
+  const out = process.argv[3];
+  if (!id || !out || process.env.GITHUB_WORKFLOW !== "picture-craft" || process.env.GITHUB_ACTIONS !== "true")
+    throw new Error("Expected an editor picture job");
+  const [name, data] = sample(id);
+  mkdirSync(out, { recursive: true });
+  const result = await Bun.build({ entrypoints: [join(import.meta.dir, "panel-page.ts")], target: "browser", format: "esm" });
+  if (!result.success || result.outputs.length !== 1) throw new AggregateError(result.logs, "The preview page did not build");
+  await Bun.write(join(out, "page.js"), result.outputs[0]!);
+  writeFileSync(join(out, "sample"), data);
+  writeFileSync(join(out, "file.json"), JSON.stringify({ id, name }));
+}

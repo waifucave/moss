@@ -206,7 +206,7 @@ function run(cmd: string[], cwd?: string): string {
 }
 
 /** A shallow checkout of `repo` at exactly `commit`, with no line-ending changes. */
-function checkout(repo: string, commit: string, dir: string): void {
+export function checkout(repo: string, commit: string, dir: string): void {
   mkdirSync(dir, { recursive: true });
   run(["git", "init", "-q"], dir);
   run(["git", "config", "core.autocrlf", "false"], dir);
@@ -244,7 +244,7 @@ async function putAssets(dir: string, a: Assets): Promise<void> {
 
 /** craft-fonts at its pinned commit in `dir`: each manifest checked against its pin, every face and licence file it names
  *  present, and every face against the manifest's SHA-256. Says the faces a web build embeds. */
-function putCraftFonts(dir: string, c: CraftFonts): void {
+export function putCraftFonts(dir: string, c: CraftFonts): void {
   checkout(c.repo, c.commit, dir);
   let faces = 0;
   const web: FontRow[] = [];
@@ -264,7 +264,7 @@ function putCraftFonts(dir: string, c: CraftFonts): void {
   console.log(`[craft] ${c.repo}: ${faces} faces checked against their manifests; a web build embeds ${web.map((r) => `${r.family} ${r.style} (${r.licence}, sha256 ${r.sha256.slice(0, 12)})`).join(", ")}`);
 }
 
-function libsMembers(libsDir: string): { name: string; dir: string }[] {
+export function libsMembers(libsDir: string): { name: string; dir: string }[] {
   const meta = JSON.parse(run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"], libsDir)) as { packages: { name: string; manifest_path: string }[] };
   return meta.packages.map((p) => ({ name: p.name, dir: resolve(p.manifest_path, "..") }));
 }

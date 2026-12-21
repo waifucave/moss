@@ -34,7 +34,7 @@ function drawing(name: Icon) {
 // arm for a new enum variant. A registry can also hold artwork from the person's file.
 export function panelSource(id: Panel, controls = panelControls(id)): string {
   if (id === "deckcraft" || id === "lightcraft" || id === "filmcraft" || id === "effectcraft")
-    return enumPainter(Object.fromEntries(controls));
+    return enumPainter(Object.fromEntries(controls), id === "lightcraft");
   const names: Record<string, readonly string[]> = panels[id].controls;
   const arms = Object.entries(names).map(([name, aliases]) =>
     `        ${aliases.map(key => JSON.stringify(key)).join(" | ")} => Some(r#"${drawing(name as Icon)}"#),`);
