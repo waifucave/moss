@@ -286,9 +286,8 @@ jobs:
       - name: Prepare Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
-        run: |
-          bash scripts/ci/apt-retry.sh update -qq
-          node plugins/moss/plugins/shell/node_modules/playwright/cli.js install --with-deps chromium
+        # The runner has the Chromium libraries. The editor builds bring their own fonts.
+        run: node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # as in craft-build
         with:
           toolchain: 1.99.1
