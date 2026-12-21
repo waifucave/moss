@@ -38,7 +38,13 @@
   --cl-material-filter: none;
   --cl-material-fill: var(--cl-solid);
 }
+/* When a host removes the edge at rest, keep the same neutral lift as
+   the live material over an empty conversation. Cards retain solid paint. */
+:where([data-dock-clear]) [data-moss-material="composer"] {
+  --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray);
+}
 .cl-conversation-edge { display: none; }
+.cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
 @container style(--cl-edge-display: block) {
   /* Only the rounded input samples the log. The footer stays clear.
      A hidden edge must also have zero margins when measuring room for cards. */
@@ -72,7 +78,6 @@
     background-repeat: no-repeat;
     background-size: var(--r) var(--r);
   }
-  .cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
   [data-dock-clear] [data-moss-material="composer"] {
     /* Only plain ground under the control. Keep the same tone and rim. */
     --cl-bar-softness: 4px;

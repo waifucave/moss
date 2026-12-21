@@ -329,10 +329,16 @@ export async function checkRest(page, name) {
     html, body { background: ${box.ground} !important }
   ` });
   try {
-    const data = (await page.screenshot({ caret: "hide" })).toString("base64");
-    const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
-    console.log(`MATERIAL_REST ${name} bar/input/sidebar ${levels.join("/")}`);
-    if (Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+    for (const mode of ["normal", "edge-off"]) {
+      if (mode === "edge-off") {
+        await hide.evaluate(el => { el.textContent += ".conversation, .cl-bot-tab { --cl-edge-display: none !important }"; });
+        if (await page.locator(".cl-conversation-edge").evaluate(el => el.offsetHeight !== 0)) throw new Error("Edge still active");
+      }
+      const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+      const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
+      console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")}`);
+      if (Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+    }
   } finally {
     await hide.evaluate(el => el.remove());
   }
@@ -357,11 +363,17 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
     await Promise.all(frames.map(async (frame, i) => {
       const neutral = "html, body { background: light-dark(#fafafa, #1c1c1c) !important }";
       await frame.addStyleTag({ content: i ? wallpaper : neutral });
-      await frame.waitForFunction(() => {
-        const log = document.querySelector(".messages, .cl-conv__viewport");
-        return log?.scrollHeight > 3200 && document.querySelector(".cl-conversation-edge")?.offsetHeight > 36;
+      await frame.waitForFunction(() => document.querySelector(".messages, .cl-conv__viewport")?.scrollHeight > 3200);
+      // The window can turn off the whole layer at the end of the log.
+      // Move to the first filmed position before requiring a live backdrop.
+      await frame.evaluate(async () => {
+        await document.fonts.ready;
+        document.querySelector(".messages, .cl-conv__viewport").scrollTop = 120;
       });
-      await frame.evaluate(async () => { await document.fonts.ready; });
+      await frame.waitForFunction(() => {
+        const edge = document.querySelector(".cl-conversation-edge");
+        return edge?.offsetHeight > 36 && getComputedStyle(edge).visibility === "visible";
+      });
     }));
     const fps = 30, count = 10 * fps;
     let both = 0;
