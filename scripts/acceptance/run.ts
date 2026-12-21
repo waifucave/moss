@@ -105,7 +105,7 @@ import { entryDifference } from "./entry-compare";
 import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
-import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, watchWindowsThread } from "./stall-watch";
+import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, windowsThreadWatch } from "./stall-watch";
 import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
@@ -650,6 +650,8 @@ function baseEnv(): Record<string, string> {
 }
 mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
 
+let watchWindowsThread: ReturnType<typeof windowsThreadWatch> | undefined;
+
 function startChild(name: string, cmd: string, args: string[], env: Record<string, string>, cwd = REPO): { proc: ChildProcess; log: string } {
   const log = join(logs, `${name}.log`);
   const fd = openSync(log, "a");
@@ -658,7 +660,7 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   children.push({ name, proc });
   if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log, env.MOSS_HOME));
   if (diagnosing() && process.platform === "win32" && env.MOSS_TEST_MOUNT_TRACE === "1" && proc.pid !== undefined && /^daemon/.test(name)) {
-    watchWindowsThread(proc.pid, join(logs, `thread-${name}.txt`));
+    watchWindowsThread?.(proc.pid, name);
   }
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
@@ -2701,6 +2703,7 @@ async function cards(c: MossClient): Promise<Card[]> {
 async function main(): Promise<void> {
   if (shards > 1) return orchestrate();
   console.error(`acceptance: target ${target}${appBundle ? ` (${appBundle})` : ` (${REPO})`}; temp folder ${root}${shardUnits !== undefined ? `; units ${shardUnits.join(", ")}` : ""}`);
+  if (diagnosing() && process.platform === "win32" && shardUnits?.includes("computers")) watchWindowsThread = windowsThreadWatch(logs);
   if (diagnosing()) { startRunnerLog(logs); watchPingLines({ logs, say, apps: () => children.filter((c) => /app$/.test(c.name) && c.proc.pid !== undefined).map((c) => ({ name: c.name, pid: c.proc.pid!, alive: () => alive(c.proc) })) }); say(`the machine at the start: ${runnerState().split("\n").join("; ")}`); }
   if (target === "packaged") {
     const refused = checkTestBuild();

@@ -217,31 +217,50 @@ export function watchAppStall(o: StallOptions): () => void {
   return stop;
 }
 
-/** Sample the engine's initial thread independently of both JavaScript loops.
- *  Windows can report a page-in, a ready thread waiting for CPU, or an OS
- *  wait even when no JavaScript span ran. Times line up with the loop log.
- *  Read only the process this run started. No arguments or environment. */
-export function watchWindowsThread(pid: number, file: string): void {
-  if (process.platform !== "win32" || !Number.isSafeInteger(pid) || pid <= 0) return;
+/** One observer for the whole Windows pair. Starting another PowerShell
+ * process at every engine restart both competed with the engine and missed
+ * startup holds. Only PIDs registered by this harness are sampled. */
+export function windowsThreadWatch(logs: string): (pid: number, name: string) => void {
+  if (process.platform !== "win32") return () => {};
+  const registrations = join(logs, "watched-engines.txt");
   const script = `
-    $ErrorActionPreference = 'Stop'
-    $p = [Diagnostics.Process]::GetProcessById(${pid})
-    $t = $p.Threads | Sort-Object StartTime | Select-Object -First 1
-    $tid = $t.Id
-    while (!$p.HasExited) {
-      $p.Refresh()
-      $t = $p.Threads | Where-Object Id -eq $tid | Select-Object -First 1
-      if (!$t) { break }
-      $state = [string]$t.ThreadState
-      if ($state -eq 'Wait') { $state += '/' + [string]$t.WaitReason }
-      [Console]::WriteLine(('{0:o} {1} cpu_ms={2} rss_mib={3}' -f [DateTime]::UtcNow,$state,$t.TotalProcessorTime.TotalMilliseconds,[int]($p.WorkingSet64 / 1MB)))
+    $parent = [Diagnostics.Process]::GetProcessById(${process.pid})
+    $watch = @{}
+    $seen = @{}
+    while (!$parent.HasExited) {
+      foreach ($line in (Get-Content -LiteralPath $env:MOSS_WATCH_FILE -ErrorAction SilentlyContinue)) {
+        if ($seen[$line] -or $line -notmatch '^(daemon-[a-z0-9-]+) ([0-9]+)$') { continue }
+        $name = $Matches[1]
+        try {
+          $p = [Diagnostics.Process]::GetProcessById([int]$Matches[2])
+          $t = $p.Threads | Sort-Object StartTime | Select-Object -First 1
+          if ($t) { $watch[$name] = @($p, $t.Id); $seen[$line] = $true }
+        } catch { $seen[$line] = $true }
+      }
+      foreach ($name in @($watch.Keys)) {
+        try {
+          $p, $tid = $watch[$name]
+          if ($p.HasExited) { $watch.Remove($name); continue }
+          $p.Refresh()
+          $t = $p.Threads | Where-Object Id -eq $tid | Select-Object -First 1
+          if (!$t) { continue }
+          $state = [string]$t.ThreadState
+          if ($state -eq 'Wait') { $state += '/' + [string]$t.WaitReason }
+          $sample = '{0:o} {1} cpu_ms={2} rss_mib={3}' -f [DateTime]::UtcNow,$state,$t.TotalProcessorTime.TotalMilliseconds,[int]($p.WorkingSet64 / 1MB)
+          [IO.File]::AppendAllText((Join-Path $env:MOSS_WATCH_DIR ("thread-" + $name + ".txt")), $sample + [Environment]::NewLine)
+        } catch { if ($p.HasExited) { $watch.Remove($name) } }
+      }
       Start-Sleep -Milliseconds 500
     }`;
   const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true, stdio: "ignore", env: { ...process.env, MOSS_WATCH_FILE: registrations, MOSS_WATCH_DIR: logs },
   });
   child.on("error", () => { /* diagnostics only */ });
-  child.stdout?.on("data", (chunk: Buffer) => { void appendFile(file, chunk).catch(() => undefined); });
+  child.unref();
+  return (pid, name) => {
+    if (!Number.isSafeInteger(pid) || pid <= 0 || !/^daemon-[a-z0-9-]+$/.test(name)) return;
+    void appendFile(registrations, `${name} ${pid}\n`).catch(() => undefined);
+  };
 }
 
 /** Every 10 s, one line in `<logs>/runner.log`: the time, the load, the memory pressure and the three busiest processes (names only),

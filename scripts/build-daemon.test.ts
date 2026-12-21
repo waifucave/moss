@@ -30,7 +30,7 @@ describe("build:daemon", () => {
     const real = daemonCompileCommand(compileCore, "darwin-arm64");
     const test = daemonCompileCommand(compileCore, "darwin-arm64", false, true);
     expect(test).toBe(real.replaceAll("--define __MOSS_TEST_BUILD__=false ", `--define '__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"' `));
-    expect(test.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`).length).toBe(9);
+    for (const step of test.split("&&")) expect(step.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`)).toHaveLength(2);
     expect(test).not.toContain("__MOSS_TEST_BUILD__=false");
     expect(daemonCompileCommand(compileCore, "linux-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
     expect(daemonCompileCommand(compileCore, "windows-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
@@ -43,7 +43,7 @@ describe("build:daemon", () => {
     const plain = daemonCompileCommand(compileCore, "darwin-arm64");
     const stamped = daemonCompileCommand(compileCore, "darwin-arm64", false, false, "20261120090807");
     expect(stamped).toBe(plain.replaceAll("--define __MOSS_TEST_BUILD__=false ", "--define __MOSS_TEST_BUILD__=false --define __MOSS_ENGINE_BUILD__=20261120090807 "));
-    expect(stamped.split("--define __MOSS_ENGINE_BUILD__=20261120090807 ").length).toBe(9);
+    for (const step of stamped.split("&&")) expect(step.split("--define __MOSS_ENGINE_BUILD__=20261120090807 ")).toHaveLength(2);
     expect(plain).not.toContain("__MOSS_ENGINE_BUILD__");
     expect(() => daemonCompileCommand(compileCore, "darwin-arm64", false, false, "2026-11-20")).toThrow("14 digits");
     // The stamp is the time of the build in UTC and orders as numbers: a later build is a larger stamp.
