@@ -143,7 +143,17 @@
 .basic-photos__open img { display: block; width: 100%; height: 224px; object-fit: contain; }
 .basic-photos__footer { display: flex; align-items: center; gap: 8px; padding-block-start: 8px; }
 .basic-photos__footer button, .basic-map__zoom button, .basic-map__pin { width: 32px; height: 32px; border-radius: 50%; font-size: 18px; border: 1px solid var(--line-strong); color: var(--text); background: var(--surface); }
-.basic-map__view { position: relative; isolation: isolate; overflow: hidden; height: 224px; border-radius: 12px; background: var(--field); }
+.basic-map__view {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 224px;
+  border-radius: 12px;
+  background-color: var(--field);
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: center;
+}
 .basic-map__view img { position: absolute; width: 256px; height: 256px; max-width: none; }
 .basic-map__pin { position: absolute; margin: -16px; font-size: 14px; font-weight: 600; }
 .basic-map__pin[aria-pressed=true] { z-index: 1; background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }

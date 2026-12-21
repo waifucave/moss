@@ -1,7 +1,9 @@
 package com.waifucave.moss.phone.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -100,6 +102,11 @@ internal fun BasicPlaces(rows: List<BasicItem>) {
             }
             tiles = downloads.awaitAll().filterNotNull()
             loading = false
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val step = 32.dp.toPx().roundToInt().coerceAtLeast(1)
+            for (i in 0..size.width.toInt() step step) drawLine(c.stroke, Offset(i.toFloat(), 0f), Offset(i.toFloat(), size.height))
+            for (i in 0..size.height.toInt() step step) drawLine(c.stroke, Offset(0f, i.toFloat()), Offset(size.width, i.toFloat()))
         }
         tiles.forEach { tile ->
             Image(tile.image, null, Modifier.absoluteOffset((x + (tile.x - center.x) * 256).dp, (y + (tile.y - center.y) * 256).dp)

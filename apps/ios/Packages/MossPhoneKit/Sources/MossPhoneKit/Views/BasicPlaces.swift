@@ -38,6 +38,18 @@ struct BasicPlaces: View {
                 let x = rect.size.width / 2, y = rect.size.height / 2
                 ZStack {
                     Theme.softButton
+                    Canvas { canvas, size in
+                        var grid = Path()
+                        for column in stride(from: 0.0, through: size.width, by: 32) {
+                            grid.move(to: CGPoint(x: column, y: 0))
+                            grid.addLine(to: CGPoint(x: column, y: size.height))
+                        }
+                        for row in stride(from: 0.0, through: size.height, by: 32) {
+                            grid.move(to: CGPoint(x: 0, y: row))
+                            grid.addLine(to: CGPoint(x: size.width, y: row))
+                        }
+                        canvas.stroke(grid, with: .color(Color.primary.opacity(0.10)), lineWidth: 0.5)
+                    }.accessibilityHidden(true)
                     ForEach(tiles) { tile in
                         Image(uiImage: tile.image).resizable().frame(width: 256, height: 256)
                             .position(x: x + (CGFloat(tile.x) + 0.5 - center.x) * 256, y: y + (CGFloat(tile.y) + 0.5 - center.y) * 256)

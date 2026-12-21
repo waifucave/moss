@@ -22,7 +22,7 @@ internal val basicSamples = mapOf(
     "links" to ("Where can I read about the train and metro?" to """{"type":"links","items":[{"title":"National rail","caption":"Routes and tickets","url":"https://www.cp.pt/"},{"title":"Lisbon Metro","caption":"Lines and service updates","url":"https://www.metrolisboa.pt/"}]}"""),
     "session" to ("Open the session for the settings changes." to """{"type":"session","id":"c2","title":"Move the settings page"}"""),
     "photos" to ("Show me the two app icons." to """{"type":"photos","items":[{"file":1,"title":"MOSS","caption":"The gold ball on a light tile"},{"file":2,"title":"MOSS Code","caption":"The faceted gem on a dark tile"}]}"""),
-    "map" to ("Show me a few stops for a walk in Lisbon." to """{"type":"map","items":[{"title":"Rossio","caption":"Start at the fountain","lat":38.7139,"lon":-9.1394},{"title":"Carmo","caption":"Take the lift up the hill","lat":38.712,"lon":-9.1407},{"title":"Praça do Comércio","caption":"Finish by the river","lat":38.7075,"lon":-9.1365}]}"""),
+    "map" to ("Show me a few stops for a walk in Lisbon." to """{"type":"map","items":[{"title":"Rossio","caption":"Start at the fountain","lat":38.7139,"lon":-9.1394},{"title":"Santa Catarina","caption":"Stop at the viewpoint","lat":38.7093,"lon":-9.1474},{"title":"Praça do Comércio","caption":"Finish by the river","lat":38.7075,"lon":-9.1365}]}"""),
 )
 
 internal fun basicMessages(key: String): List<ChatMessage> {

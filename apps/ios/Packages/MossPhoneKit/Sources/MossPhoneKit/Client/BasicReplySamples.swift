@@ -24,7 +24,7 @@ enum BasicReplySamples {
             }
         case "basic-map":
             prompt = "Show me a few stops for a walk in Lisbon."
-            data = #"{"type":"map","items":[{"title":"Rossio","caption":"Start at the fountain","lat":38.7139,"lon":-9.1394},{"title":"Carmo","caption":"Take the lift up the hill","lat":38.712,"lon":-9.1407},{"title":"Praça do Comércio","caption":"Finish by the river","lat":38.7075,"lon":-9.1365}]}"#
+            data = #"{"type":"map","items":[{"title":"Rossio","caption":"Start at the fountain","lat":38.7139,"lon":-9.1394},{"title":"Santa Catarina","caption":"Stop at the viewpoint","lat":38.7093,"lon":-9.1474},{"title":"Praça do Comércio","caption":"Finish by the river","lat":38.7075,"lon":-9.1365}]}"#
         default: return nil
         }
         return [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
