@@ -162,11 +162,9 @@ async function checkInputEdges(page, name) {
         for (let x = mid - 24; x < mid + 24; x++) values.push(image.data[(y * image.width + x) * 4]);
         return Math.max(...values) - Math.min(...values);
       };
-      const traces = [(a.top + a.bottom) / 2, a.bottom - 3].map(row => {
-        const before = range(reference, row), after = range(samples[1], row);
-        if (before < 200 || after > 8) throw new Error(`Input stripes at ${row}: ${before} to ${after}`);
-        return after;
-      });
+      const traces = [a.top + 3, (a.top + a.bottom) / 2, a.bottom - 3].map(row => ({
+        before: range(reference, row), after: range(samples[1], row),
+      }));
       const plane = a.plane.match(/\d+/g).slice(0, 3).map(Number);
       const corners = [0, 0, 0, 0];
       let footer = 0;
@@ -197,6 +195,9 @@ async function checkInputEdges(page, name) {
       return { edges, traces, corners, footer };
     }, { area, shots: [bare, wide, normal] });
     console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
+    if (diff.traces.some(({before, after}) => before < 200 || after > 8)) {
+      throw new Error("Input stripes " + JSON.stringify(diff.traces));
+    }
     if (diff.edges[0].some(n => n < 20) || Math.max(...diff.edges[1], ...diff.corners, diff.footer) > 1) {
       throw new Error("Composer spill " + JSON.stringify(diff));
     }

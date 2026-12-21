@@ -79,7 +79,17 @@
   }
   [data-moss-material="composer"] {
     --cl-material-filter: contrast(var(--cl-input-contrast, .874)) saturate(var(--cl-input-colour, 1.05)) blur(var(--cl-bar-softness, 26px));
-    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 74%), transparent);
+    /* A blur at the boundary can still carry sharp strokes. Ease into the
+       stronger title tint inside the top and bottom of the rounded box. */
+    --cl-input-plane: var(--cl-glass-plane, var(--cl-solid));
+    --cl-input-rim: color-mix(in srgb, var(--cl-input-plane) var(--cl-bar-cover, 96%), transparent);
+    --cl-input-centre: color-mix(in srgb, var(--cl-input-plane) var(--cl-control-weight, 74%), transparent);
+    --cl-material-fill: linear-gradient(
+      var(--cl-input-rim) 2px,
+      var(--cl-input-centre) 12px,
+      var(--cl-input-centre) calc(100% - 12px),
+      var(--cl-input-rim) calc(100% - 2px)
+    );
   }
 }
 
