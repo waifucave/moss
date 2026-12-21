@@ -430,7 +430,21 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       await tool(ctx, run, "MediaExecute", { app: "video", command: "file.newSequenceFromClip", params: { items: [item] } });
       return "a clip imported and a sequence made of it";
     }
-    case "none": return "no document of the job's: the panel as it opens";
+    case "none": {
+      if (e.key !== "scene") return "no document of the job's: the panel as it opens";
+      // Draw the object-specific marks as well as the viewport tools. This is the picture job's
+      // disposable scene. The panel loads the primitives from its own model as it does in a session.
+      for (const [kind, x, height] of [["cylinder", -1.35, 0.5], ["sphere", 0, 0.5], ["torus", 1.35, 0.65]] as const) {
+        await tool(ctx, run, "scene_add", { kind, position: [x, height, 0] });
+      }
+      await until("the 3D panel's three objects and visibility buttons", 30_000, () => inLayer<boolean>(ctx, e.plugin, `(() => {
+        const rows = [...document.querySelectorAll('.moss-scene__tree [role="treeitem"]')];
+        return ["cylinder", "sphere", "torus"].every(name => rows.some(row =>
+          row.querySelector('[data-moss-icon="' + name + '"]') && row.querySelector('[data-moss-icon="eye"]')));
+      })()`));
+      await pressInLayer(ctx, e.plugin, "Fit to view", ".moss-scene__bar button", "Fit to view");
+      return "a cylinder, a sphere and a torus, framed in the 3D panel";
+    }
     case "motion": {
       await tool(ctx, run, "MediaExecute", { app: "motion", command: "comp.new", params: { name: "Picture", width: 960, height: 540, frameRate: 24, duration: 2 } });
       await tool(ctx, run, "MediaExecute", { app: "motion", command: "layer.newSolid", params: { color: "#ff8800" } }, true);

@@ -22,8 +22,12 @@ const isGrant = (g: unknown): g is Grant => typeof g === "object" && g !== null 
 export function SaveAsButtons({ exports, onSave }: { exports: readonly string[]; onSave: (format: string) => void }) {
   return (
     <span role="group" aria-label={S.saveAs} className="moss-scene-files__saves">
-      <MossIcon name="save-as" size={16} />
-      {exports.map((ext) => <button key={ext} type="button" className="moss-scene-files__control" onClick={() => onSave(ext)}>{S.saveAsFormat(ext.toUpperCase())}</button>)}
+      <span className="moss-scene-files__label" aria-hidden="true"><MossIcon name="save-as" size={16} />{S.saveAs}</span>
+      {exports.map((ext) => {
+        const label = S.saveAsFormat(ext.toUpperCase());
+        return <button key={ext} type="button" className="moss-scene-files__control"
+          aria-label={label} title={label} onClick={() => onSave(ext)}>{ext.toUpperCase()}</button>;
+      })}
     </span>
   );
 }
@@ -70,7 +74,9 @@ export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
 
   return (
     <span className="moss-scene-files" onDragOver={(e) => e.preventDefault()}>
-      <button type="button" className="moss-scene-files__control" onClick={() => void openModel()}><MossIcon name="mesh-open" size={16} />{S.open}</button>
+      <button type="button" className="moss-scene-files__control" aria-label={S.open} title={S.open} onClick={() => void openModel()}>
+        <MossIcon name="mesh-open" size={18} />
+      </button>
       <SaveAsButtons exports={props?.exports ?? []} onSave={(ext) => void saveAs(ext)} />
       {message !== null ? <span className="moss-scene-files__note" role="status">{message}</span> : null}
     </span>
