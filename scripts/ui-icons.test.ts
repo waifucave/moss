@@ -27,12 +27,12 @@ test("app controls and built-in plugin clients do not import a second icon set",
       seen.add(ext);
       const foreign = ext === "swift"
         ? /\b(?:systemImage|systemName):\s*"/
-        : ext === "kt" ? /^import androidx\.compose\.material\.icons\./m
+        : ext === "kt" ? /(?:^import androidx\.compose\.material\.icons\.|\bandroid\.R\.drawable\.)/m
         : /\b(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'](?:lucide-react|@fortawesome\/|react-icons\/|@heroicons\/|@phosphor-icons\/|@tabler\/icons|@radix-ui\/react-icons|@mui\/icons-material)/;
       if (foreign.test(source)) imports.push(file.slice(root.length + 1));
     }
   }
-  for (const dir of ["apps/desktop/src", "apps/moss/src", "packages/plugin-sdk/src/ui", "apps/ios/Packages/MossPhoneKit/Sources", "apps/android/shared/src/main/kotlin"]) visit(join(root, dir));
+  for (const dir of ["apps/desktop/src", "apps/moss/src", "packages/plugin-sdk/src/ui", "apps/ios/Packages/MossPhoneKit/Sources", "apps/android/shared/src/main/kotlin", "apps/android/engine/src/main/kotlin"]) visit(join(root, dir));
   for (const home of ["plugins", "plugins/moss/plugins"]) {
     for (const plugin of readdirSync(join(root, home), { withFileTypes: true })) {
       if (!plugin.isDirectory()) continue;

@@ -5,8 +5,22 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import com.waifucave.moss.phone.R
 import com.waifucave.moss.phone.model.KeepCurrent
 import com.waifucave.moss.phone.model.PhoneApp
+
+private fun notification(context: Context, channel: String, icon: Int): Notification.Builder {
+    val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+    val dark = night == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    return Notification.Builder(context, channel)
+        .setSmallIcon(icon)
+        .setColor(if (dark) 0xFFC8C8C8.toInt() else 0xFF161616.toInt())
+}
+
+object ReplyNotification {
+    fun builder(context: Context, channel: String): Notification.Builder =
+        notification(context, channel, R.drawable.ic_message)
+}
 
 /**
  * The line the keep-current service shows while the app is put away: "Keeping N sessions current" in MOSS Code, "Keeping N bots
@@ -23,15 +37,10 @@ object KeepNotification {
         NotificationChannel(CHANNEL, if (app == PhoneApp.moss) MOSS_CHANNEL_NAME else CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW)
 
     fun builder(context: Context, sessions: Int, open: PendingIntent?, app: PhoneApp = PhoneApp.code): Notification.Builder {
-        // The small icon is the shipped `res/drawable/ic_keeping.xml` (looked up by name, as the agents' marks are).
-        val icon = context.resources.getIdentifier("ic_keeping", "drawable", context.packageName).takeIf { it != 0 } ?: android.R.drawable.stat_notify_sync
-        return Notification.Builder(context, CHANNEL)
-            .setSmallIcon(icon)
+        return notification(context, CHANNEL, R.drawable.ic_keeping)
             .setContentTitle(KeepCurrent.notificationTitle(sessions, app))
             .setContentText(if (app == PhoneApp.moss) MOSS_TEXT else TEXT)
             .setOngoing(true)
-            // The app's neutral ink (black in light, light grey in dark), never the system's blue accent.
-            .setColor(if (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) 0xFFC8C8C8.toInt() else 0xFF161616.toInt())
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
             .also { if (open != null) it.setContentIntent(open) }
