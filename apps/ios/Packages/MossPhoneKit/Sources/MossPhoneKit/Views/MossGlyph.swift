@@ -23,10 +23,10 @@ extension MossIcon {
     }
 
     /// UIKit controls and system menus use a template so the same drawing follows the current tint.
-    @MainActor func template(side: CGFloat, scale: CGFloat? = nil) -> UIImage {
+    @MainActor func template(side: CGFloat, scale: CGFloat? = nil, selectedTab: Bool = false) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         if let scale { format.scale = scale }
-        let key = "\(rawValue) / \(side) / \(format.scale)" as NSString
+        let key = "\(rawValue) / \(side) / \(format.scale) / \(selectedTab)" as NSString
         if let ready = GlyphCache.templates.object(forKey: key) { return ready }
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
             let context = renderer.cgContext
@@ -34,13 +34,39 @@ extension MossIcon {
             context.setLineWidth(Self.stroke)
             context.setLineCap(.round)
             context.setLineJoin(.round)
-            context.addPath(outline.cgPath)
-            context.strokePath()
+            if selectedTab, let parts = tabLayers {
+                for layer in parts {
+                    context.setBlendMode(layer.erase ? .clear : .normal)
+                    context.addPath(layer.path.cgPath)
+                    context.drawPath(using: layer.fill ? .fillStroke : .stroke)
+                }
+            } else {
+                context.addPath(outline.cgPath)
+                context.strokePath()
+            }
         }
         let tinted = image.withRenderingMode(.alwaysTemplate)
         let result = mirrored ? tinted.imageFlippedForRightToLeftLayoutDirection() : tinted
         GlyphCache.templates.setObject(result, forKey: key)
         return result
+    }
+
+    // The selection lens uses the same silhouette. Knock the small details out of the solid
+    // template so that they show the lens behind it in either appearance.
+    private var tabLayers: [(path: Path, erase: Bool, fill: Bool)]? {
+        switch self {
+        case .chat, .folder, .calendar, .monitor, .canvas, .home: break
+        default: return nil
+        }
+        return try? pathData.components(separatedBy: " M").enumerated().map { index, section in
+            let path = try SVGPath.path(index == 0 ? section : "M" + section)
+            let erase = switch self {
+            case .calendar: index >= 3
+            case .chat, .folder, .home: index > 0
+            default: false
+            }
+            return (path, erase, section.hasSuffix("Z") || self == .home)
+        }
     }
 }
 

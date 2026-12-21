@@ -42,6 +42,17 @@ final class MossIconTests: XCTestCase {
         }
     }
 
+    func testTheTabLensCanFillTheSameOutlineWithoutChangingUnselectedButtons() throws {
+        for icon: MossIcon in [.chat, .calendar, .folder, .home, .canvas, .monitor] {
+            let outline = icon.template(side: 22, scale: 3)
+            let filled = icon.template(side: 22, scale: 3, selectedTab: true)
+            XCTAssertEqual(filled.size, outline.size)
+            XCTAssertEqual(filled.renderingMode, .alwaysTemplate)
+            XCTAssertNotEqual(try XCTUnwrap(filled.pngData()), try XCTUnwrap(outline.pngData()), icon.rawValue)
+            XCTAssertEqual(icon.template(side: 22, scale: 3).pngData(), outline.pngData())
+        }
+    }
+
     func testToolsGroupByPurposeAndMotionChangesOnlyThePartInsideTheScreen() {
         for name in ["Read", "mcp__Read", "Bash", "edit", "git status"] {
             XCTAssertEqual(MossIcon.tool(named: name), .terminal)
