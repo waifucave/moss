@@ -648,6 +648,9 @@ export const SCENES: readonly Scene[] = [
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
+    name: "pair-one-" + stage, go: { bot: "fern", panel: false },
+  }));
   if (only === "face-asleep") return [
     { name: "face-asleep-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: FACE_CHECK },
     { name: "face-asleep-list", go: { bot: "onyx", botPanel: false, panel: false, strip: false } },
@@ -811,6 +814,38 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // Sample once after a full opening interval. A blank card fails the picture.
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          if (only === "pair-one") {
+            // The same app, bot and DOM node throughout. Only the fake engine
+            // changes state. The test does not press either sealed button.
+            const marker = join(o.dir, PAIR_SCAN_FILE);
+            const stage = scene.name.slice("pair-one-".length);
+            const scan = stage === "scan" || stage === "cancelled";
+            if (scan) {
+              writeFileSync(marker, "scan");
+              const started = await engine.pairBegin("fern");
+              rmSync(marker, { force: true });
+              if (!started.ok) throw new Error("Could not start the fixture pairing");
+            } else writeFileSync(marker, stage);
+            const has = (selector: string) => until(() => win.webContents.executeJavaScript(
+              `!!document.querySelector(${JSON.stringify(".messages [data-chat-pair] " + selector)})`
+            ), 10000);
+            if (scan && !await has("[data-pair-qr]")) throw new Error("Missing pairing QR");
+            if (scan) await win.webContents.executeJavaScript(
+              'document.querySelector(".messages [data-chat-pair]").dataset.originalSlot = "yes"');
+            if (stage === "cancelled") await engine.pairCancel();
+            const comparing = stage === "words";
+            if (comparing && !await has("[data-card-painted] iframe[data-card-frame]")) throw new Error("Missing sealed comparison");
+            if (!comparing && stage !== "scan" && !await has("[data-pair-ended]")) throw new Error("Missing pairing result");
+            await sleep(600);
+            const single = await win.webContents.executeJavaScript(`(() => {
+              const slot = document.querySelector(".messages [data-chat-pair][data-original-slot]");
+              return !!slot && document.querySelectorAll("[data-chat-pair]").length === 1 &&
+                document.querySelectorAll("[data-device-confirmation]").length === ${comparing ? 1 : 0} &&
+                document.querySelectorAll("[data-pairing]").length === ${stage === "scan" ? 1 : 0} &&
+                !document.querySelector("[data-pair-qr]") === ${stage !== "scan"};
+            })()`);
+            if (!single) throw new Error("Pairing left its original slot or drew a second block");
+          }
           if (scene.name.startsWith("pair-chat-")) {
             if (engine.view().pairing) { await engine.pairCancel(); await sleep(350); }
             const scan = scene.name === "pair-chat-start";
@@ -913,7 +948,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
             }
           }
-          if (scene.name === "pair-chat-words" || scene.name.startsWith("pair-card-")) {
+          if (scene.name === "pair-one-words" || scene.name === "pair-chat-words" || scene.name.startsWith("pair-card-")) {
             const frame = win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/"));
             // Observe the actual geometry independently, without a press or any change to the frame.
             const observe = (selector: string) => `new Promise(resolve => {

@@ -216,7 +216,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     // height never sends a growth event, so follow the rendered box as it mounts too.
     const follow = followEnd;
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : undefined;
-    scroller.current?.querySelectorAll(":scope > [data-card]").forEach((card) => observer?.observe(card));
+    scroller.current?.querySelectorAll(":scope > [data-card], :scope > [data-chat-pair]").forEach((card) => observer?.observe(card));
     const off = bridge().onCardHeight((id) => {
       if (cardIds.split(",").includes(id)) requestAnimationFrame(follow);
     });
@@ -238,16 +238,20 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const appearance = useMemo(() => makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
   const accent = faceAccent(appearance);
   const pairing = props.compact ? undefined : props.pairing;
-  useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, followEnd]);
+  // The host's comparison is the next stage of this turn, not an additional
+  // request. Keep the same transcript slot and let CardFrame own every action.
+  const comparison = pairing && !pairing.ended ? props.cards.find(card => card.own) : undefined;
+  useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
   const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
   if (pairing) {
     // Keep the result with the turn that requested it as later turns arrive.
     const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
-    const checking = props.cards.some(c => c.own);
     timeline.splice(next < 0 ? timeline.length : next, 0,
-      <section key={`pair-${id}-${pairing.startedAt}`} className="cl-conv-question chat-pair" data-chat-pair
-        data-state={pairing.ended ? "ended" : "pending"} style={{ "--pair-accent": appearance.color } as CSSProperties}>
-        <PairDevice pairing={pairing} chat confirming={checking} />
+      <section key={`pair-${id}-${pairing.startedAt}`} data-chat-pair
+        className={comparison ? "chat-pair" : "chat-pair cl-conv-question"}
+        data-state={comparison ? "comparison" : pairing.ended ? "ended" : "pending"}
+        style={{ "--pair-accent": appearance.color } as CSSProperties}>
+        {comparison ? <CardFrame key={comparison.id} card={comparison} /> : <PairDevice pairing={pairing} chat />}
       </section>);
   }
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
@@ -285,7 +289,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
         {timeline}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
-        {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
+        {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}>•••</div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
