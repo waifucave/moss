@@ -675,43 +675,51 @@ internal fun MessageRow(
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
-            // A reply's interface blocks sit outside the bubble, each in its own slot; the prose around them stays in it.
+            // A mixed answer shares one message surface. Each control keeps its own semantics and block state.
             val segments = remember(body, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
             }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                var named = false
-                segments.forEachIndexed { n, segment ->
-                    when (segment) {
-                        is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
-                            val first = !named
-                            named = true
-                            val wide = remember(segment.text) {
-                                MarkdownParser.parse(segment.text).any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule } ||
-                                    segment.text.lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
+                val grouped = style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
+                val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp) else Modifier
+                Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
+                    var named = false
+                    segments.forEachIndexed { n, segment ->
+                        when (segment) {
+                            is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
+                                val first = !named
+                                named = true
+                                val wide = remember(segment.text) {
+                                    MarkdownParser.parse(segment.text).any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule } ||
+                                        segment.text.lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
+                                }
+                                val bubble = if (grouped || style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
+                                    val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
+                                    val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
+                                    layout(child.width, child.height) { child.placeRelative(0, 0) }
+                                }
+                                Column(when {
+                                    grouped -> bubble
+                                    style == ReplyStyle.FullWidth -> bubble.padding(vertical = 4.dp)
+                                    else -> bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp)
+                                },
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
+                                    if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                                    MarkdownText(segment.text, speaker = message.title ?: speaker)
+                                }
                             }
-                            val bubble = if (style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
-                                val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
-                                val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
-                                layout(child.width, child.height) { child.placeRelative(0, 0) }
+                            is MarkdownParser.Segment.Visual -> {
+                                val key = message.id + "#" + n
+                                VisualBlock(
+                                    code = segment.code, key = key,
+                                    live = reply!!.running && reply.newestReplyId == message.id,
+                                    canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
+                                    fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
+                                    width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
+                                )
                             }
-                            Column(if (style == ReplyStyle.FullWidth) bubble.padding(vertical = 4.dp) else bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
-                                if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
-                                MarkdownText(segment.text, speaker = message.title ?: speaker)
-                            }
-                        }
-                        is MarkdownParser.Segment.Visual -> {
-                            val key = message.id + "#" + n
-                            VisualBlock(
-                                code = segment.code, key = key,
-                                live = reply!!.running && reply.newestReplyId == message.id,
-                                canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
-                                fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
-                                width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
-                            )
                         }
                     }
                 }

@@ -16,6 +16,7 @@ struct VisualBlock<Fallback: View>: View {
     var send: (String) async -> Bool
     /// The colour a card in a bot's reply wears: one of the ten names, or nil (an agent's reply, or a face colour pinned as a hex).
     var accent: String? = nil
+    var inset: CGFloat = 0
     @ViewBuilder var fallback: () -> Fallback
 
     @State private var gate = VisualPressGate()
@@ -32,16 +33,20 @@ struct VisualBlock<Fallback: View>: View {
             let _ = configure(gate)
             let width = style == .fullWidth ? VisualWidth.of(code) : .fill
             switch width {
-            case .fill: drawn(gate)
+            case .fill:
+                // A wide table can scroll into the side gutters. At rest
+                // the first column lines up with the transcript text.
+                let extra = style == .fullWidth ? max(0, style.sideMargin - 16) : 0
+                drawn(gate, extra: extra).padding(.horizontal, -extra)
             case .readable: drawn(gate).frame(maxWidth: VisualWidth.readableMax, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             case .content: HugWidth(minimum: VisualWidth.contentMin) { drawn(gate) }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            fallback()
+            fallback().padding(.horizontal, inset)
         }
     }
 
-    private func drawn(_ gate: VisualPressGate) -> some View {
+    private func drawn(_ gate: VisualPressGate, extra: CGFloat = 0) -> some View {
         OpenUIView(code, isStreaming: false, state: $state)
             .openUILibrary(VisualLibrary.library)
             .onOpenUIAction { gate.handle($0) }
@@ -52,6 +57,7 @@ struct VisualBlock<Fallback: View>: View {
                 canOpen: true,
                 press: { text, run in gate.press(text, run) }))
             .onChange(of: live) { gate.turnChanged() }
+            .environment(\.visualInset, inset + extra)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(VisualStrings.region)
     }
@@ -80,18 +86,22 @@ struct ReplyInterfaceContext {
 
 extension EnvironmentValues {
     @Entry var replyInterface: ReplyInterfaceContext? = nil
+    @Entry var visualInset: CGFloat = 0
 }
 
 /// The drawn block for one `openui-lang` fence of the reply `messageID`, or its plain code.
 @MainActor
-func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: ReplyInterfaceContext) -> some View {
+func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: ReplyInterfaceContext, inset: CGFloat = 0) -> some View {
     VisualBlock(code: code,
                 live: context.running && context.newestReplyID == messageID,
                 canSend: context.canPress,
                 send: context.send,
-                accent: context.accent) {
+                accent: context.accent, inset: inset) {
         MarkdownBlockView(block: block)
     }
+    #if DEBUG
+    .accessibilityIdentifier("visual-reply-\(messageID)")
+    #endif
 }
 
 

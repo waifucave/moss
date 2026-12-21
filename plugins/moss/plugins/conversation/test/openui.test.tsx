@@ -1007,6 +1007,15 @@ describe("the whole visual reply", () => {
     expect(axis.getAttribute("aria-label")).toContain(name);
   });
 
+  test("only a sole submit gets automatic emphasis, and a named primary keeps it", () => {
+    drawIn("coral", `root = Card([Form("plan", [FormControl("Name", Input("name"))], Buttons([Button("Plan", null, "primary"), Button("Another idea")]))])`, { onAction: () => undefined });
+    expect(screen.getByRole("button", { name: "Plan" }).getAttribute("data-variant")).toBe("primary");
+    expect(screen.getByRole("button", { name: "Another idea" }).getAttribute("data-variant")).toBe("secondary");
+    cleanup();
+    drawIn("coral", `root = Card([Form("solo", [FormControl("Name", Input("name"))], Buttons([Button("Save")]))])`, { onAction: () => undefined });
+    expect(screen.getByRole("button", { name: "Save" }).getAttribute("data-variant")).toBe("primary");
+  });
+
   test("a custom pin is face-only, with contrasting fill ink and readable text on each surface", () => {
     for (const color of ["#FFFFFF", "#000000", "#777777", "#22765B", "#ffeeaa", "#facade", "#801190"] as const) {
       expect(faceAccent({ colorName: "custom", color })).toBe(color);

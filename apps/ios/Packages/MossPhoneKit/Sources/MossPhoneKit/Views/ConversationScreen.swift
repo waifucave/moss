@@ -481,10 +481,11 @@ enum ChatRhythm {
 private struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
     let wide: Bool
+    var horizontal = ChatRhythm.horizontal
     @Environment(\.pageBounds) private var bounds
     func body(content: Content) -> some View {
         if style.hasBubble {
-            content.padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
+            content.padding(.horizontal, horizontal).padding(.vertical, ChatRhythm.vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
@@ -547,14 +548,17 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A reply with interface: its prose in bubbles and each `openui-lang` block in its own slot outside them, in order.
-    /// VoiceOver reads each bubble as one element (the first led by who says it) and enters each block's controls.
+    /// One message surface for prose and controls. Attachments stay outside it.
+    /// VoiceOver still reaches each control separately in reading order.
     private func drawnReply(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext) -> some View {
         let firstProse = segments.firstIndex { if case .prose = $0 { return true }; return false }
         let nested = nestedFence
-        return VStack(alignment: .leading, spacing: 8) {
+        // Keep the full-width interactive region, with the same inner text
+        // inset as its neighbouring paragraphs.
+        let inset = style.hasBubble ? ChatRhythm.horizontal : 0
+        let answer = VStack(alignment: .leading, spacing: 12) {
             if firstProse == nil, let title = message.title {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true).padding(.horizontal, inset)
             }
             ForEach(segments.indices, id: \.self) { i in
                 switch segments[i] {
@@ -566,11 +570,14 @@ struct MessageRow: View {
                         MarkdownText(blocks: blocks, speaker: i == firstProse ? (message.title ?? botName) : nil, readAsOne: true,
                                      renderFence: nested).hugging(style.hasBubble).tint(Theme.link)
                     }
-                    .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(blocks)))
+                    .padding(.horizontal, inset)
                 case .visual(let code, let block):
-                    visualSlot(code: code, block: block, messageID: message.id, context: context)
+                    visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
                 }
             }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            answer.modifier(ReplyBubble(style: style, wide: true, horizontal: 0))
             if let f = message.file { FileCard(file: f) }
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
         }

@@ -244,7 +244,7 @@ const Button: Renderer = ({ props }) => {
   const to = destination(action, label);
   // A button whose only action is a link the app won't open does nothing: it is off.
   const allowed = sends(action) ? block.canSend : opens(action) ? block.canOpen && to !== undefined : true;
-  const variant = props.variant === "primary" || props.variant === "secondary" ? props.variant : form ? "primary" : "secondary";
+  const variant = props.variant === "primary" || props.variant === "secondary" ? props.variant : form?.buttons === 1 ? "primary" : "secondary";
   return (
     <button
       type="button"

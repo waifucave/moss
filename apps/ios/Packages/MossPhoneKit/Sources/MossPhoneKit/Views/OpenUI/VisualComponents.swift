@@ -21,18 +21,18 @@ enum VAColor: String, OpenUIChoice {
 @OpenUIName("Card")
 @OpenUIComponent
 struct VACard: View {
+    @Environment(\.visualInset) private var inset
     var children: OpenUIChildren
     var color: VAColor?
     @Environment(\.visualAccent) private var inherited
     var body: some View {
         // A card's own colour (by name) replaces the bot's for everything in it; with none, the bot's stands.
-        VStack(alignment: .leading, spacing: 16) { children }
+        VStack(alignment: .leading, spacing: 12) { children }
             .environment(\.visualAccent, color?.rawValue ?? inherited)
             .tint(CardPalette.reply(color?.rawValue ?? inherited, .text))
-            .padding(16)
+            .padding(.horizontal, inset)
+            .contentShape(Rectangle())
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(VisualTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(VisualTheme.hairline, lineWidth: 0.5))
     }
 }
 
@@ -44,7 +44,7 @@ struct VACardHeader: View {
     var subtitle: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: title).font(.title3.weight(.semibold)).foregroundStyle(Color.primary).accessibilityAddTraits(.isHeader)
+            Text(verbatim: title).font(.headline).foregroundStyle(Color.primary).accessibilityAddTraits(.isHeader)
             if let subtitle, !subtitle.isEmpty {
                 Text(verbatim: subtitle).font(.subheadline).foregroundStyle(VisualTheme.subtle)
             }
@@ -101,8 +101,7 @@ struct VACallout: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .background(VisualTheme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 }
@@ -125,18 +124,22 @@ enum VAScalar {
 @OpenUIName("Stat")
 @OpenUIComponent
 struct VAStat: View {
+    @Environment(\.replyStyle) private var style
     var label: String
     var value: VAScalar
     var color: VAColor?
     @Environment(\.visualAccent) private var inherited
     var body: some View {
         // The figure wears its own colour, else the card's accent, else the text's colour.
-        let figure = CardPalette.reply(color?.rawValue ?? inherited, .figure)
-        VStack(alignment: .leading, spacing: 2) {
+        let compact = style.hasBubble && color == nil
+        let figure = CardPalette.reply(color?.rawValue ?? inherited, compact ? .text : .figure)
+        let layout = style.hasBubble
+            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 5))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        layout {
             Text(verbatim: label).font(.caption).foregroundStyle(VisualTheme.subtle)
-            Text(verbatim: value.words).font(.title2.weight(.semibold)).foregroundStyle(figure).monospacedDigit()
+            Text(verbatim: value.words).font(compact ? .body.weight(.semibold) : .title3.weight(.bold)).foregroundStyle(figure).monospacedDigit()
         }
-        .padding(12).visualSurface(shaded: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -161,7 +164,7 @@ struct VAStack: View {
     var direction: VADirection?
     var body: some View {
         if direction == .row {
-            VisualFlow(spacing: 8) { children }
+            VisualFlow(spacing: 16) { children }
         } else {
             VStack(alignment: .leading, spacing: 12) { children }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -187,10 +190,9 @@ struct VAList: View {
                         .accessibilityHidden(ordered != true)
                     items[i]
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.vertical, 6)
             }
         }
-        .visualSurface()
     }
 }
 
@@ -249,6 +251,7 @@ struct VAListItem: View {
 @OpenUIName("Table")
 @OpenUIComponent
 struct VATable: View {
+    @Environment(\.visualInset) private var inset
     var headers: [String]
     var rows: [OpenUIValue]
     var body: some View {
@@ -280,9 +283,10 @@ struct VATable: View {
                 }
             }
             .fixedSize()
-            .padding(12)
         }
-        .visualSurface()
+        .contentMargins(.horizontal, inset, for: .scrollContent)
+        .padding(.horizontal, -inset)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 }
 
@@ -326,6 +330,7 @@ enum VAButtonVariant: String, OpenUIChoice {
 @OpenUIName("Button")
 @OpenUIComponent
 struct VAButton: View {
+    @Environment(\.replyStyle) private var style
     var label: String
     var action: OpenUIActionPlan?
     var variant: VAButtonVariant?
@@ -338,12 +343,12 @@ struct VAButton: View {
     var body: some View {
         let to = VisualLinks.destination(action, shown: label)
         let allowed = VisualLinks.sends(action) ? block.canSend : VisualLinks.opens(action) ? (block.canOpen && to != nil) : true
-        let primary = (variant ?? (form != nil ? .primary : .secondary)) == .primary
+        let primary = (variant ?? (form?.buttons == 1 ? .primary : .secondary)) == .primary
         // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
         // outlined in its own colour only. The fill determines the ink.
         let pin = color?.rawValue ?? inherited
         let fill = pin.map { CardPalette.reply($0) }
-        let outline = primary ? nil : color.map { CardPalette.reply($0.rawValue) }
+        let outline = color.map { CardPalette.reply($0.rawValue) } ?? VisualTheme.hairline
         let words: Color = primary ? (fill != nil ? CardPalette.reply(pin, .ink) : VisualTheme.onInverse) : Color.primary
         let off = block.live || label.isEmpty || !allowed
         SwiftUI.Button {
@@ -357,11 +362,11 @@ struct VAButton: View {
             .foregroundStyle(words)
             .padding(.vertical, 8).padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(primary ? (fill ?? VisualTheme.inverse) : VisualTheme.controlFill, in: Capsule())
-            .overlay { if let outline, !off { Capsule().stroke(outline, lineWidth: 1) } }
+            .background(primary ? (fill ?? VisualTheme.inverse) : (style.hasBubble ? Color.clear : VisualTheme.controlFill), in: Capsule())
+            .overlay { if !primary { Capsule().strokeBorder(outline, lineWidth: 1) } }
             .contentShape(Capsule())
         }
-        .buttonStyle(UndimmedButtonStyle())
+        .buttonStyle(.plain)
         .disabled(off)
         .opacity(off ? VisualTheme.waitingOpacity : 1)
         .accessibilityLabel(to?.host.map { "\(label) (\($0))" } ?? label)

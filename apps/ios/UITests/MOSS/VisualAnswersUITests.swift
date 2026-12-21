@@ -47,16 +47,22 @@ final class VisualAnswersUITests: XCTestCase {
 
     func testAFormSendsItsLines() {
         let app = launch()
-        let name = last(app.textFields.matching(NSPredicate(format: "label == %@", "Name")))
+        // This transcript contains two bookings. Scope every tap to the
+        // latest one even when the keyboard scrolls an earlier form into view.
+        let reply = app.descendants(matching: .any)["visual-reply-v8"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 15))
+        let name = reply.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 15), "the form's Name field is drawn")
         name.tap()
         name.typeText("Ann Lee")
         // The keyboard down, then the room picked (Guests stays unset and is left out).
         app.keyboards.buttons.matching(NSPredicate(format: "label IN %@", ["return", "Return", "Done"])).firstMatch.tapIfThere()
-        let sea = button(app, "Sea view")
+        XCTAssertEqual(name.value as? String, "Ann Lee")
+        let sea = reply.buttons["Sea view"]
         XCTAssertTrue(sea.waitForExistence(timeout: 5))
         sea.tap()
-        let book = button(app, "Book")
+        XCTAssertTrue(sea.isSelected)
+        let book = reply.buttons["Book"]
         XCTAssertTrue(book.waitForExistence(timeout: 5))
         book.tap()
         XCTAssertTrue(bubble(app, "Name: Ann Lee\nRoom: Sea view").waitForExistence(timeout: 10), "the form's lines were sent")
