@@ -13,12 +13,12 @@
       {
         "source": "ci-artifact",
         "workflow": "craft-build.yml",
-        "run": 50658302185,
+        "run": 50689358387,
         "artifact": "craft-pdfcraft-web",
         "files": {
           "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "LICENSE-MIT": "cd7032ea33b71427f188e34ffb4aee9d6868a57fd196037c5c8b2be03a2a0352",
-          "MOSS-NOTICE.txt": "77a13ba19a6fb02ac421a4ad2fb3b81846dedeefe53a55db4c0bceed05ab47bd",
+          "MOSS-NOTICE.txt": "aad9d3baf535a042bdb6e6db8575f5981aa303edb65336c26f5e4c07224f33a5",
           "NOTICE": "c0cd7347f4c596dc01ac7fdc4aca323b6ba97385eb399bc5dd40e460bacf247d",
           "NOTICE-THIRD-PARTY.txt": "3c8993a482996968f9d14b1baba315452ed739ed302b09cd0a65381347c53a36",
           "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
@@ -26,11 +26,11 @@
           "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
           "OFL-noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47",
           "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
-          "index.html": "f0aa2d78ebfab0dd099a9c618e58f78512b8d0a21fdceb8fa4ae01dcdc8962f3",
-          "moss-boot.js": "fd6bb486095efaee83650c5e4f4a75e90ae2ca717e8a7547f41c5a338e5a055d",
-          "moss-editor.json": "ec5805fb8cfae389f6cc79371f2cc0d5116edd5ea4896443063e9db3cb741627",
-          "pdfcraft-web-c2e5945e3139a0ab.js": "c070892208cc0c87a2789f0bf642fb3c76b772d166047249a04837196cca560d",
-          "pdfcraft-web-c2e5945e3139a0ab_bg.wasm": "071f24ad8740fce76e18a74b55daf4827b3110482f44e0fa32fe2e4ea3021837",
+          "index.html": "980ce5305972eba01140e8d9b845fd529d693d293fba142a3607fbc43fca9d98",
+          "moss-boot.js": "8d0014819473c8faaff1658861b2e8b4e6519f2575d33c143d1729a49c9d9e75",
+          "moss-editor.json": "49dfa2913debdd01a5b347aa637da49a88aa533d54886b90ae1751546611a800",
+          "pdfcraft-web-a0a48910836eadd7.js": "c070892208cc0c87a2789f0bf642fb3c76b772d166047249a04837196cca560d",
+          "pdfcraft-web-a0a48910836eadd7_bg.wasm": "09c5b3909f40e793879a97c252ac1b8c44fb5842b85b965c2667e32858f7d23c",
           "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995"
         },
         "into": "editors/pdfcraft-web"
