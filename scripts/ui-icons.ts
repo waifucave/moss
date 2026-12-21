@@ -1,4 +1,4 @@
-// Keep both native builds standalone. Only names, paths and the two shared dimensions are copied.
+// Keep both native builds standalone. Share the drawings, dimensions, tool names and motion timings.
 // Run scripts/pinned-bun scripts/ui-icons.ts after editing the master.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";

@@ -10,7 +10,7 @@
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -565,7 +565,7 @@ async function checkSubject(page, id, theme) {
 
 const browser = await chromium.launch();
 const problems = [];
-async function openGallery(only) {
+async function openGallery(only, capture = "windows") {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => {
@@ -579,6 +579,7 @@ async function openGallery(only) {
 
   const url = pathToFileURL(join(site, "index.html"));
   url.searchParams.set("shoot", "1");
+  url.searchParams.set("capture", capture);
   if (only) url.searchParams.set("story", only);
   else url.searchParams.set("share", `${shard.index}/${shard.count}`);
   await page.goto(url.href);
@@ -606,9 +607,16 @@ try {
 }
 const page = await openGallery();
 const overview = page;
+const kit = await openGallery(undefined, "icons");
 const interactive = new Map();
 const ids = JSON.parse(await page.locator("[data-gallery-order]").getAttribute("data-gallery-order"));
-const mounted = new Set(await page.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story)));
+const mounted = new Set();
+for (const part of [overview, kit]) {
+  for (const id of await part.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story))) {
+    if (mounted.has(id)) throw new Error(`The gallery mounted ${id} twice`);
+    mounted.add(id);
+  }
+}
 for (const [index, id] of ids.entries()) {
   if ((ownsPosition(shard, index) || ownsPosition(shard, ids.length + index)) && !mounted.has(id)) {
     throw new Error(`The gallery did not mount its assigned story ${id}`);
@@ -640,6 +648,7 @@ for (const [id, label] of presses) {
 // screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
 const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
+broken.push(...await kit.$$eval("[data-story-error]", (els) => els.map(e => e.getAttribute("data-story-error"))));
 console.log(`${ids.length} stories`);
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
 // The card-stack stories also take real presses. Keep the two themes of each
@@ -664,10 +673,15 @@ let foreground;
 const startedAt = Date.now();
 console.log(`gallery shard ${shard.index}/${shard.count}: ${themes.length * ids.length} (theme, story) pairs in all`);
 
-for (const [themeAt, theme] of themes.entries()) {
+// Capture the sheets first, with the same (theme, story) ownership and checks. Publish them as soon
+// as they exist, so a later problem in a full-window story cannot discard the evidence.
+const iconWindow = interactive.get("icons/tool-motion");
+const windowPages = [overview, ...[...interactive.values()].filter(p => p !== iconWindow)];
+const iconPages = iconWindow ? [kit, iconWindow] : [kit];
+for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries()) {
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
-  for (const window of [overview, ...interactive.values()]) {
+  for (const window of (icons ? iconPages : windowPages)) {
     await window.emulateMedia({ colorScheme: theme, ...(window === interactive.get("icons/tool-motion") ? { reducedMotion: "no-preference" } : {}) });
     await window.evaluate((t) => {
       document.documentElement.dataset.theme = t;
@@ -675,9 +689,10 @@ for (const [themeAt, theme] of themes.entries()) {
   }
   mkdirSync(join(out, theme), { recursive: true });
   for (const [idAt, id] of ids.entries()) {
+    if (icons !== id.startsWith("icons/")) continue;
     if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
     shotCount++;
-    const page = interactive.get(id) ?? overview;
+    const page = interactive.get(id) ?? (icons ? kit : overview);
     if (foreground !== page) {
       await page.bringToFront();
       foreground = page;
@@ -902,6 +917,18 @@ for (const [themeAt, theme] of themes.entries()) {
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    if (icons) {
+      const base = id.replaceAll("/", "--");
+      const files = [base + ".png", base + "-1x.png"];
+      if (id === "icons/tool-motion") files.push("icons--tools-live.png");
+      for (const file of files) {
+        const bytes = readFileSync(join(out, theme, file));
+        const data = bytes.toString("base64");
+        console.log(`@@BEGIN shell-gallery ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+        console.log(`@@END shell-gallery ${theme}_${file}`);
+      }
+    }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
     if (id.startsWith("materials/") || id === "screen/project") {
       const label = id === "screen/project" ? "projects" : "bot-materials";
@@ -1047,6 +1074,8 @@ for (const [themeAt, theme] of themes.entries()) {
   }
 }
 await browser.close();
+const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
+if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
 if (problems.length > 0) {

@@ -141,7 +141,14 @@ function Gallery() {
   const ids = GROUPS.flatMap(g => g.stories.map(s => s.id));
   const owned = new Set(ids.filter((id, i) => ownsPosition(share, i) || ownsPosition(share, ids.length + i) ||
     id === "materials/idle" || id === "screen/choice-refused-1440"));
-  const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => only ? s.id === only : owned.has(s.id)) })).filter(g => g.stories.length > 0);
+  // During capture the size sheets have their own page. The thousands of tiny paths should not be
+  // laid out again as the full windows scroll. The gallery a person opens still shows everything.
+  const capture = params.get("capture");
+  const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => {
+    if (only) return s.id === only;
+    if (capture && s.id.startsWith("icons/") !== (capture === "icons")) return false;
+    return owned.has(s.id);
+  }) })).filter(g => g.stories.length > 0);
   return (
     <main className="g-page" data-gallery-order={JSON.stringify(ids)} data-gallery-ready={ready ? "" : undefined}>
       <header className="g-header">

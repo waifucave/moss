@@ -239,8 +239,12 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       const svg = line.querySelector("[data-moss-icon]");
       if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
         throw new Error("Missing tool icon " + expected);
-      if (expected !== "attach" && !svg.querySelector("[data-tool-motion]")?.getAnimations().length)
-        throw new Error("Missing running cursor for " + expected);
+      if (expected !== "attach") {
+        const part = svg.querySelector("[data-tool-motion]");
+        const loop = part?.getAnimations()[0];
+        if (!loop || loop.playState !== "running") throw new Error("Missing running cursor for " + expected + " " +
+          JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
+      }
     }
     const first = faces.map((c) => c.toDataURL());
     const moved = [false, false];

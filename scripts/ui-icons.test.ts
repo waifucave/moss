@@ -52,6 +52,12 @@ test("the tool names on the host, coding bridge and phone select one drawing per
   expect(toolIcon("mcp__notes__Read")).toBe("plugin");
   expect(toolIcon("mcp__moss__WebSearch")).toBe("web-search");
   expect(toolIcon("mcp__moss__office__slides")).toBe("slides");
+  expect(toolIcon("mcp__creative__CreativeExecute")).toBe("design");
+  expect(toolIcon("mcp__creative__LibraryAdd")).toBe("photos");
+  expect(toolIcon("mcp__office__OfficeOpen")).toBe("book");
+  expect(toolIcon("mcp__scene__scene_look")).toBe("cube");
+  expect(toolIcon("mcp__media__MediaExport")).toBe("video");
+  expect(toolIcon("mcp__editor__mochi_status")).toBe("mochi");
   expect(toolIcon("unrecognized")).toBe("tools");
 });
 

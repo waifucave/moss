@@ -3,7 +3,7 @@ import Foundation
 
 enum MossToolData {
     static let local: Set<String> = ["moss", "builtin", "core"]
-    static let passthrough: Set<String> = ["office", "alpha", "alphastage", "environments", "computers", "sessions"]
+    static let passthrough: Set<String> = ["office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor"]
     static func server(_ name: String) -> MossIcon? {
         switch name {
         case "computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright": return .computerUse
@@ -15,8 +15,16 @@ enum MossToolData {
         case "scene": return .cube
         case "mochimaker": return .mochi
         case "character": return .character
-        case "media": return .video
-        case "creative": return .design
+        case "media", "filmcraft": return .video
+        case "figcraft": return .design
+        case "preview": return .preview
+        case "wordcraft": return .fileText
+        case "gridcraft": return .sheet
+        case "deckcraft": return .slides
+        case "vectorcraft": return .vector
+        case "pdfcraft": return .pdf
+        case "lightcraft", "photocraft": return .photos
+        case "effectcraft": return .motion
         default: return nil
         }
     }
@@ -43,16 +51,20 @@ enum MossToolData {
         case "docs", "documents": return .fileText
         case "sheets", "spreadsheet": return .sheet
         case "slides", "presentation": return .slides
-        case "photos": return .photos
+        case "photos", "photoopen", "photostatus", "photocommands", "photoinspect", "photoexecute", "photosave", "librarylist", "libraryadd", "librarybackup", "libraryrestore", "libraryexport", "libraryinspect", "libraryexecute", "librarystatus": return .photos
         case "pdf": return .pdf
         case "vector": return .vector
-        case "video": return .video
+        case "video", "mediastatus", "mediaopen", "mediacommands", "mediainspect", "mediaexecute", "mediaexport", "mediasave", "mediascreenshot": return .video
         case "motion", "playmotion": return .motion
         case "setscene", "viewimage": return .image
         case "setmood": return .palette
         case "setexpression": return .smile
         case "toggleoutfit", "stagestatus": return .character
         case "celebrate": return .spark
+        case "officestatus", "officeopen", "officecommands", "officeinspect", "officeexecute", "officerequest", "officesave", "officescreenshot": return .book
+        case "creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot": return .design
+        case "sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform": return .cube
+        case "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview": return .mochi
         default: return nil
         }
     }

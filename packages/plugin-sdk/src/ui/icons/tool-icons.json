@@ -1,6 +1,6 @@
 {
   "local": ["moss","builtin","core"],
-  "passthrough": ["office","alpha","alphastage","environments","computers","sessions"],
+  "passthrough": ["office","alpha","alphastage","environments","computers","sessions","creative","editor"],
   "servers": {
     "computer-use": ["computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright"],
     "terminal": ["lsp", "terminal", "shell", "filesystem"],
@@ -11,8 +11,16 @@
     "cube": ["scene"],
     "mochi": ["mochimaker"],
     "character": ["character"],
-    "video": ["media"],
-    "design": ["creative"]
+    "video": ["media", "filmcraft"],
+    "design": ["figcraft"],
+    "preview": ["preview"],
+    "file-text": ["wordcraft"],
+    "sheet": ["gridcraft"],
+    "slides": ["deckcraft"],
+    "vector": ["vectorcraft"],
+    "pdf": ["pdfcraft"],
+    "photos": ["lightcraft", "photocraft"],
+    "motion": ["effectcraft"]
   },
   "calls": {
     "attach": ["attach", "attachenvironment", "listenvironments", "transferfiles", "attachcomputer", "listcomputers", "detachenvironment", "runtool"],
@@ -35,15 +43,19 @@
     "file-text": ["docs", "documents"],
     "sheet": ["sheets", "spreadsheet"],
     "slides": ["slides", "presentation"],
-    "photos": ["photos"],
+    "photos": ["photos", "photoopen", "photostatus", "photocommands", "photoinspect", "photoexecute", "photosave", "librarylist", "libraryadd", "librarybackup", "libraryrestore", "libraryexport", "libraryinspect", "libraryexecute", "librarystatus"],
     "pdf": ["pdf"],
     "vector": ["vector"],
-    "video": ["video"],
+    "video": ["video", "mediastatus", "mediaopen", "mediacommands", "mediainspect", "mediaexecute", "mediaexport", "mediasave", "mediascreenshot"],
     "motion": ["motion", "playmotion"],
     "image": ["setscene", "viewimage"],
     "palette": ["setmood"],
     "smile": ["setexpression"],
     "character": ["toggleoutfit", "stagestatus"],
-    "spark": ["celebrate"]
+    "spark": ["celebrate"],
+    "book": ["officestatus", "officeopen", "officecommands", "officeinspect", "officeexecute", "officerequest", "officesave", "officescreenshot"],
+    "design": ["creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot"],
+    "cube": ["sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform"],
+    "mochi": ["mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview"]
   }
 }

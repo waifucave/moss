@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 
 extension MossIcon {
-    // All clients draw the same paths. Use the session picker's parser for these too.
-    private static let outlines = Dictionary(uniqueKeysWithValues: allCases.map {
-        ($0, (try? SVGPath.path($0.pathData)) ?? Path())
-    })
-
-    var outline: Path { Self.outlines[self] ?? Path() }
+    // The first button on screen shouldn't have to parse the whole editor library.
+    @MainActor private static var outlines: [MossIcon: Path] = [:]
+    @MainActor var outline: Path {
+        if let ready = Self.outlines[self] { return ready }
+        let drawing = (try? SVGPath.path(pathData)) ?? Path()
+        Self.outlines[self] = drawing
+        return drawing
+    }
     var mirrored: Bool {
         switch self {
         case .sidebar, .arrowLeft, .chevronLeft, .chevronRight, .chevronsLeft, .reply: true

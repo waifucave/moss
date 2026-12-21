@@ -49,6 +49,7 @@ export async function captureToolMotion(page, sheet, file) {
   const items = await parts.evaluateAll(nodes => nodes.map(n => n.dataset.toolMotion));
   if (items.length !== 6 || items.filter(id => id === "terminal").length !== 3 ||
       items.filter(id => id === "computer-use").length !== 3) throw new Error("Missing running tool icons");
+  await page.waitForFunction(() => [...document.querySelectorAll("[data-tool-motion]")].every(n => n.getAnimations().length === 1));
   const ms = await parts.evaluateAll(nodes => {
     const lengths = new Set(nodes.map(n => {
       const [anim] = n.getAnimations();

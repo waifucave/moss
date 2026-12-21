@@ -582,7 +582,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
         : <div className="bubble bubble--bot">
             {props.bot.mood === "working" && props.bot.tool
-              ? <ToolIcon name={toolIcon(props.bot.tool)} running size={18} />
+              ? <ToolIcon name={toolIcon(props.bot.tool)} running size={18} calm={faceMotion.calm} />
               : null}
             <TurnDots />
           </div>}

@@ -59,7 +59,8 @@ for (const theme of ["light", "dark"]) {
 for (const theme of ["light", "dark"]) {
   const folder = join(out, "png", theme);
   if (!existsSync(folder)) continue;
-  for (const name of readdirSync(folder).filter(n => (n.startsWith("icons--") || n.startsWith("daybreak--") || n.startsWith("conversation--reply-")) && n.endsWith(".png"))) {
+  // shoot.mjs prints the icon proofs at capture time.
+  for (const name of readdirSync(folder).filter(n => (n.startsWith("daybreak--") || n.startsWith("conversation--reply-")) && n.endsWith(".png"))) {
     shown.push({ name: theme + "_" + name, path: join(folder, name) });
   }
 }

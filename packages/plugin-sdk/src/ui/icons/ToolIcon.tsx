@@ -13,11 +13,13 @@ export function hasToolMotion(name: ToolIconName): name is Moving {
 interface Props extends Pick<MossIconProps, "size" | "className"> {
   name: ToolIconName;
   running: boolean;
+  /** Match the turn indicator's explicit motion setting in a still or live gallery. */
+  calm?: boolean;
 }
 
 // The frame stays still. The last subpaths are the cursor or the pointer in the same 24-unit coordinates.
 // Keyframes give milliseconds, x, y, opacity and the drawn fraction of the cursor.
-function MovingTool({ name, size = 16, className }: Omit<Props, "name"> & { name: Moving }) {
+function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "running"> & { name: Moving }) {
   const part = useRef<SVGPathElement>(null);
   const { path, strokeWidth, viewBox } = iconArt(name);
   const lines = path.split(/ (?=M)/);
@@ -28,18 +30,26 @@ function MovingTool({ name, size = 16, className }: Omit<Props, "name"> & { name
     if (!target || !host?.matchMedia || !target.animate) return;
     const reduce = host.matchMedia("(prefers-reduced-motion: reduce)");
     let play: Animation | undefined;
+    let visible = typeof host.IntersectionObserver !== "function";
     const update = () => {
       play?.cancel();
-      if (reduce.matches) return;
+      if (!visible || (calm ?? reduce.matches)) return;
       play = target.animate(frames.map(([ms, x, y, opacity, length]) => ({
         offset: ms! / motion.duration, transform: `translate(${x}px, ${y}px)`, opacity: opacity!,
         ...(name === "terminal" ? { strokeDashoffset: String(1 - length!) } : {}),
       })), { duration: motion.duration, iterations: Infinity, easing: "linear" });
     };
+    // A long conversation, or a panel in the background, can have many mounted tools.
+    // Keep only visible calls on the browser's animation timeline.
+    const observer = typeof host.IntersectionObserver === "function" ? new host.IntersectionObserver(entries => {
+      visible = entries[0]?.isIntersecting === true;
+      update();
+    }) : undefined;
+    observer?.observe(target.ownerSVGElement ?? target);
     update();
     reduce.addEventListener("change", update);
-    return () => { reduce.removeEventListener("change", update); play?.cancel(); };
-  }, [name, frames]);
+    return () => { observer?.disconnect(); reduce.removeEventListener("change", update); play?.cancel(); };
+  }, [name, frames, calm]);
 
   return (
     <svg data-moss-icon={name} className={className} width={size} height={size} viewBox={viewBox}
@@ -52,8 +62,8 @@ function MovingTool({ name, size = 16, className }: Omit<Props, "name"> & { name
   );
 }
 
-export function ToolIcon({ name, running, ...props }: Props) {
+export function ToolIcon({ name, running, calm, ...props }: Props) {
   return running && hasToolMotion(name)
-    ? <MovingTool {...props} name={name} running />
+    ? <MovingTool {...props} name={name} calm={calm} />
     : <MossIcon {...props} name={name} />;
 }

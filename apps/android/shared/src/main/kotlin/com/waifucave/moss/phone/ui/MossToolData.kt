@@ -3,7 +3,7 @@ package com.waifucave.moss.phone.ui
 
 internal object MossToolData {
     val local = setOf("moss", "builtin", "core")
-    val passthrough = setOf("office", "alpha", "alphastage", "environments", "computers", "sessions")
+    val passthrough = setOf("office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor")
     fun server(name: String): MossIcon? = when (name) {
         "computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright" -> MossIcon.ComputerUse
         "lsp", "terminal", "shell", "filesystem" -> MossIcon.Terminal
@@ -14,8 +14,16 @@ internal object MossToolData {
         "scene" -> MossIcon.Cube
         "mochimaker" -> MossIcon.Mochi
         "character" -> MossIcon.Character
-        "media" -> MossIcon.Video
-        "creative" -> MossIcon.Design
+        "media", "filmcraft" -> MossIcon.Video
+        "figcraft" -> MossIcon.Design
+        "preview" -> MossIcon.Preview
+        "wordcraft" -> MossIcon.FileText
+        "gridcraft" -> MossIcon.Sheet
+        "deckcraft" -> MossIcon.Slides
+        "vectorcraft" -> MossIcon.Vector
+        "pdfcraft" -> MossIcon.Pdf
+        "lightcraft", "photocraft" -> MossIcon.Photos
+        "effectcraft" -> MossIcon.Motion
         else -> null
     }
 
@@ -40,16 +48,20 @@ internal object MossToolData {
         "docs", "documents" -> MossIcon.FileText
         "sheets", "spreadsheet" -> MossIcon.Sheet
         "slides", "presentation" -> MossIcon.Slides
-        "photos" -> MossIcon.Photos
+        "photos", "photoopen", "photostatus", "photocommands", "photoinspect", "photoexecute", "photosave", "librarylist", "libraryadd", "librarybackup", "libraryrestore", "libraryexport", "libraryinspect", "libraryexecute", "librarystatus" -> MossIcon.Photos
         "pdf" -> MossIcon.Pdf
         "vector" -> MossIcon.Vector
-        "video" -> MossIcon.Video
+        "video", "mediastatus", "mediaopen", "mediacommands", "mediainspect", "mediaexecute", "mediaexport", "mediasave", "mediascreenshot" -> MossIcon.Video
         "motion", "playmotion" -> MossIcon.Motion
         "setscene", "viewimage" -> MossIcon.Image
         "setmood" -> MossIcon.Palette
         "setexpression" -> MossIcon.Smile
         "toggleoutfit", "stagestatus" -> MossIcon.Character
         "celebrate" -> MossIcon.Spark
+        "officestatus", "officeopen", "officecommands", "officeinspect", "officeexecute", "officerequest", "officesave", "officescreenshot" -> MossIcon.Book
+        "creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot" -> MossIcon.Design
+        "sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform" -> MossIcon.Cube
+        "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview" -> MossIcon.Mochi
         else -> null
     }
 
