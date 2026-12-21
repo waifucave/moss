@@ -2,7 +2,7 @@
 // bot's words), Enter sends and Alt+Enter starts a new line, Escape stops a running turn, files pasted into the box
 // attach like dropped ones, and the microphone stands where Send stands while there is nothing to send.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BotRow, MossBridge } from "../src/shared/view";
@@ -10,6 +10,16 @@ import type { BotRow, MossBridge } from "../src/shared/view";
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: () => () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+// In a full-suite run every file's module loads before any test runs, and an earlier file's afterAll may already
+// have unregistered this file's document: register again just before these tests, and stub the canvas on the new one.
+beforeAll(() => {
+  try {
+    GlobalRegistrator.register();
+  } catch {
+    // Already registered (this file's own top-level registration still stands): the document above is the one to use.
+  }
+  (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+});
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, render, cleanup, fireEvent, screen } = await import("@testing-library/react");
@@ -153,6 +163,6 @@ describe("the MOSS composer", () => {
   test("the field grows to the same bound as MOSS Code's, and the box keeps the same width cap", () => {
     const css = readFileSync(join(import.meta.dir, "..", "src", "window", "window.css"), "utf8");
     expect(css).toContain("max-height: 240px");
-    expect(css).toContain("calc(var(--cl-input-width, 768px) + 64px)");
+    expect(css).toContain("calc(var(--cl-input-width, 768px) + 36px)");
   });
 });

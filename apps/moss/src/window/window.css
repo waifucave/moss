@@ -369,7 +369,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
    (it scrolls inside itself). CONVERSATION_FLOOR in CardFrame.tsx says the same number. */
 .conversation:has(.strip:not([data-opened])) .messages { min-height: 120px; }
 
-.composer { box-sizing: border-box; padding: 8px 18px 16px; flex: none; }
+.composer { padding: 8px 18px 16px; flex: none; }
 .composer__files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
 .file-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; }
 .file-chip button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; }
@@ -535,8 +535,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .conversation[data-floating] > .composer {
   position: relative;
   width: 100%;
-  /* The same cap MOSS Code's composer carries: never wider than the reading column's input width plus its padding. */
-  max-width: calc(var(--cl-input-width, 768px) + 64px);
+  /* The same box MOSS Code's composer draws: 768 px wide inside this column's padding, capped on wide windows. */
+  max-width: calc(var(--cl-input-width, 768px) + 36px);
   margin-inline: auto;
 }
 .conversation[data-floating]:not(:has(.card)) > .conversation__head {
