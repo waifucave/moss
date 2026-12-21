@@ -51,6 +51,17 @@ public static class PairMemory {
   static PerformanceCounter Counter(string family, string name, string instance) {
     try { return new PerformanceCounter(family, name, instance, true); } catch { return null; }
   }
+  // GetProcessIoCounters includes pipes and cached reads. These are
+  // process requests, not a division of physical disk throughput.
+  [StructLayout(LayoutKind.Sequential)]
+  struct Io {
+    public ulong reads, writes, other, bytesRead, bytesWritten, otherBytes;
+  }
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint rights, bool inherit, int id);
+  [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr process, out Io stats);
+  static Dictionary<int,Io> previous = new Dictionary<int,Io>();
+  static readonly PerformanceCounter rate = Counter("PhysicalDisk","Disk Transfers/sec","_Total");
+  static readonly PerformanceCounter queue = Counter("PhysicalDisk","Avg. Disk Queue Length","_Total");
   static readonly PerformanceCounter reads = Counter("Memory","Page Reads/sec","");
   static readonly PerformanceCounter pages = Counter("Memory","Pages Input/sec","");
   static readonly PerformanceCounter disk = Counter("PhysicalDisk","Avg. Disk sec/Transfer","_Total");
@@ -73,7 +84,12 @@ public static class PairMemory {
     var ws = new long[6];
     var commit = new long[6];
     var counts = new int[6];
-    int missed = 0;
+    int missed = 0, unmeasured = 0;
+    var now = new Dictionary<int,Io>();
+    var ops = new ulong[6];
+    var bytesRequested = new ulong[6];
+    long bunWs = 0, bunPrivate = 0;
+    int bunCount = 0;
     foreach (var proc in processes) {
       using (proc) {
         try {
@@ -88,6 +104,20 @@ public static class PairMemory {
           else group = 5;
           long w = proc.WorkingSet64, c = proc.PrivateMemorySize64;
           ws[group] += w; commit[group] += c; counts[group]++;
+          if (group == 3 && (name == "bun" || name == "moss-plugin-bun")) {
+            bunCount++; bunWs += w; bunPrivate += c;
+          }
+          if (group == 5) continue;
+          IntPtr h = OpenProcess(0x1000, false, id);
+          if (h == IntPtr.Zero) { unmeasured++; continue; }
+          try {
+            Io current, last;
+            if (!GetProcessIoCounters(h, out current)) { unmeasured++; continue; }
+            now[id] = current;
+            if (!previous.TryGetValue(id, out last) || current.reads < last.reads || current.writes < last.writes) continue;
+            ops[group] += current.reads - last.reads + current.writes - last.writes;
+            bytesRequested[group] += current.bytesRead - last.bytesRead + current.bytesWritten - last.bytesWritten;
+          } finally { CloseHandle(h); }
         } catch { missed++; }
       }
     }
@@ -97,6 +127,11 @@ public static class PairMemory {
     var row = new StringBuilder(DateTime.UtcNow.ToString("o"));
     foreach (var n in new [] {p.total,p.available,p.commit,p.limit,p.peak}) row.Append(",").Append(n.ToUInt64()*bytes/1048576);
     foreach (int i in new [] {0,1,2,3,4,5}) row.Append(",").Append(counts[i]).Append(",").Append(ws[i]/1024).Append(",").Append(commit[i]/1024);
-    return row.Append(",").Append(missed).Append(",").Append(Value(reads,1)).Append(",").Append(Value(pages,1)).Append(",").Append(Value(disk,1000)).ToString();
+    previous = now;
+    row.Append(",").Append(missed).Append(",").Append(Value(reads,1)).Append(",").Append(Value(pages,1)).Append(",").Append(Value(disk,1000));
+    row.Append(",").Append(Value(rate,1)).Append(",").Append(Value(queue,1)).Append(",").Append(unmeasured);
+    row.Append(",").Append(bunCount).Append(",").Append(bunWs/1024).Append(",").Append(bunPrivate/1024);
+    for (int i = 0; i < 5; i++) row.Append(",").Append(ops[i]).Append(",").Append(bytesRequested[i]/1024);
+    return row.ToString();
   }
 }
