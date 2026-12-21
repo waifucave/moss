@@ -16,6 +16,7 @@ const baseline = `
   .conversation[data-floating] > .composer { max-width: none }
   .conversation[data-floating] > .conversation__return { height:auto !important; bottom:auto !important; padding:4px 0 !important }
   .conversation .composer__box, .conversation .jump-end { background:var(--surface) !important; backdrop-filter:none !important }
+  .cl-title-tone { display: none !important }
   .conversation__head, .cl-window__bar { background:var(--bar-tint,var(--moss-plugin-moss-bar-tint)) !important;
     box-shadow:none !important; backdrop-filter:blur(24px) saturate(1.6) !important }
 `;
@@ -203,6 +204,7 @@ export async function chromePictures(browser, site, out, shard) {
       return (!capsule || (getComputedStyle(capsule).backdropFilter === "none" &&
           getComputedStyle(header.parentElement, "::after").backdropFilter === "none")) &&
         getComputedStyle(header).backdropFilter === "none" &&
+        getComputedStyle(header.previousElementSibling).display === "none" &&
         getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null).backdropFilter === "none" &&
         document.querySelector(".cl-conversation-edge").offsetHeight === 0;
     });

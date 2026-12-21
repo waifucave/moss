@@ -10,5 +10,8 @@ export type UltraThinMaterialProps = (
 /** The SDK sheet supplies the paint. The host chooses when a surface floats
  * and whether to put its paint on the element or an empty pseudo-element. */
 export function UltraThinMaterial({ as = "div", surface, underlay, ...props }: UltraThinMaterialProps) {
-  return createElement(as, { ...props, "data-moss-material": surface, "data-material-underlay": underlay || undefined });
+  const control = createElement(as, { ...props, "data-moss-material": surface, "data-material-underlay": underlay || undefined });
+  // An empty layer below the title can tone the log without filtering the
+  // title itself or adding a containing block around the window's controls.
+  return surface === "bar" ? <><div className="cl-title-tone" aria-hidden="true" />{control}</> : control;
 }

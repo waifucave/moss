@@ -1249,6 +1249,8 @@ button.cl-tab--start[data-selected] {
   transition: color 260ms ease, border-color 260ms ease, background-color 260ms ease;
 }
 
+.cl-window[data-skin~="bar"] .cl-title-tone:has(+ .cl-window__bar) { display: none; }
+
 .cl-window[data-skin~="bar"] .cl-window__bar {
   border-bottom-color: var(--cl-skin-bar-rule);
   background: transparent;
@@ -1348,6 +1350,9 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-bar-mode="float"] .cl-window__main {
+  --cl-title-inset: var(--cl-shape-bar-inset, 10px);
+  --cl-title-radius: var(--cl-shape-bar-radius, 14px);
+  --cl-title-height: var(--cl-bar-own);
   --cl-bar-own: var(--cl-shape-bar-height, 45px);
   --moss-plugin-moss-bar-height: calc(var(--cl-bar-own) + var(--cl-shape-bar-inset, 10px) * 2);
 }
@@ -1832,6 +1837,8 @@ button.cl-tab--start[data-selected] {
   z-index: 1;
 }
 .cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
+  --cl-title-tone-display: block;
+  --cl-title-height: var(--moss-plugin-moss-bar-height);
   --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
 }
 .cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {

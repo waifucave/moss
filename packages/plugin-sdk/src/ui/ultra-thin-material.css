@@ -23,19 +23,30 @@
   --cl-material-fill: color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent);
 }
 
-[data-moss-material="bar"] {
-  /* Preserve broad colours while diffusing letter shapes. Contrast pivots
-     around mid-grey, so move that grey towards the appearance's surface.
-     For neutral ink the full light-mode span is .045 × 1.8 × .26 × 255. */
+/* At the edge of a window a blur can sample transparent pixels. Tone the
+   transcript in a separate pass first, so even the part showing through
+   the blurred image has soft contrast. The pass adds no tint of its own. */
+.cl-title-tone {
+  display: var(--cl-title-tone-display, none);
+  pointer-events: none;
+  position: absolute;
+  inset: var(--cl-title-inset, 0) var(--cl-title-inset, 0) auto;
+  height: var(--cl-title-height);
+  border-radius: var(--cl-title-radius, 0);
+  z-index: var(--cl-title-layer, 1);
   --cl-bar-tone: brightness(1.8);
-  --cl-material-filter: contrast(.045) saturate(var(--cl-bar-colour, 12)) var(--cl-bar-tone) blur(var(--cl-bar-softness, var(--cl-radius)));
+  backdrop-filter: contrast(.045) saturate(var(--cl-bar-colour, 12)) var(--cl-bar-tone);
+}
+
+[data-moss-material="bar"] {
+  --cl-material-filter: saturate(1.05) blur(var(--cl-bar-softness, var(--cl-radius)));
   --cl-material-fill: var(--cl-title-fill, var(--cl-tint));
   --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   /* Mirror the lift about white so the dark surface stays dark. */
-  [data-moss-material="bar"] { --cl-bar-tone: invert(1) brightness(1.66) invert(1); }
+  .cl-title-tone { --cl-bar-tone: invert(1) brightness(1.66) invert(1); }
 }
 
 /* The same switch that lets the transcript run under the dock. A compact
@@ -105,6 +116,7 @@
 /* Resolve the fallback at the surface, before its paint is inherited by a
    pseudo-element. No animation or script is needed on preference changes. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cl-title-tone { display: none; }
   [data-moss-material], [data-translucent] [data-moss-material="sidebar"] {
     --cl-material-fill: var(--cl-solid);
     --cl-material-filter: none;

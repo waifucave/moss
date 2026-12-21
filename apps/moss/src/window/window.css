@@ -280,7 +280,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* Centre the live portrait on the rule independently of the trailing controls.
    The log starts below the capsule, then scrolls behind the whole header. */
 .conversation[data-floating] { --bar-h: 45px; --portrait-overhang: 50px; }
-.conversation[data-floating]:not(:has(.card)) { --under: calc(var(--bar-h) + var(--portrait-overhang)); }
+.conversation[data-floating]:not(:has(.card)) {
+  --under: calc(var(--bar-h) + var(--portrait-overhang));
+  --cl-title-tone-display: block;
+  --cl-title-height: var(--bar-h);
+  --cl-title-layer: 2;
+}
+.conversation[data-floating]:has(> .messages[data-at-start]) > .cl-title-tone { display: none; }
 .conversation[data-floating]:has(.card) > .conversation__head { margin-bottom: var(--portrait-overhang); }
 .conversation__head {
   display: grid;

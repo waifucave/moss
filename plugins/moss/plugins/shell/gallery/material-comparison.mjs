@@ -270,6 +270,14 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
     const title = document.querySelector('[data-moss-material="bar"]');
     const input = document.querySelector('[data-moss-material="composer"]');
     const style = getComputedStyle(title);
+    const tone = title.previousElementSibling;
+    if (!tone?.matches('.cl-title-tone[aria-hidden="true"]') || getComputedStyle(tone).pointerEvents !== "none" ||
+        getComputedStyle(tone).backdropFilter === "none") throw new Error("Missing non-interactive title backing");
+    for (const edge of ["left", "right", "top", "bottom"]) {
+      if (Math.abs(tone.getBoundingClientRect()[edge] - title.getBoundingClientRect()[edge]) > .5) {
+        throw new Error("Title backing missed its " + edge + " edge");
+      }
+    }
     const ctx = document.createElement("canvas").getContext("2d");
     ctx.fillStyle = style.backgroundColor;
     ctx.fillRect(0, 0, 1, 1);
@@ -281,6 +289,7 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
   });
   const old = await page.addStyleTag({ content: `
     .conversation, .cl-window { --cl-bar-cover: 96% !important }
+    .cl-title-tone { display: none !important }
     [data-moss-material="bar"] { backdrop-filter: contrast(.18) saturate(1.4) blur(26px) !important }
   ` });
   const previous = await page.screenshot({ animations: "disabled", caret: "hide" });
