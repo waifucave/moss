@@ -42,6 +42,7 @@ function printPicture(filename, png) {
 }
 
 const browser = await chromium.launch();
+const chrome = new Map();
 try {
   for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({ colorScheme: theme, viewport: { width: 1240, height: 800 }, locale: "en-US" });
@@ -70,15 +71,23 @@ try {
       ctx.drawImage(img, 0, 0);
       const rgba = ctx.getImageData(0, 0, c.width, c.height).data;
       const colors = new Set();
-      for (let i = 0; i < rgba.length; i += 4) colors.add((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]);
-      return { width: c.width, height: c.height, colors: colors.size };
+      let total = 0;
+      const strip = c.width * Math.min(c.height, 64);
+      for (let i = 0; i < rgba.length; i += 4) {
+        colors.add((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]);
+        if (i < strip * 4) total += (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3;
+      }
+      return { width: c.width, height: c.height, colors: colors.size, toolbar: total / (255 * strip) };
     }, png.toString("base64"));
+    chrome.set(theme, pixels.toolbar);
     console.log(id, theme, pixels, { drawn, errors });
     printPicture(id + "-preview-" + theme + ".png", png);
     if (!drawn || errors.length || pixels.width < 600 || pixels.height < 400 || pixels.colors < 16)
       throw new Error("The new controls did not draw cleanly in " + id);
     await context.close();
   }
+  if (chrome.get("light") - chrome.get("dark") < 0.1)
+    throw new Error(id + " did not show both toolbar appearances");
 } finally {
   await browser.close();
 }

@@ -173,8 +173,9 @@ from the control list qualify, so a document's own artwork keeps its normal rend
 
 The preview uses the MOSS panel client to open a small sample in Chromium. A marker from the new painter
 and a nonblank canvas must both be present. The job prints the pictures as `<editor>-preview-light.png`
-and `<editor>-preview-dark.png`. These names record the browser appearance requested. An editor may keep
-its own palette. The full MOSS Code window pictures still use the installed packages. A new approved
+and `<editor>-preview-dark.png`. The client selects the editor's existing light and dark modes in fresh
+browser contexts. CI compares the actual toolbar pixels in both pictures. The full MOSS Code window
+pictures still use the installed packages. A new approved
 build and download pin are needed to change those packages.
 
 ## What ships, and the credit

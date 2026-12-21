@@ -44,6 +44,19 @@ export async function show(id: Panel, files: Files, documentName: string) {
     const result = await panel.open(documentName, bytes);
     if (!result.opened) throw new Error(id + " did not show its sample file");
   }
+  // Some editors start with a fixed palette even when Chromium requests the
+  // other one. Select their built-in preference in this fresh preview only.
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const mode = dark ? "dark" : "light";
+  if (panel instanceof LightEditor) {
+    await panel.command("view.appearance", { mode });
+  } else if (panel instanceof Editor) {
+    await panel.call("execute", id === "deckcraft" ? ["view.dark", { on: dark }] : ["ui.dark", { value: dark }]);
+  } else if (panel instanceof VectorEditor) {
+    await panel.call("execute", ["window.brightness", { brightness: mode }]);
+  } else {
+    await panel.call("execute", ["view.theme." + mode, {}]);
+  }
   // Wait for the accepted document to pass through the browser's paint loop.
   await document.fonts.ready;
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
