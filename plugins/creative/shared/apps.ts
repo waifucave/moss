@@ -55,22 +55,22 @@ export const JSON_READ_ONLY = "a .json is opened read-only; save as .figcraft";
 export const APPS: readonly CreativeApp[] = [
   {
     id: "vectorcraft", bundled: "editors/vectorcraft-web", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
-    source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 192841636,
-    glue: "vectorcraft-web-fb393fe0c3e0d96d.js", wasm: "vectorcraft-web-fb393fe0c3e0d96d_bg.wasm", canvasId: "vectorcraft_canvas",
+    source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 71385687,
+    glue: "vectorcraft-web-7bfc91cd38f74009.js", wasm: "vectorcraft-web-7bfc91cd38f74009_bg.wasm", canvasId: "vectorcraft_canvas",
     opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"], exports: [], refusals: {},
     mediaTypes: [], untitled: "Drawing",
   },
   {
     id: "pdfcraft", bundled: "editors/pdfcraft-web", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
-    source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 109435310,
-    glue: "pdfcraft-web-85286db9eb1a03ab.js", wasm: "pdfcraft-web-85286db9eb1a03ab_bg.wasm", canvasId: "pdfcraft",
+    source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 36749627,
+    glue: "pdfcraft-web-afbffb8e63461de1.js", wasm: "pdfcraft-web-afbffb8e63461de1_bg.wasm", canvasId: "pdfcraft",
     opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"], exports: [], refusals: {},
     mediaTypes: [MEDIA.pdf], untitled: "Document",
   },
   {
     id: "figcraft", bundled: "editors/figcraft-web", panel: "design", title: "Design", editor: "FigCraft", kind: "a design editor",
-    source: "github.com/storytold/figcraft", version: "0.20.0", size: 13022548,
-    glue: "figcraft-web-e8e5f40d18135c1b.js", wasm: "figcraft-web-e8e5f40d18135c1b_bg.wasm", canvasId: "figcraft_canvas",
+    source: "github.com/storytold/figcraft", version: "0.20.0", size: 13158659,
+    glue: "figcraft-web-22ac0e7faa817e29.js", wasm: "figcraft-web-22ac0e7faa817e29_bg.wasm", canvasId: "figcraft_canvas",
     opens: ["figcraft", "fig", "json"], inPlace: ["figcraft"], copies: ["figcraft"], exports: ["fig", "png", "jpg", "webp", "svg", "pdf"],
     refusals: { fig: FIG_COPY, json: JSON_READ_ONLY },
     mediaTypes: [], untitled: "Design",

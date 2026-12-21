@@ -39,27 +39,7 @@ env:
   CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
-  # Temporary staging probe (deleted once the glue names are read).
-  b2-look:
-    if: startsWith(inputs.targets, 'b2-look')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - name: Stage the pinned release builds and read their manifests
-        if: inputs.targets == 'b2-look-stage'
-        run: |
-          set -uo pipefail
-          bun scripts/ci/stage-source-builds.ts plugins/creative plugins/office
-          for f in plugins/creative/editors/*/moss-editor.json plugins/office/editors/*/moss-editor.json; do echo "== $f"; cat "$f"; done
-
   prepare:
-    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -315,7 +295,6 @@ jobs:
           if-no-files-found: error
 
   two-revs:
-    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
