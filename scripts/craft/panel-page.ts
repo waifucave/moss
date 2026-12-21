@@ -42,6 +42,13 @@ export async function show(id: Panel, files: Files, documentName: string) {
   } else if (panel instanceof FilmEditor || panel instanceof EffectEditor) {
     const imported = await panel.importMedia(documentName, bytes);
     if (!imported.items.length) throw new Error("Missing media");
+    // Reveal the normal playback and timeline controls, as in the full-window pictures.
+    if (panel instanceof FilmEditor) {
+      await panel.call("execute", ["file.newSequenceFromClip", { items: imported.items }]);
+    } else {
+      await panel.call("execute", ["comp.new", { name: "Picture", width: 960, height: 540, frameRate: 24, duration: 2 }]);
+      await panel.call("execute", ["layer.newSolid", { color: "#a16244" }]);
+    }
   } else {
     const result = await panel.open(documentName, bytes);
     if (!result.opened) throw new Error(id + " did not show its sample file");
