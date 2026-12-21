@@ -170,3 +170,16 @@ test("coincident pins remain individually selectable, route selection and offers
   expect(screen.getByText("Evening")).toBeTruthy();
   expect(send).not.toHaveBeenCalled();
 });
+
+test("every coding transcript picture uses a drawable program", async () => {
+  const fixtures = join(import.meta.dir, "../../../../../apps/desktop/scripts/code-reply-examples.ts");
+  const { codeReplies } = await import(fixtures) as { codeReplies: { program: string; title: string }[] };
+  for (const { program, title } of codeReplies) {
+    const view = render(<ReplyLibrary.Provider value={codeLibrary}>
+      <MarkdownText text={openuiBlock(program)} renderFence={openUIFence} />
+    </ReplyLibrary.Provider>);
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(view.container.querySelector(".cl-conv-ui__card")!.children.length).toBeGreaterThan(1);
+    view.unmount();
+  }
+});

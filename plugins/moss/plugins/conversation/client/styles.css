@@ -2786,8 +2786,8 @@ span.cl-conv-user__open {
 }
 .cl-code-segments label { border-radius: inherit; padding-block: var(--moss-space-xs); }
 .cl-code-segments input { appearance: none; margin: 0; width: 0; }
-.cl-code-segments label:has(:focus-visible) { outline: 2px solid currentColor; }
-.cl-code-segments label:has(:checked), .cl-code-group .cl-conv-ui__button[aria-pressed="true"] {
+.cl-code-segments label:has(input:focus-visible) { outline: 2px solid currentColor; }
+.cl-code-segments label:has(input:checked), .cl-code-group .cl-conv-ui__button[aria-pressed="true"] {
   background: var(--moss-color-text);
   color: var(--moss-color-surface);
 }

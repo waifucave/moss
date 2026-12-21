@@ -1,3 +1,4 @@
+import { codeReplies } from "./code-reply-examples";
 import { replyExamples, replyFence } from "./reply-examples";
 // Pictures of MOSS Code for a product review: the app from source, headless and OFFSCREEN, over a real engine on a throwaway home,
 // driven by scripts/acceptance/ui-probe.ts (which starts the engine, the fake model provider and the app, then calls `run` here).
@@ -557,6 +558,14 @@ export async function run(ctx: Ctx): Promise<void> {
       "```",
     ].join("\n"),
   };
+  if (README) {
+    for (const tone of ["light", "dark"]) {
+      writeFileSync(join(web, tone + ".png"), readFileSync(join(import.meta.dir, "../build/Icon.icon/Assets/icon-" + tone + ".png")));
+    }
+    table.push(...codeReplies.map(({ key, phrase, title, program }) => ({
+      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](light.png) ![Dark](dark.png)" : ""),
+    })));
+  }
   table.push(sizes, budget, ...replyExamples.map(({ phrase, title, program }) => ({ phrase, title, reply: replyFence(program) })));
 
   // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
@@ -800,11 +809,11 @@ export async function run(ctx: Ctx): Promise<void> {
         await cdp.evaluate(options.session, "document.querySelector('.cl-conv-ui__form').scrollIntoView({block:'nearest'})");
       }, scheme);
     }
-    for (const example of replyExamples) {
+    for (const example of [...replyExamples, ...codeReplies]) {
       const session = await start(web, example.phrase);
       await turnEnded(session, 1);
       await openSession(session);
-      const region = await until(example.title, 30_000, () => docWith(cdp, ".cl-conv-ui__card"));
+      const region = await until(example.title, 30_000, () => docWith(cdp, ".cl-conv-ui__card", codeReplies.some(r => r.key === example.key) ? example.title : undefined));
       for (const scheme of ["light", "dark"] as const) {
         await shootReadme(cdp, "readme-openui-" + example.key + "-" + scheme, async () => {
           await cdp.evaluate(region.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
