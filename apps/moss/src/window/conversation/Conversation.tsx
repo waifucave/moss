@@ -530,7 +530,8 @@ function TurnDots() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = ink;
         for (let i = 0; i < 3; i++) {
-          const phase = (tick + 12 - i * 2) % 12;
+          // One wave per second, independent of the shared paint rate.
+          const phase = ((tick % ACTIVE_FPS) * 12 / ACTIVE_FPS + 12 - i * 2) % 12;
           const rise = calm() || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
           ctx.beginPath();
           ctx.arc(9 + 22 * i, 23 - rise, 6.5, 0, 2 * Math.PI);

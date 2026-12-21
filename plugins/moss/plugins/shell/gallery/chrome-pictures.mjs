@@ -52,7 +52,12 @@ async function measure(page, session, name) {
 async function checkPortrait(page, theme) {
   const clip = await page.evaluate(() => {
     const bar = document.querySelector(".conversation__head").getBoundingClientRect();
-    const name = document.querySelector(".conversation__capsule").getBoundingClientRect();
+    const capsule = document.querySelector(".conversation__capsule");
+    const name = capsule.getBoundingClientRect();
+    const pane = document.querySelector(".conversation");
+    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(capsule), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
+      if (style.backdropFilter !== "none" || style.filter !== "none") throw new Error("Unexpected portrait blur");
+    }
     return { x: Math.round(bar.left + bar.width / 2) - 26, y: bar.bottom + 1,
       width: 52, height: Math.floor(name.bottom - bar.bottom - 5) };
   });
