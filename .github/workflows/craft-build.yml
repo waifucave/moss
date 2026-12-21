@@ -71,6 +71,7 @@ jobs:
           git -C .craft-work/lightcraft diff --cached --stat
           git -C .craft-work/lightcraft diff --cached > /tmp/light-0013.patch
           wc -l /tmp/light-0013.patch
+          cat /tmp/light-0013.patch
           echo "==PATCH-END"
           (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -80
 
