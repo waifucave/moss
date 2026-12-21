@@ -939,6 +939,26 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
+    if (id === "shell/tabs-browser-1024") {
+      // Keep the normal tabs picture. Also show the controls a person sees after
+      // pressing Device, using the active page and the panel's own toggle.
+      const opener = frame.locator(".cl-browser__button[aria-expanded]");
+      await opener.click({ timeout: 5000 });
+      const menu = frame.locator(".cl-browser__device");
+      await menu.waitFor({ state: "visible", timeout: 5000 });
+      const buttons = await menu.locator("button").evaluateAll(items => items.map(b => {
+        const svg = b.querySelector("svg[data-moss-icon]");
+        const r = svg?.getBoundingClientRect();
+        const path = svg?.querySelector("path");
+        return r && r.width > 0 && Math.abs(r.width - r.height) < .01 && path && parseFloat(getComputedStyle(path).strokeWidth) === 1.875
+          ? svg.dataset.mossIcon : "invalid";
+      }));
+      if (buttons.join(" ") !== "fit phone tablet rotate-device") problems.push(`${theme}/${id}: device drawings ${buttons.join(" ")}`);
+      await page.mouse.move(0, 0);
+      await frame.screenshot({ scale: "css", path: join(out, theme, "shell--device-selector.png"), animations: "disabled", caret: "hide" });
+      await opener.click({ timeout: 5000 });
+      await menu.waitFor({ state: "detached", timeout: 5000 });
+    }
     if (frameBox && focusEdges.has(id)) {
       // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
       // a few pixels further in. (Read from the PNG, not from computed style.)
