@@ -7,6 +7,11 @@ import { drawable, openUIFence, ReplyLibrary } from "../client/openui/Block";
 import { codeLibrary, codeRenderers } from "../client/openui/code/library";
 import { codeCatalog, codePrompt } from "../client/openui/code/catalog";
 import { openuiBlock } from "../gallery/fixtures";
+import { expression, trajectory } from "../client/openui/code/expression";
+import { ReplyPictures } from "../client/openui/block-context";
+import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { ConversationEntry } from "../client/entry";
+import { SettingsFeed } from "../client/openui/code/connected";
 
 afterEach(cleanup);
 
@@ -65,8 +70,6 @@ test("numeric sorting keeps missing values separate from zero", () => {
   expect(screen.getAllByRole("cell").map(e => e.textContent)).toEqual(["0", "9", "100", "Unavailable"]);
 });
 
-import { expression, trajectory } from "../client/openui/code/expression";
-
 test("graph expressions intersect, leave a gap at zero and show invalid rows", () => {
   for (const x of [-1, 3]) expect(expression("x^2")!(x)).toBe(expression("2*x+3")!(x));
   expect(expression("-2^2")!(0)).toBe(-4);
@@ -107,8 +110,6 @@ test("a hint preserves the answer and review does not send a turn", () => {
   expect(screen.getByText("Complete")).toBeTruthy();
   expect(send).not.toHaveBeenCalled();
 });
-
-import { ReplyPictures } from "../client/openui/block-context";
 
 test("the carousel uses the reply's previews, retains alt text and stops at the last slide", () => {
   render(<ReplyPictures.Provider value={[{ kind: "picture", state: "ok", n: 1, name: "fern.jpg", previewUrl: "data:image/jpeg;base64,QUJD" }]}>
@@ -184,9 +185,6 @@ test("every coding transcript picture uses a drawable program", async () => {
   }
 });
 
-import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { ConversationEntry } from "../client/entry";
-
 test.each(["coding", "agent", "bot", "side-thread"])("session kind %s selects its own catalogue at the host entry", async kind => {
   const api = fakeApi({
     sessions: {
@@ -212,8 +210,6 @@ test.each(["coding", "agent", "bot", "side-thread"])("session kind %s selects it
   expect(!!document.querySelector(".cl-conv-code")).toBe(kind !== "coding");
 });
 
-import { SettingsFeed } from "../client/openui/code/connected";
-
 test("a refreshed restaurant list withdraws a lost time, changing the date requires new availability", async () => {
   const send = mock((_text: string) => {});
   const feed = async () => ({ asOf: "12:02", fields: { title: "Cafe", date: "2027-01-08", party: 2, slots: [] } });
@@ -229,4 +225,44 @@ test("a refreshed restaurant list withdraws a lost time, changing the date requi
   expect(send).not.toHaveBeenCalled();
   press(screen.getByText("Check availability"));
   expect(send.mock.calls[0]?.[0]).toContain("2027-01-09 for 2 guests");
+});
+
+test("partial draft and graph settle with the complete reply before editing is enabled", () => {
+  const view = (source: string, streaming: boolean) => <ReplyLibrary.Provider value={codeLibrary}>
+    <MarkdownText text={source} streaming={streaming} renderFence={openUIFence} />
+  </ReplyLibrary.Provider>;
+  const source = openuiBlock('root = Card([Draft("writing","Release notes","The final paragraph"),Grapher(["x^2"])])');
+  const result = render(view(source.slice(0, source.indexOf("paragraph")), true));
+  result.rerender(view(source, true));
+  expect((screen.getByLabelText("Draft") as HTMLTextAreaElement).disabled).toBe(true);
+  result.rerender(view(source, false));
+  expect((screen.getByLabelText("Draft") as HTMLTextAreaElement).value).toBe("The final paragraph");
+  expect(screen.getByDisplayValue("x^2")).toBeTruthy();
+});
+
+test("a failed provider refresh keeps the last reported state and observation time", async () => {
+  const feed = async () => { throw Error("offline"); };
+  render(<SettingsFeed.Provider value={feed}><ReplyLibrary.Provider value={codeLibrary}>
+    <MarkdownText text={openuiBlock('root = Card([Scoreboard("North","South","Suspended","18:14",null,2,1)])')} renderFence={openUIFence} />
+  </ReplyLibrary.Provider></SettingsFeed.Provider>);
+  fireEvent.click(screen.getByText("Refresh"));
+  await act(() => settle());
+  expect(screen.getByText("Suspended")).toBeTruthy();
+  expect(screen.getByText("Refresh failed · Snapshot · 18:14")).toBeTruthy();
+  expect(screen.getByText("Refresh").hasAttribute("disabled")).toBe(false);
+});
+
+test("the dashboard recalculates both endpoints without a turn", () => {
+  const send = mock((_text: string) => {});
+  render(<ReplyLibrary.Provider value={codeLibrary}>
+    <MarkdownText text={openuiBlock('$count = 4\n$price = 20\nroot = Card([Slider("count",1,32,1,$count),Slider("price",5,100,5,$price),Stat("Month",$count*$price),Stat("Year",$count*$price*12)])')} renderFence={openUIFence} onAction={send} />
+  </ReplyLibrary.Provider>);
+  const totals = () => Array.from(document.querySelectorAll(".cl-conv-ui__stat-value"), e => e.textContent);
+  expect(totals()).toEqual(["80","960"]);
+  for (const [count,price,month,year] of [["1","5","5","60"],["32","100","3200","38400"]] as const) {
+    fireEvent.change(screen.getByLabelText("count"), { target: { value: count } });
+    fireEvent.change(screen.getByLabelText("price"), { target: { value: price } });
+    expect(totals()).toEqual([month,year]);
+  }
+  expect(send).not.toHaveBeenCalled();
 });
