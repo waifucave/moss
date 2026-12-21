@@ -392,6 +392,16 @@ jobs:
           nl -ba .craft-work/pdfcraft/apps/pdfcraft-web/src/main.rs | sed -n '55,125p'
           echo "--mode-detect"
           grep -n 'fn detect' -A 20 .craft-work/libs/crates/web-host/src/lib.rs .craft-work/libs/crates/web-host/src/web.rs 2>/dev/null | head -35
+      - name: VectorCraft status hint (follow-up)
+        if: inputs.targets == 'b2-look-vector2'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
+          echo "--status-alt"
+          grep -rn 'Alt+Drag\|Alt-drag\|hold Alt\|Hold Alt\|Alt while\|Alt key' .craft-work/vectorcraft/crates/ui-egui/src --include='*.rs' | grep -v test | head -20 | cut -c1-320
+          echo "--chord-text"
+          grep -rn 'fn chord_text' -A 22 .craft-work/vectorcraft/crates --include='*.rs' | head -40
       - name: VectorCraft alt hint
         if: inputs.targets == 'b2-look-vector'
         run: |
