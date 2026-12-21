@@ -53,6 +53,67 @@ function animation(frames) {
   return Buffer.concat([...out, chunk("IEND", Buffer.alloc(0))]);
 }
 
+// A one-cycle close-up and an unscaled sequence for viewers that display just
+// the poster frame of an APNG. All the pixels come from the live component.
+async function captureTerminal(page, sheet, file) {
+  const part = sheet.locator('svg[width="56"] [data-tool-motion="terminal"]');
+  const { clip, boxes } = await part.evaluate(n => {
+    const column = n.ownerSVGElement.parentElement;
+    const sizes = [...column.querySelectorAll("svg")].map(s => s.getBoundingClientRect());
+    const rect = column.getBoundingClientRect();
+    const x = Math.floor(rect.left), y = Math.floor(rect.top) - 12;
+    const clip = { x, y, width: Math.ceil(rect.right) - x, height: Math.ceil(rect.bottom) - y + 12 };
+    const boxes = sizes.map(r => [r.x - x, r.y - y, r.width, r.height]);
+    return { clip, boxes };
+  });
+  const samples = [];
+  const frames = [];
+  const stride = 20;
+  let previous;
+  for (let at = 0; at < 1680; at += stride) {
+    const pose = await sheet.locator('[data-tool-motion="terminal"]').evaluateAll((nodes, at) => {
+      for (const n of nodes) n.getAnimations()[0].currentTime = at;
+      return getComputedStyle(nodes[0]).transform;
+    }, at);
+    if (pose === previous) frames.at(-1).delay += stride;
+    else {
+      const png = await page.screenshot({ clip, scale: "device", animations: "allow" });
+      frames.push({ png, x: 0, y: 0, delay: stride });
+      previous = pose;
+    }
+    if ([0, 340, 380, 460, 600, 720, 860, 900, 980].includes(at)) {
+      samples.push({ at, image: frames.at(-1).png.toString("base64") });
+    }
+  }
+  writeFileSync(file.replace("tools-live.png", "terminal-live.png"), animation(frames));
+  const strip = await sheet.evaluate(async (el, { samples, boxes }) => {
+    const d = devicePixelRatio;
+    const canvas = document.createElement("canvas");
+    canvas.width = (80 * samples.length + 24) * d;
+    canvas.height = 170 * d;
+    const ctx = canvas.getContext("2d");
+    const style = getComputedStyle(el);
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = style.color;
+    ctx.font = `500 ${12 * d}px ${style.fontFamily}`;
+    ctx.textAlign = "center";
+    for (const [i, sample] of samples.entries()) {
+      const img = new Image();
+      img.src = "data:image/png;base64," + sample.image;
+      await img.decode();
+      const cx = (52 + 80 * i) * d;
+      for (const [j, box] of boxes.entries()) {
+        const [x, y, w, h] = box.map(v => Math.round(v * d));
+        ctx.drawImage(img, x, y, w, h, cx - w / 2, [12, 81, 113][j] * d, w, h);
+      }
+      ctx.fillText(sample.at + " ms", cx, 153 * d);
+    }
+    return canvas.toDataURL("image/png").split(",")[1];
+  }, { samples, boxes });
+  writeFileSync(file.replace("tools-live.png", "terminal-steps.png"), Buffer.from(strip, "base64"));
+}
+
 export async function captureToolMotion(page, sheet, file) {
   const parts = sheet.locator("[data-tool-motion]");
   const items = await parts.evaluateAll(nodes => nodes.map(n => n.dataset.toolMotion));
@@ -123,6 +184,7 @@ export async function captureToolMotion(page, sheet, file) {
   }
   if (poses.some(set => set.size < 3)) throw new Error("A running tool did not move at control size");
   writeFileSync(file, animation(frames));
+  await captureTerminal(page, sheet, file);
   // The conversation gallery takes ordinary stills while a tool is live. Chromium cancels
   // infinite loops for that frame, then plays them again. Exercise that path before unmount.
   await sheet.screenshot({ scale: "css", animations: "disabled" });

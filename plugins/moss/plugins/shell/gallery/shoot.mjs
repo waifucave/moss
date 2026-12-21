@@ -932,7 +932,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     if (icons) {
       const base = id.replaceAll("/", "--");
       const files = [base + ".png", base + "-1x.png"];
-      if (id === "icons/tool-motion") files.push("icons--tools-live.png");
+      if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png");
       for (const file of files) {
         const bytes = readFileSync(join(out, theme, file));
         const data = bytes.toString("base64");

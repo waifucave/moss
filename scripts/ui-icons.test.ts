@@ -159,7 +159,14 @@ test("the terminal feeds upwards, holds two readable lines and lands on the same
     expect(y! - radius).toBeGreaterThan(art.grid - inset);
     expect(y! - advance + radius).toBeLessThan(inset);
   }
-  for (const time of [680, 800]) {
+  // The prompt's baseline briefly shares the screen with two output lines.
+  const baseline = Number(art.paths.terminal.split(" M").at(-1)!.split(" ")[1]);
+  for (const time of [430, 525]) {
+    const shift = frames.find(([ms]) => ms === time)![2]!;
+    expect(baseline + shift).toBeGreaterThanOrEqual(ceiling);
+    expect(baseline + shift).toBeLessThan(rows[0]![1]! + shift - 2 * art.stroke);
+  }
+  for (const time of [680, 815]) {
     const shift = frames.find(([ms]) => ms === time)![2]!;
     const visible = rows.map(r => r[1]! + shift).filter(y => y >= ceiling && y <= floor);
     expect(visible).toHaveLength(2);
