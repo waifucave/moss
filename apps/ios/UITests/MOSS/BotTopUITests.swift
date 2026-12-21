@@ -122,9 +122,9 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
         let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
         XCTAssertTrue(routine.waitForExistence(timeout: 10))
-        app.segmentedControls["phone-tabs"].buttons["Files"].tap()
+        app.otherElements["phone-tabs"].buttons["Files"].tap()
         XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
-        app.segmentedControls["phone-tabs"].buttons["Chat"].tap()
+        app.otherElements["phone-tabs"].buttons["Chat"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(face.waitForExistence(timeout: 10))
     }
@@ -165,7 +165,7 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(jump.waitForExistence(timeout: 10))
         let bar = element(app, "chrome-composer")
         XCTAssertEqual(bar.frame.minY - jump.frame.maxY, 8, accuracy: 2)
-        let tabs = app.segmentedControls["phone-tabs"]
+        let tabs = app.otherElements["phone-tabs"]
         XCTAssertGreaterThanOrEqual(transcript.frame.maxY, tabs.frame.maxY - 1, "The scroll surface continues behind the whole bar")
         XCTAssertEqual(jump.frame.midX, bar.frame.midX, accuracy: 2)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
@@ -184,8 +184,8 @@ final class BotTopUITests: XCTestCase {
 
     func testFilesShowNewestFirstAndOpenTheShareSheet() {
         let app = launch(["-scenario", "replyFiles"])
-        XCTAssertTrue(app.segmentedControls["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
-        app.segmentedControls["phone-tabs"].buttons["Files"].tap()
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Files"].tap()
         let newest = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sketch.png'")).firstMatch
         let older = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.txt'")).firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: 10))
