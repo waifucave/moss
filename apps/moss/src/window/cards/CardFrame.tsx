@@ -60,7 +60,10 @@ export function measureRoom(strip: HTMLElement): number | undefined {
   for (const sibling of Array.from(column.children)) {
     if (sibling === strip) continue;
     const css = getComputedStyle(sibling);
-    if (css.position === "absolute" || css.position === "fixed" || parseFloat(css.flexGrow) > 0) continue;
+    // The transcript edge is display:none while a card is open. Its
+    // negative margins would otherwise add a whole dock to the available
+    // room, pushing the top of a tall frame behind the portrait.
+    if (css.display === "none" || css.position === "absolute" || css.position === "fixed" || parseFloat(css.flexGrow) > 0) continue;
     beside += sibling.getBoundingClientRect().height + (parseFloat(css.marginTop) || 0) + (parseFloat(css.marginBottom) || 0);
   }
   const own = getComputedStyle(strip);

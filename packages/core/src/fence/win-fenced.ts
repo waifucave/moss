@@ -57,8 +57,8 @@
 import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync } from "node:fs/promises";
+import { type Stats, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -1431,11 +1431,8 @@ export async function settleStandingStamps(timeoutMs = 240_000): Promise<void> {
 /** The launcher's last full digest verdict per path, with the identity of the file it was read from (`launcherIdentity`). */
 const launcherSeen = new Map<string, { key: string; problem: string | null }>();
 /** A file's identity as its metadata gives it (size, times, file id): another file, or the same one written since, gives another. */
-function launcherIdentity(path: string): string | null {
-  try {
-    const st = statSync(path);
-    return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
-  } catch { return null; }
+function launcherIdentity(st: Stats): string | null {
+  return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
 }
 
 export function winFencedSpawner(o: {
@@ -1454,7 +1451,8 @@ export function winFencedSpawner(o: {
    *  holds): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
   const launcherNow = (): string | null => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
-    const key = launcherIdentity(deps.launcher);
+    let key: string | null;
+    try { key = launcherIdentity(statSync(deps.launcher)); } catch { key = null; }
     const seen = launcherSeen.get(deps.launcher);
     if (key !== null && seen?.key === key) return seen.problem;
     const problem = blocking("win fence: launcher digest read", () => deps.launcherProblem());
@@ -1464,7 +1462,11 @@ export function winFencedSpawner(o: {
   /** The full digest check, the launcher read off the event loop: every launch's. */
   const launcherFresh = async (): Promise<string | null> => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
-    const key = launcherIdentity(deps.launcher);
+    // Take the metadata snapshot before the digest as on the synchronous path.
+    // Even this stat can wait seconds on Windows. The digest is always read,
+    // including when no identity could be obtained for the status cache.
+    const key = await during("win fence: launcher identity", () =>
+      statAsync(deps.launcher).then(launcherIdentity).catch(() => null));
     const problem = await deps.launcherProblemLater();
     if (key !== null) launcherSeen.set(deps.launcher, { key, problem });
     else launcherSeen.delete(deps.launcher);

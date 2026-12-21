@@ -486,6 +486,20 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("the hidden dock edge contributes no negative margins to the card strip", async () => {
+    const { measureRoom } = await import("../src/window/cards/CardFrame");
+    const column = document.createElement("main");
+    const strip = document.createElement("section");
+    const edge = document.createElement("div");
+    edge.style.cssText = "display:none;margin-top:-8px;margin-bottom:-72px";
+    Object.defineProperty(column, "clientHeight", { value: 820 });
+    column.append(strip, edge);
+    document.body.append(column);
+    try {
+      expect(measureRoom(strip)).toBe(700);
+    } finally { column.remove(); }
+  });
+
   test("the strip folds by the frames' real heights: a card that does not fit what is left of the room folds to its line, with no frame in the page; the press gives that card its frame and folds the other", async () => {
     const realHeight = window.innerHeight;
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
