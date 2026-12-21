@@ -22,21 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -133,7 +118,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             Modifier.size(44.dp).clip(CircleShape).clickable(enabled = hasRows, role = Role.Button) { onPicker(!pickerOpen) }
                 .semantics { contentDescription = "Add to message" }.testTag("composer-plus"),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
+        ) { Icon(MossIcon.Plus.vector, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
     val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
@@ -154,11 +139,11 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             when (primary) {
                 ComposerRules.Primary.stop -> InverseCircle(36.dp, "Stop", onClick = { scope.launch { model.stop() } }) {
                     if (model.isInterrupting) CircularProgressIndicator(Modifier.size(18.dp), color = c.onInverse, strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.Stop, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
+                    else Icon(MossIcon.Stop.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
                 }
                 ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
                     scope.launch { if (model.send()) focusManager.clearFocus() }
-                }) { Icon(Icons.Filled.ArrowUpward, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
+                }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
                 ComposerRules.Primary.microphone -> Icon(MossIcon.Microphone.vector, null, tint = c.text,
                     modifier = Modifier.size(44.dp).padding(10.dp).clearAndSetSemantics {})
             }
@@ -235,7 +220,7 @@ private fun StagedStrip(model: ConversationModel) {
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).clip(CircleShape).clickable { model.unstage(image) }
                         .semantics { contentDescription = "Remove picture" },
-                ) { Icon(Icons.Filled.Cancel, null, tint = c.inverse) }
+                ) { Icon(MossIcon.Dismiss.vector, null, tint = c.inverse) }
             }
         }
         for (file in model.stagedFiles) FileChip(file) { model.unstageFile(file) }
@@ -261,7 +246,7 @@ private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, onRemove: 
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove)
                 .semantics { contentDescription = "Remove ${file.name}" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Cancel, null, tint = c.inverse, modifier = Modifier.size(22.dp)) }
+        ) { Icon(MossIcon.Dismiss.vector, null, tint = c.inverse, modifier = Modifier.size(22.dp)) }
     }
 }
 
@@ -316,17 +301,17 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     if (model.kind == ConversationKind.codingSession) {
         Box(modifier) {
             DropdownMenu(true, onClose, modifier = Modifier.widthIn(min = 224.dp), shape = RoundedCornerShape(24.dp), containerColor = c.card) {
-                if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) })
+                if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
                 if (offers.pictures) DropdownMenuItem({ Text("Photos") }, {
                     onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, leadingIcon = { Icon(Icons.Outlined.Image, null) })
-                if (offers.files) DropdownMenuItem({ Text("Files") }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) })
+                }, leadingIcon = { Icon(MossIcon.Image.vector, null) })
+                if (offers.files) DropdownMenuItem({ Text("Files") }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
                 offers.commands.forEach { command ->
-                    DropdownMenuItem({ Text(command.title) }, { scope.launch { model.run(command) }; onClose() }, leadingIcon = { Icon(Icons.Outlined.Extension, null) })
+                    DropdownMenuItem({ Text(command.title) }, { scope.launch { model.run(command) }; onClose() }, leadingIcon = { Icon(MossIcon.Plugin.vector, null) })
                 }
                 offers.modes.forEach { mode ->
                     DropdownMenuItem({ Text(mode.name) }, { scope.launch { model.setMode(mode) }; onClose() },
-                        leadingIcon = { Icon(if (mode.selected) Icons.Filled.Check else Icons.Outlined.Bolt, null) })
+                        leadingIcon = { Icon(if (mode.selected) MossIcon.Check.vector else MossIcon.Bolt.vector, null) })
                 }
             }
         }
@@ -343,23 +328,23 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         when (page) {
             Page.rows -> {
                 offers.modes.forEach { mode ->
-                    PickerRow(mode.name, Icons.Outlined.Bolt, selected = mode.selected) {
+                    PickerRow(mode.name, MossIcon.Bolt.vector, selected = mode.selected) {
                         scope.launch { model.setMode(mode) }
                     }
                 }
-                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePhoto() }
-                if (offers.pictures) PickerRow("Photos", Icons.Outlined.Image) {
+                if (offers.pictures && camera) PickerRow("Camera", MossIcon.Camera.vector) { onClose(); takePhoto() }
+                if (offers.pictures) PickerRow("Photos", MossIcon.Image.vector) {
                     onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
-                if (offers.files) PickerRow("Files", Icons.Outlined.AttachFile) { onClose(); pickFile.launch(arrayOf("*/*")) }
-                if (offers.commands.isNotEmpty()) PickerRow("Plugins", Icons.Outlined.Extension, chevron = true) { page = Page.plugins }
-                if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow("Effort", Icons.Outlined.Speed, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
-                if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
+                if (offers.files) PickerRow("Files", MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
+                if (offers.commands.isNotEmpty()) PickerRow("Plugins", MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }
+                if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow("Effort", MossIcon.Speed.vector, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
+                if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow("Model", MossIcon.Chip.vector, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
             }
             Page.effort -> {
                 PickerBack("Effort") { page = Page.rows }
                 offers.efforts.forEach { level ->
-                    PickerRow(level.replaceFirstChar { it.uppercase() }, Icons.Outlined.Speed, selected = level == offers.effort) { scope.launch { model.setEffort(level) }; onClose() }
+                    PickerRow(level.replaceFirstChar { it.uppercase() }, MossIcon.Speed.vector, selected = level == offers.effort) { scope.launch { model.setEffort(level) }; onClose() }
                 }
             }
             Page.model -> {
@@ -367,14 +352,14 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                 // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
                 ModelGroup.groups(offers.models).forEach { group ->
                     val here = group.contains(offers.model)
-                    PickerRow(group.title, Icons.Outlined.Memory, selected = here) {
+                    PickerRow(group.title, MossIcon.Chip.vector, selected = here) {
                         if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
                         else { scope.launch { model.setModel(group.base) }; onClose() }
                     }
                     if (here && group.hasModes) {
                         group.speeds.forEach { speed ->
                             Box(Modifier.padding(start = 28.dp)) {
-                                PickerRow(speed.label, Icons.Outlined.Bolt, selected = speed.choice.id == offers.model) { scope.launch { model.setModel(speed.choice) }; onClose() }
+                                PickerRow(speed.label, MossIcon.Bolt.vector, selected = speed.choice.id == offers.model) { scope.launch { model.setModel(speed.choice) }; onClose() }
                             }
                         }
                     }
@@ -382,7 +367,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
             }
             Page.plugins -> {
                 PickerBack("Plugins") { page = Page.rows }
-                offers.commands.forEach { command -> PickerRow(command.title, Icons.Outlined.Extension) { scope.launch { model.run(command) }; onClose() } }
+                offers.commands.forEach { command -> PickerRow(command.title, MossIcon.Plugin.vector) { scope.launch { model.run(command) }; onClose() } }
             }
         }
     }
@@ -404,8 +389,8 @@ private fun PickerRow(title: String, icon: ImageVector, value: String? = null, s
         Spacer(Modifier.width(16.dp))
         Text(title, style = MossType.body, color = c.text, modifier = Modifier.weight(1f))
         if (value != null && !selected) Text(value, style = MossType.line, color = c.secondary, modifier = Modifier.padding(end = 6.dp))
-        if (selected) Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.size(20.dp))
-        else if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+        if (selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
+        else if (chevron) Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -417,7 +402,7 @@ private fun PickerBack(title: String, onClick: () -> Unit) {
             .semantics(mergeDescendants = true) { contentDescription = "Back from $title" }.padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = c.text)
+        Icon(MossIcon.ChevronLeft.vector, null, tint = c.text)
         Spacer(Modifier.width(6.dp))
         Text(title, style = MossType.body, color = c.text)
     }
@@ -512,7 +497,7 @@ private fun QuestionPart(p: AskQuestion.Part, part: Int, draft: QuestionDraft, o
                             }
                         }
                     }
-                    Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.size(20.dp).alpha(if (on) 1f else 0f))
+                    Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp).alpha(if (on) 1f else 0f))
                 }
             }
             HorizontalDivider(color = c.stroke)

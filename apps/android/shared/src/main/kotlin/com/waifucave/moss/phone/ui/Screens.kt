@@ -7,14 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -103,7 +95,7 @@ fun PairingScreen(
                 title = { Text(if (onCancel != null) "Add a host" else "Pair with your environment", style = MossType.title) },
                 navigationIcon = {
                     if (onCancel != null && !waiting) {
-                        RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel)
+                        RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -129,9 +121,9 @@ fun PairingScreen(
             when (val step = model.step) {
                 PairingModel.Step.Scanning, PairingModel.Step.Checking -> Unit
                 is PairingModel.Step.Confirming -> Words(step.proposal)
-                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with an environment?", "Go on only if this code is on your own environment's screen.")
+                PairingModel.Step.AskingLink -> Done(MossIcon.Scan.vector, "Pair this phone with an environment?", "Go on only if this code is on your own environment's screen.")
                 is PairingModel.Step.Paired -> Unit
-                is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
+                is PairingModel.Step.Failed -> Done(MossIcon.Alert.vector, null, step.error.message)
             }
         }
     }
@@ -195,7 +187,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
                 title = { Text(if (model.creatingProject) "New project" else "New session", style = MossType.title) },
-                navigationIcon = { RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel) },
+                navigationIcon = { RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel) },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
                         Text(if (model.creatingProject) "Create" else if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
@@ -273,7 +265,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+                            Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(e, style = MossType.line, color = c.secondary)
                         }
@@ -293,7 +285,7 @@ private fun ChoiceRow(title: String, selected: Boolean, onClick: () -> Unit, lea
     ) {
         if (leading != null) { Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { leading() }; Spacer(Modifier.width(12.dp)) }
         Text(title, style = MossType.body, color = c.text, modifier = Modifier.weight(1f))
-        if (selected) Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.size(20.dp))
+        if (selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -346,7 +338,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
             }
             model.errorText?.let { e ->
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+                    Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(e, style = MossType.footnote, color = c.secondary)
                 }

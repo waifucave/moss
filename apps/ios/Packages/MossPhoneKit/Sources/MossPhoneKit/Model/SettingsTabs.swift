@@ -29,21 +29,21 @@ extension SettingsModel {
     /// The rows of this phone's own tab that a search finds (they are not in the engine's list).
     nonisolated public static let phoneRows = ["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "Version"]
 
-    /// A tab's symbol: the desktop's line icons, in the system's symbols (a plugin's own section and a bot's have one each).
-    nonisolated public static func tabSymbol(for sectionId: String) -> String {
+    /// A tab's symbol: the desktop's own line icons (a plugin's own section and a bot's have one each).
+    nonisolated public static func tabSymbol(for sectionId: String) -> MossIcon {
         switch sectionId {
-        case "account": return "person"
-        case "keys": return "key"
-        case "devices": return "laptopcomputer.and.iphone"
-        case "appearance": return "paintpalette"
-        case "notifications": return "bell"
-        case "plugins": return "puzzlepiece"
-        case "tools": return "wrench.and.screwdriver"
-        case "levels": return "checkmark.shield"
+        case "account": return .account
+        case "keys": return .key
+        case "devices": return .devices
+        case "appearance": return .palette
+        case "notifications": return .bell
+        case "plugins": return .plugin
+        case "tools": return .tools
+        case "levels": return .shield
         default:
-            if sectionId.hasPrefix("bot:") { return "face.smiling" }
-            if sectionId.hasPrefix("plugin:") { return "puzzlepiece.extension" }
-            return "gearshape"
+            if sectionId.hasPrefix("bot:") { return .smile }
+            if sectionId.hasPrefix("plugin:") { return .plugin }
+            return .gear
         }
     }
 

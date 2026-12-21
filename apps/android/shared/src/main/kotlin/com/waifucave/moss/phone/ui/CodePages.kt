@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +57,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             title = { Text("New session", style = MossType.title) },
             navigationIcon = { PanelButton(open) },
             actions = {
-                RoundButton(Icons.Outlined.GroupAdd, "New project", onClick = newProject)
+                RoundButton(MossIcon.PeopleAdd.vector, "New project", onClick = newProject)
                 RoundButton(MossIcon.Controls.vector, "Session options", onClick = options)
             })
     }, bottomBar = {
@@ -75,11 +72,11 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                         modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
                 }
             }, plus = {
-                IconButton(onClick = options, modifier = Modifier.size(44.dp)) { Icon(Icons.Filled.Add, "Choose session options", tint = c.text) }
+                IconButton(onClick = options, modifier = Modifier.size(44.dp)) { Icon(MossIcon.Plus.vector, "Choose session options", tint = c.text) }
             }, trailing = {
                 if (model.prompt.isBlank()) Icon(MossIcon.Microphone.vector, null, tint = c.text, modifier = Modifier.size(44.dp).padding(10.dp))
                 else InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, start) {
-                    Icon(Icons.Filled.ArrowUpward, null, tint = c.onInverse)
+                    Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse)
                 }
             }) {
                 val name = model.modelChoices.firstOrNull { it.id == model.model }?.name ?: "Model and effort"
@@ -106,9 +103,9 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                             placeholder = { Text("Folder path") }, singleLine = true, shape = RoundedCornerShape(20.dp),
                             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.Transparent,
                                 focusedBorderColor = c.secondary, focusedContainerColor = c.softButton, unfocusedContainerColor = c.softButton),
-                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                            leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
                             trailingIcon = { IconButton(onClick = { folders = true }, enabled = model.folders.isNotEmpty()) {
-                                Icon(Icons.Filled.ExpandMore, "Recent folders")
+                                Icon(MossIcon.ChevronDown.vector, "Recent folders")
                             } })
                         DropdownMenu(folders, { folders = false }) {
                             model.folders.forEach { path ->
@@ -125,7 +122,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                             AgentMark(model.backend, 24.dp)
                             Spacer(Modifier.width(10.dp))
                             NameText(model.backends.find { it.id == model.backend }?.name ?: "Choose an agent", MossType.body, c.text, Modifier.weight(1f))
-                            Icon(Icons.Filled.ExpandMore, null)
+                            Icon(MossIcon.ChevronDown.vector, null)
                         }
                         DropdownMenu(agents, { agents = false }) {
                             model.backends.forEach { backend ->
@@ -229,7 +226,7 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(), colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = { Text(tab.title, style = MossType.title) }, navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(Icons.Filled.Refresh, "Refresh") { refresh(); scope.launch { model.load() } } })
+            actions = { RoundButton(MossIcon.Refresh.vector, "Refresh") { refresh(); scope.launch { model.load() } } })
     }) { pad ->
         Box(Modifier.fillMaxSize()) {
             when {
@@ -273,15 +270,15 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                     Row(Modifier.fillMaxWidth().clickable { browser.folded = if (group in folded) folded - group else folded + group }
                         .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
-                            Icon(Icons.Outlined.Edit, "New session in " + sessions.first().project)
+                            Icon(MossIcon.Pencil.vector, "New session in " + sessions.first().project)
                         }
-                        Icon(if (group in folded) MossIcon.Folder.vector else Icons.Outlined.FolderOpen, null)
+                        Icon(if (group in folded) MossIcon.Folder.vector else MossIcon.FolderOpen.vector, null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             NameText(sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)
                             if (selected == null) NameText(key.first, MossType.footnote, c.secondary)
                         }
-                        Icon(if (group in folded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, tint = c.secondary)
+                        Icon(if (group in folded) MossIcon.ChevronDown.vector else MossIcon.ChevronUp.vector, null, tint = c.secondary)
                     }
                 }
                 if (group !in folded) items(sessions, key = { it.id }) { row ->
@@ -399,6 +396,6 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
         if (!directory.linksAvailable) Text("Session links unavailable", style = MossType.footnote,
             color = c.secondary, modifier = Modifier.align(Alignment.BottomStart).padding(bottom = LocalTabSpace.current).background(c.card).padding(10.dp))
         FilledTonalIconButton(onClick = { browser.zoom = initialZoom; browser.pan = Offset.Zero },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = LocalTabSpace.current).padding(12.dp)) { Icon(Icons.Filled.CenterFocusStrong, "Reset view") }
+            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = LocalTabSpace.current).padding(12.dp)) { Icon(MossIcon.Focus.vector, "Reset view") }
     }
 }

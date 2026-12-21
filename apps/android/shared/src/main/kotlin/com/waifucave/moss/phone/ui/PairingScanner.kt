@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -147,7 +145,7 @@ fun PairingCamera(active: Boolean, onCode: (String) -> Unit) {
 @Composable
 private fun Note(text: String) {
     val c = MossTheme.colors
-    Icon(Icons.Outlined.QrCodeScanner, null, tint = c.secondary, modifier = Modifier.size(48.dp))
+    Icon(MossIcon.Scan.vector, null, tint = c.secondary, modifier = Modifier.size(48.dp))
     Spacer(Modifier.height(10.dp))
     Text(text, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
 }

@@ -217,7 +217,7 @@ struct VAListItem: View {
                 HStack {
                     words(host: to?.host)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(VisualTheme.subtle).accessibilityHidden(true)
+                    MossGlyph(.chevronRight, size: 15).foregroundStyle(VisualTheme.subtle).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -588,7 +588,7 @@ struct VARadioGroup: View {
                         field.value = options[i].value
                     } label: {
                         HStack(spacing: 6) {
-                            if picked { Image(systemName: "checkmark").accessibilityHidden(true) }
+                            if picked { MossGlyph(.check, size: 18).accessibilityHidden(true) }
                             Text(verbatim: options[i].shown)
                         }
                         .font(.subheadline.weight(.medium))

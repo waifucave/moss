@@ -4,7 +4,7 @@ import UIKit
 /// UIKit owns segment tracking, selection, appearance and accessibility traits.
 struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
-    let items: [(Choice, String, String)]
+    let items: [(Choice, String, MossIcon)]
     var shardChoice: Choice? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
@@ -33,10 +33,9 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
             let renderer = ImageRenderer(content: ShardFrame(size: 23, time: nil)
                 .environment(\.personalShard, design).environment(\.colorScheme, scheme))
             renderer.scale = scale
-            image = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? UIImage(systemName: symbol) ?? UIImage()
+            image = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? symbol.template(side: 22, scale: scale)
         } else {
-            let size = UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)
-            image = UIImage(systemName: symbol, withConfiguration: size)?.withRenderingMode(.alwaysTemplate) ?? UIImage()
+            image = symbol.template(side: 22, scale: scale)
         }
         image.accessibilityLabel = title
         return image
@@ -103,7 +102,7 @@ struct PhoneBar<Accessory: View>: View {
 }
 
 extension View {
-    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, String)], shardChoice: T? = nil) -> some View {
+    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }
 }
@@ -112,7 +111,7 @@ extension View {
 /// the window, never on a tab's navigation stack, list or composer.
 private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     @Binding var selection: Choice
-    let items: [(Choice, String, String)]
+    let items: [(Choice, String, MossIcon)]
     let shardChoice: Choice?
     @Environment(\.pageBounds) private var bounds
     @Environment(\.colorScheme) private var scheme

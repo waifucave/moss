@@ -15,13 +15,13 @@ struct RoundButton: View {
                 .glassEffect(.regular.interactive(), in: .circle)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
-                        // The count as a picture, the numbered circle symbol in white on the readable orange: a text's
-                        // frame always took in the canvas round the circle's edge (the contrast audit read the white
-                        // corners as its ground). The button's label says the count; past 50 it shows a plus.
-                        Image(systemName: badge <= 50 ? "\(badge).circle.fill" : "plus.circle.fill")
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Theme.waitingFill)
-                            .font(.system(size: 18, weight: .bold))
+                        // One picture, including the count, so its label is announced only once by the button.
+                        Canvas { context, size in
+                            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .color(Theme.waitingFill))
+                            let number = Text(badge > 50 ? "+" : String(badge))
+                                .font(.system(size: badge > 9 ? 10 : 12, weight: .bold, design: .rounded)).foregroundColor(.white)
+                            context.draw(number, at: CGPoint(x: size.width / 2, y: size.height / 2))
+                        }
                             .frame(width: 18, height: 18)
                             .offset(x: 6, y: -4)
                             .accessibilityHidden(true)
@@ -131,7 +131,7 @@ struct NewBotSheet: View {
                     }
                 }
                 if let e = model.errorText {
-                    Section { Label(e, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary) }
+                    Section { Label(e, moss: .alert).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle("New bot")

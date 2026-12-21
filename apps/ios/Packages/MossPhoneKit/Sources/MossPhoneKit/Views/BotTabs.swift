@@ -32,7 +32,7 @@ struct BotTabs: View {
             Tab(value: BotTab.routines) {
                 BotRoutines(bot: bot, client: client, onChat: { tab = .chat })
                 .toolbarVisibility(.hidden, for: .tabBar)
-            } label: { Image(systemName: "calendar").accessibilityLabel("Routines") }
+            } label: { MossGlyph(.calendar, size: 22).accessibilityLabel("Routines") }
             Tab(value: BotTab.files) {
                 NavigationStack {
                     BotFiles(model: model, client: client, botID: bot.id)
@@ -42,7 +42,7 @@ struct BotTabs: View {
             } label: { MossGlyph(.folder, size: 22).accessibilityLabel("Files") }
         }
         .tint(Color.primary)
-        .phoneTabs($tab, items: [(.chat, "Chat", "bubble.left"), (.routines, "Routines", "calendar"), (.files, "Files", "folder")])
+        .phoneTabs($tab, items: [(.chat, "Chat", .chat), (.routines, "Routines", .calendar), (.files, "Files", .folder)])
         .task { model.start() }
         .onDisappear { model.stopListening() }
     }

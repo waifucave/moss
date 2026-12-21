@@ -74,7 +74,7 @@ struct PrivateEntryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Private request from " + requester, systemImage: "lock")
+            Label("Private request from " + requester, moss: .lock)
                 .font(.subheadline.weight(.semibold))
             if later {
                 Button("Enter privately") { later = false }
@@ -139,7 +139,7 @@ struct PrivateEntryCards: View {
                 .id(prompt)
         }
         if let receipt = entries.saved[bot.id] {
-            Label("Saved", systemImage: "checkmark.circle")
+            Label("Saved", moss: .checkCircle)
                 .font(.subheadline.weight(.medium)).padding(16)
                 .accessibilityIdentifier("private-entry-saved")
                 .task(id: receipt) {

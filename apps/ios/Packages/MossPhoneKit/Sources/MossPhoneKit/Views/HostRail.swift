@@ -44,10 +44,10 @@ struct HostMark: View {
             .background(host.isActive ? Color.primary : Color.primary.opacity(0.08), in: Circle())
             .overlay(alignment: .bottomTrailing) {
                 if host.reachable == false {
-                    Image(systemName: "bolt.horizontal.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color(uiColor: .systemBackground), Theme.subtle)
-                        .font(.system(size: size * 0.36))
+                    MossGlyph(.bolt, size: size * 0.3)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: size * 0.36, height: size * 0.36)
+                        .background(Theme.subtle, in: Circle())
                         .offset(x: 3, y: 3)
                 }
             }
@@ -171,8 +171,8 @@ struct HostRail: View {
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            Button("Bot settings", systemImage: "gearshape") { onBotSettings(row.bot) }
-            Button(model.isPinned(row.id) ? "Unpin" : "Pin", systemImage: model.isPinned(row.id) ? "pin.slash" : "pin") { model.togglePin(row.id) }
+            Button("Bot settings", moss: .gear) { onBotSettings(row.bot) }
+            Button(model.isPinned(row.id) ? "Unpin" : "Pin", moss: model.isPinned(row.id) ? .unpin : .pin) { model.togglePin(row.id) }
                 .accessibilityIdentifier("rail-pin-" + row.id)
         }
     }
@@ -217,7 +217,7 @@ struct HostRail: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .principal) {
-                                Button("New bot", systemImage: "plus", action: onNew)
+                                Button("New bot", moss: .plus, action: onNew)
                                     .labelStyle(.iconOnly)
                                     .accessibilityIdentifier("new")
                             }
@@ -293,7 +293,7 @@ struct FirstScreenBar: ViewModifier {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: onPlus) { Image(systemName: "plus") }
+                    Button(action: onPlus) { MossGlyph(.plus, size: 23) }
                         .accessibilityLabel(plusLabel)
                         .accessibilityIdentifier("new")
                 }

@@ -73,15 +73,15 @@ public struct AskedQuestion: Hashable, Sendable {
 
         /// The question row's status line, the phone's own words: a title, and the plugin's id (small, plain) when a plugin
         /// answered. `nil` while it is open.
-        public var status: (title: String, symbol: String, detail: String?)? {
+        public var status: (title: String, symbol: MossIcon, detail: String?)? {
             switch self {
             case .open: return nil
-            case .answered: return ("Answered", "checkmark.circle", nil)
-            case .answeredByPlugin(let id): return ("Answered by a plugin", "puzzlepiece.extension", id)
-            case .skipped: return ("Skipped", "forward", nil)
-            case .withdrawn: return ("Withdrawn", "xmark.circle", nil)
-            case .engineStopped: return ("Ended: your environment stopped", "power", nil)
-            case .closed: return ("Closed", "circle.slash", nil)
+            case .answered: return ("Answered", .checkCircle, nil)
+            case .answeredByPlugin(let id): return ("Answered by a plugin", .plugin, id)
+            case .skipped: return ("Skipped", .skip, nil)
+            case .withdrawn: return ("Withdrawn", .dismiss, nil)
+            case .engineStopped: return ("Ended: your environment stopped", .power, nil)
+            case .closed: return ("Closed", .slashCircle, nil)
             }
         }
     }

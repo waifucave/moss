@@ -5,8 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,11 +14,11 @@ import androidx.compose.ui.unit.dp
 
 internal enum class PhoneTab(val title: String, val icon: ImageVector) {
     Chat("Chat", MossIcon.Chat.vector),
-    Routines("Routines", Icons.Outlined.EventRepeat),
+    Routines("Routines", MossIcon.Calendar.vector),
     Files("Files", MossIcon.Folder.vector),
-    Home("Home", Icons.Outlined.Home),
-    Canvas("Canvas", Icons.Outlined.Hub),
-    Environments("Environments", Icons.Outlined.Dns)
+    Home("Home", MossIcon.Home.vector),
+    Canvas("Canvas", MossIcon.Canvas.vector),
+    Environments("Environments", MossIcon.Server.vector)
 }
 
 internal val botTabs = listOf(PhoneTab.Chat, PhoneTab.Routines, PhoneTab.Files)

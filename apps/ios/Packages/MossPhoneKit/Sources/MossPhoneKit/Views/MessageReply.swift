@@ -34,7 +34,7 @@ struct QuoteStrip: View {
             if let close {
                 Spacer(minLength: 0)
                 Button(action: close) {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44)
                 }.buttonStyle(.plain).accessibilityLabel("Cancel reply")
             }
         }
@@ -62,7 +62,7 @@ struct MessageActions: ViewModifier {
             content
                 .offset(x: reduceMotion ? 0 : offset)
                 .background(alignment: .trailing) {
-                    Image(systemName: "arrowshape.turn.up.left.fill")
+                    MossGlyph(.reply, size: 20)
                         .foregroundStyle(crossed ? Color.primary : Theme.subtle)
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
                 }
@@ -79,9 +79,9 @@ struct MessageActions: ViewModifier {
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))
                 .contextMenu {
-                    Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = words }
-                    Button("Select Text", systemImage: "text.cursor") { selecting = true }
+                    Button("Reply", moss: .reply, action: reply)
+                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    Button("Select Text", moss: .textCursor) { selecting = true }
                 }
                 .accessibilityAction(named: "Reply") { reply() }
                 .sheet(isPresented: $selecting) {

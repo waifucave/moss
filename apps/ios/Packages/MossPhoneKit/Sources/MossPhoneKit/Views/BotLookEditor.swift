@@ -135,7 +135,7 @@ struct BotLookEditor: View {
                             .disabled(field("name").map { !model.canEdit($0) } ?? true)
                     }
                     if changedName {
-                        Button("Save name", systemImage: "checkmark") { saveName(close: false) }
+                        Button("Save name", moss: .check) { saveName(close: false) }
                             .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
                     }
                 }.padding(.vertical, 8)

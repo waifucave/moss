@@ -80,10 +80,10 @@ struct BotRoutines: View {
             .overlay {
                 if failed {
                     ContentUnavailableView {
-                        Label("Couldn’t load routines", systemImage: "calendar")
+                        Label("Couldn’t load routines", moss: .calendar)
                     } actions: { Button("Try again") { Task { await load() } } }
                 } else if routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
-                else if routines?.isEmpty == true { ContentUnavailableView("No routines", systemImage: "calendar") }
+                else if routines?.isEmpty == true { ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } }
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .navigationTitle("Routines")

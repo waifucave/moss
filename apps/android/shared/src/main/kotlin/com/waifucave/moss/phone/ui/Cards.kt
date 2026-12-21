@@ -5,15 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.heightIn
@@ -323,7 +316,7 @@ fun CardView(
         // The footer: which computer, and how long the card has left.
         Row(verticalAlignment = Alignment.CenterVertically) {
             card.footerComputer()?.let {
-                Icon(Icons.Outlined.DesktopWindows, null, tint = c.secondary, modifier = Modifier.size(14.dp))
+                Icon(MossIcon.Monitor.vector, null, tint = c.secondary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("on ${Sealed.visible(it.text)}", style = MossType.caption, color = c.secondary)
             }
@@ -337,7 +330,7 @@ fun CardView(
         }
         if (overflows && fieldsScroll.canScrollForward) Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "More below: scroll the card to read it all" }) {
-            Icon(Icons.Filled.KeyboardArrowDown, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+            Icon(MossIcon.ChevronDown.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             // A cue, not a control: nothing scrolls for the person (so no fast scroll skips the middle checkboxes); it says
             // what Allow waits for.
@@ -362,7 +355,7 @@ fun CardView(
         if (!card.drawable()) Unit
         else if (note != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (note == CardNote.failed) Icons.Outlined.ErrorOutline else Icons.Outlined.TimerOff, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+                Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(note.text, style = MossType.footnote, color = c.secondary)
             }
@@ -440,7 +433,7 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit)
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
                 title = { Text("Needs you", style = MossType.title) },
-                navigationIcon = { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) },
+                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
@@ -448,7 +441,7 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit)
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
-                model.cards.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.CheckCircle, "Nothing needs you",
+                model.cards.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.CheckCircle.vector, "Nothing needs you",
                     "When a bot or an agent needs your answer, it shows here.", modifier = Modifier.align(Alignment.Center))
                 else -> LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (model.loadFailed) item {

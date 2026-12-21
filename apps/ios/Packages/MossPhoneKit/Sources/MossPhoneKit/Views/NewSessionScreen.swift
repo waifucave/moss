@@ -73,7 +73,7 @@ public struct NewSessionScreen: View {
                                     MossGlyph(.folder)
                                     Text(f).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                                     Spacer()
-                                    if model.typedFolder.isEmpty, model.pickedFolder == f { Image(systemName: "checkmark").foregroundStyle(.primary) }
+                                    if model.typedFolder.isEmpty, model.pickedFolder == f { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
                                 }
                             }
                             .accessibilityAddTraits(model.typedFolder.isEmpty && model.pickedFolder == f ? [.isSelected] : [])
@@ -84,7 +84,7 @@ public struct NewSessionScreen: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
                     } header: { FormHeader("Folder") } footer: { Text(model.creatingProject ? "Choose a recent folder or enter a path relative to your home folder." : "Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }
-                    if let e = model.errorText { Section { Label(e, systemImage: "exclamationmark.circle").foregroundStyle(.secondary) } }
+                    if let e = model.errorText { Section { Label(e, moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
             // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's

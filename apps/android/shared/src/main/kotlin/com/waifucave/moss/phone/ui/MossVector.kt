@@ -16,10 +16,10 @@ internal fun iconVector(id: String, data: String): ImageVector =
         defaultHeight = 24.dp,
         viewportWidth = MossIcon.GRID,
         viewportHeight = MossIcon.GRID,
-        autoMirror = id == "sidebar",
+        autoMirror = id in setOf("sidebar", "arrow-left", "chevron-left", "chevron-right", "chevrons-left", "reply"),
     ).addPath(
         pathData = PathParser().parsePathString(data).toNodes(),
-        fill = null,
+        fill = if (id == "stop") SolidColor(Color.Black) else null,
         stroke = SolidColor(Color.Black),
         strokeLineWidth = MossIcon.STROKE,
         strokeLineCap = StrokeCap.Round,

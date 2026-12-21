@@ -316,7 +316,7 @@ public struct MossRoot: View {
                                 DaybreakConnecting(failed: true, retry: { await bots.load() })
                             } else {
                                 ContentUnavailableView {
-                                    Label("No bots yet", systemImage: "face.smiling")
+                                    Label("No bots yet", moss: .smile)
                                 } actions: {
                                     Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
                                 }
@@ -704,7 +704,7 @@ public struct MossCodeRoot: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("New project", systemImage: "person.2.badge.plus") { showNewProject = true }
+                                Button("New project", moss: .peopleAdd) { showNewProject = true }
                                     .accessibilityIdentifier("new-project")
                             }
                         }

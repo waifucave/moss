@@ -62,19 +62,19 @@ public struct CardView: View {
             footer
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(note.text, systemImage: note == .failed ? "exclamationmark.circle" : "clock.badge.xmark")
+                    Label(note.text, moss: note == .failed ? .alert : .timeout)
                         .font(.footnote).foregroundStyle(Theme.subtle)
                     Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).tint(.primary)
                 }
             } else if !card.drawnWhole {
                 // A field this phone doesn't know how to draw: what the person would approve isn't all on screen.
-                Label("Answer on another environment. This phone can’t show the whole card.", systemImage: "desktopcomputer")
+                Label("Answer on another environment. This phone can’t show the whole card.", moss: .monitor)
                     .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             } else {
                 // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
                 if let why = waitReason ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
-                    Label(why, systemImage: "hand.raised").font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 (card.options.count > 2 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     ForEach(card.options) { option in
@@ -159,7 +159,7 @@ public struct CardView: View {
                     let on = ticked(kid.id)
                     Button { onTick(kid.id) } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: on ? "checkmark.square.fill" : "square").font(.body)
+                            MossGlyph(on ? .checkSquare : .square)
                                 .foregroundStyle(on ? Theme.accent : Theme.subtle).accessibilityHidden(true)
                             // One line of its own: its line breaks shown (⏎), so a label never starts a row that looks like another
                             // checkbox; a long label wraps under its own text, never in the boxes' column, and nothing of it is hidden.
@@ -232,7 +232,7 @@ public struct CardView: View {
 
     private var footer: some View {
         (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
-            if case .text(let c)? = card.fields["computer"] { Label("on \(Sealed.visible(c))", systemImage: "desktopcomputer") }
+            if case .text(let c)? = card.fields["computer"] { Label("on \(Sealed.visible(c))", moss: .monitor) }
             if !typeSize.isAccessibilitySize { Spacer() }
             if let line = expiryLine { Text(line) }
         }
@@ -279,7 +279,7 @@ public struct CardsScreen: View {
         .overlay {
             if !model.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await model.load() }) }
             else if model.cards.isEmpty && !model.loadFailed {
-                ContentUnavailableView("Nothing needs you", systemImage: "checkmark.circle", description: Text("When a bot or an agent needs your answer, it shows here."))
+                ContentUnavailableView { Label("Nothing needs you", moss: .checkCircle, size: 48) } description: { Text("When a bot or an agent needs your answer, it shows here.") }
             }
         }
         .navigationTitle("Needs you")

@@ -8,6 +8,12 @@ extension MossIcon {
     })
 
     var outline: Path { Self.outlines[self] ?? Path() }
+    var mirrored: Bool {
+        switch self {
+        case .sidebar, .arrowLeft, .chevronLeft, .chevronRight, .chevronsLeft, .reply: true
+        default: false
+        }
+    }
 
     /// UIKit controls and system menus use a template so the same drawing follows the current tint.
     @MainActor private static let templates = NSCache<NSString, UIImage>()
@@ -26,7 +32,8 @@ extension MossIcon {
             context.addPath(outline.cgPath)
             context.strokePath()
         }
-        let result = image.withRenderingMode(.alwaysTemplate)
+        let tinted = image.withRenderingMode(.alwaysTemplate)
+        let result = mirrored ? tinted.imageFlippedForRightToLeftLayoutDirection() : tinted
         Self.templates.setObject(result, forKey: key)
         return result
     }
@@ -52,7 +59,7 @@ extension Menu where Label == SwiftUI.Label<Text, Image> {
     }
 }
 
-/// A decorative drawing at the surrounding text scale. Its control still owns its label and target.
+/// A square drawing at the surrounding text scale. The control owns its label and target.
 struct MossGlyph: View {
     private let icon: MossIcon
     @ScaledMetric private var side: CGFloat
@@ -64,9 +71,10 @@ struct MossGlyph: View {
 
     var body: some View {
         let ratio = side / MossIcon.gridSize
-        icon.outline.applying(CGAffineTransform(scaleX: ratio, y: ratio))
-            .stroke(style: StrokeStyle(lineWidth: MossIcon.stroke * ratio, lineCap: .round, lineJoin: .round))
+        let drawing = icon.outline.applying(CGAffineTransform(scaleX: ratio, y: ratio))
+        drawing.stroke(style: StrokeStyle(lineWidth: MossIcon.stroke * ratio, lineCap: .round, lineJoin: .round))
+            .background { if icon == .stop { drawing.fill() } }
             .frame(width: side, height: side)
-            .flipsForRightToLeftLayoutDirection(icon == .sidebar)
+            .flipsForRightToLeftLayoutDirection(icon.mirrored)
     }
 }

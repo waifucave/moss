@@ -21,14 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Assignment
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -80,11 +72,11 @@ object Controls {
 
 /** A level's own icon, the same on the button in the composer and in the sheet (no colour: the palette stays neutral). */
 fun PermissionLevel.icon(): ImageVector = when (this) {
-    PermissionLevel.ReadOnly -> Icons.Outlined.Visibility
-    PermissionLevel.Ask -> Icons.Outlined.PanTool
+    PermissionLevel.ReadOnly -> MossIcon.Eye.vector
+    PermissionLevel.Ask -> MossIcon.Hand.vector
     PermissionLevel.AskRisky -> MossIcon.Shield.vector
-    PermissionLevel.AcceptEdits -> Icons.Outlined.Assignment
-    PermissionLevel.Automatic -> Icons.Outlined.Bolt
+    PermissionLevel.AcceptEdits -> MossIcon.Clipboard.vector
+    PermissionLevel.Automatic -> MossIcon.Bolt.vector
 }
 
 /** The model and its effort, as the lower row shows them: the model plain (faded at its end when it is too long), the effort beside it in grey. */
@@ -118,7 +110,7 @@ fun LevelButton(level: PermissionLevel?, computer: String?, onClick: () -> Unit)
         Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = level?.title ?: PermissionLevel.followsLine(computer) }.testTag("composer-level"),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Outlined.Shield, null, tint = if (level != null) codeAccent() else c.text, modifier = Modifier.size(24.dp)) }
+    ) { Icon(MossIcon.ShieldPlain.vector, null, tint = if (level != null) codeAccent() else c.text, modifier = Modifier.size(24.dp)) }
 }
 
 /** What is drawn over the composer for the open control: the slider's panel above it, or a bottom sheet. Nothing when none is open. */
@@ -137,7 +129,7 @@ fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         TextButton(onClick = { onOpen(Controls.MODEL) }, modifier = Modifier.testTag("open-advanced")) {
                             Text(listOfNotNull(group?.base?.shortName ?: group?.title ?: "Advanced", offers?.effort?.let { ModelGroup.shown(it) }).joinToString(" "))
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Advanced")
+                            Icon(MossIcon.ChevronRight.vector, "Advanced")
                         }
                         EffortSlider(offers?.efforts.orEmpty(), offers?.effort) { scope.launch { model.setEffort(it) } }
                     }
@@ -239,12 +231,12 @@ private fun AdvancedChoice(title: String, names: List<String>, index: Int, selec
             Text(title, style = MossType.body)
             Spacer(Modifier.width(14.dp))
             NameText(names.getOrNull(index).orEmpty(), MossType.body, c.secondary, Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary)
+            Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
         }
         DropdownMenu(open, { open = false }) {
             names.forEachIndexed { i, name ->
                 DropdownMenuItem({ Text(name) }, { open = false; if (i != index) select(i) },
-                    trailingIcon = { if (i == index) Icon(Icons.Filled.Check, null) })
+                    trailingIcon = { if (i == index) Icon(MossIcon.Check.vector, null) })
             }
         }
     }
@@ -272,7 +264,7 @@ private fun SheetRow(title: String, detail: String?, selected: Boolean, tag: Str
             Text(title, style = MossType.body, color = c.text)
             if (detail != null) Text(detail, style = MossType.line, color = c.secondary)
         }
-        if (selected) Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.padding(start = 8.dp).size(22.dp))
+        if (selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.padding(start = 8.dp).size(22.dp))
     }
 }
 
@@ -315,7 +307,7 @@ private fun ConfirmSheet(model: ConversationModel, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     BottomSheet(null, "confirm-sheet", back) {
         Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(Icons.Outlined.Bolt, null, tint = c.text, modifier = Modifier.size(40.dp))
+            Icon(MossIcon.Bolt.vector, null, tint = c.text, modifier = Modifier.size(40.dp))
             Text(PermissionLevel.CONFIRM_TITLE, style = MossType.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             Text(PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

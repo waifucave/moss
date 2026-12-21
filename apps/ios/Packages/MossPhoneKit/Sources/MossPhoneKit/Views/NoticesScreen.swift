@@ -8,11 +8,11 @@ struct NoticesRow: View {
         let unseen = model.unseen
         Button(action: onOpen) {
             HStack(spacing: 13) {
-                Image(systemName: "info.circle").font(.title3).foregroundStyle(.secondary).frame(width: 48)
+                MossGlyph(.info, size: 22).foregroundStyle(.secondary).frame(width: 48)
                 Text(NoticeWords.row).font(.body.weight(.semibold))
                 Spacer(minLength: 8)
                 if unseen > 0 { Text(NoticeWords.unseen(unseen)).font(.subheadline).foregroundStyle(Theme.waitingText) }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                MossGlyph(.chevronRight, size: 15).foregroundStyle(.tertiary)
             }
             .padding(.vertical, 13)
             .contentShape(Rectangle())
@@ -46,7 +46,7 @@ struct NoticesSheet: View {
                     }
                 }
             }
-            .overlay { if model.notices.isEmpty { ContentUnavailableView(NoticeWords.title, systemImage: "info.circle") } }
+            .overlay { if model.notices.isEmpty { ContentUnavailableView { Label(NoticeWords.title, moss: .info, size: 48) } } }
             .navigationTitle(NoticeWords.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

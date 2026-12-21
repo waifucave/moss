@@ -14,9 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.*
@@ -72,7 +69,7 @@ fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () 
         },
         actions = {
             if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
-            RoundButton(Icons.Filled.Add, plusLabel, onClick = onPlus)
+            RoundButton(MossIcon.Plus.vector, plusLabel, onClick = onPlus)
         },
     )
 }
@@ -154,7 +151,7 @@ fun UnreachableNotice(computer: String?, since: Long?, onRetry: () -> Unit, modi
     val now = nowMs()
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.WifiOff, null, tint = c.text, modifier = Modifier.size(20.dp))
+            Icon(MossIcon.WifiOff.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text("Can't reach ${computer ?: "your environment"}", style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
         }

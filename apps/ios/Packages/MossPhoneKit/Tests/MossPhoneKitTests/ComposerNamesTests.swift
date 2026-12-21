@@ -17,30 +17,26 @@ final class ComposerNamesTests: XCTestCase {
         XCTAssertEqual(DynamicTypeSize(ComposerMetrics.fieldCapCategory), ComposerMetrics.fieldCap)
     }
 
-    /// A symbol as the composer draws it: its font's size at the size category, then the symbol scale.
-    private func glyph(_ name: String, style: UIFont.TextStyle, weight: UIFont.Weight, scale: UIImage.SymbolScale, category: UIContentSizeCategory) -> CGSize {
-        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits(category))
-        let config = UIImage.SymbolConfiguration(font: UIFont.systemFont(ofSize: font.pointSize, weight: weight), scale: scale)
-        return UIImage(systemName: name, withConfiguration: config)?.size ?? .zero
+    /// Measure the actual vector view at the composer's Dynamic Type cap.
+    private func glyph(_ icon: MossIcon, size: CGFloat, relativeTo style: Font.TextStyle, category: UIContentSizeCategory) -> CGSize {
+        let renderer = ImageRenderer(content: MossGlyph(icon, size: size, relativeTo: style)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .environment(\.dynamicTypeSize, DynamicTypeSize(category) ?? .large))
+        return renderer.uiImage?.size ?? .zero
     }
 
     func testTheIconsStayInsideTheirSlotsAtEverySize() {
         for size in sizes {
-            let c = capped(size, at: ComposerMetrics.iconCapCategory)
-            // Both the plus and the kit's microphone leave room in the same 36 pt slot.
-            let plus = glyph("plus", style: .callout, weight: .medium, scale: .large, category: c)
-            let mic = ImageRenderer(content: MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .callout)
-                .dynamicTypeSize(...ComposerMetrics.iconCap)
-                .environment(\.dynamicTypeSize, DynamicTypeSize(size) ?? .large))
-            let drawn = mic.uiImage?.size ?? .zero
-            for (name, g) in [("plus", plus), ("mic", drawn)] {
-                XCTAssertGreaterThan(min(g.width, g.height), 0, name)
-                XCTAssertLessThanOrEqual(max(g.width, g.height), ComposerMetrics.iconSlot * 0.85, "\(name) at \(size.rawValue): \(g)")
+            for (icon, side) in [(MossIcon.plus, ComposerMetrics.attachmentSize), (.microphone, ComposerMetrics.microphoneSize)] {
+                let g = glyph(icon, size: side, relativeTo: .callout, category: size)
+                XCTAssertGreaterThan(min(g.width, g.height), 0, icon.rawValue)
+                XCTAssertLessThanOrEqual(max(g.width, g.height), ComposerMetrics.iconSlot * 0.85, "\(icon) at \(size.rawValue): \(g)")
             }
-            // Send, stop and the voice orb sit in a dark circle (36 pt, the orb 34): the glyph stays well inside it.
-            for (name, weight) in [("arrow.up", UIFont.Weight.semibold), ("stop.fill", .semibold), ("waveform", .bold)] {
-                let g = glyph(name, style: .body, weight: weight, scale: .medium, category: c)
-                XCTAssertLessThanOrEqual(max(g.width, g.height), 34 * 0.75, "\(name) at \(size.rawValue): \(g)")
+            // Send, stop and the voice orb sit in a dark circle (36 pt, the orb 34).
+            for icon: MossIcon in [.arrowUp, .stop, .waveform] {
+                let g = glyph(icon, size: ComposerMetrics.actionSize, relativeTo: .body, category: size)
+                XCTAssertGreaterThan(min(g.width, g.height), 0, icon.rawValue)
+                XCTAssertLessThanOrEqual(max(g.width, g.height), 34 * 0.75, "\(icon) at \(size.rawValue): \(g)")
             }
         }
     }

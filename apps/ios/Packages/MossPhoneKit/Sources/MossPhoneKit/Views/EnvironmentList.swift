@@ -50,7 +50,7 @@ struct EnvironmentList: View {
                             Spacer()
                             if first.root != nil {
                                 Button { compose(first) } label: {
-                                    Image(systemName: "square.and.pencil").frame(width: 44, height: 44)
+                                    MossGlyph(.edit, size: 22).frame(width: 44, height: 44)
                                 }
                                 .accessibilityLabel("New session in " + first.project + " on " + first.computer)
                             }

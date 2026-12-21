@@ -86,7 +86,7 @@ struct SessionsSidebar: View {
                 .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", systemImage: "chevron.backward") {
+                        Button("Back", moss: .chevronLeft) {
                             if archived { archived = false; query = "" } else { onClose() }
                         }
                             .accessibilityIdentifier("sessions-back")
@@ -94,8 +94,8 @@ struct SessionsSidebar: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", systemImage: "square.and.pencil", action: onNew)
-                                Button("New project", systemImage: "person.2.badge.plus", action: onNewProject)
+                                Button("New session", moss: .edit, action: onNew)
+                                Button("New project", moss: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
                             Button("Search", moss: .search) { searching = true }
@@ -106,7 +106,7 @@ struct SessionsSidebar: View {
                             if let onSwitchHost, hosts.count > 1 {
                                 Section("Environments") {
                                     ForEach(hosts) { host in
-                                        Button(host.name, systemImage: host.isActive ? "checkmark" : "desktopcomputer") {
+                                        Button(host.name, moss: host.isActive ? .check : .monitor) {
                                             onSwitchHost(host)
                                         }
                                         .disabled(host.isActive)
@@ -115,16 +115,16 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
-                                Button(archived ? "Sessions" : "Archived", systemImage: "archivebox") {
+                                Button(archived ? "Sessions" : "Archived", moss: .archive) {
                                     archived.toggle()
                                     selected = nil
                                     query = ""
                                 }
-                                Button("Add an environment", systemImage: "link.badge.plus", action: onAddEnvironment)
-                                Button("Settings", systemImage: "gearshape", action: onSettings)
+                                Button("Add an environment", moss: .linkAdd, action: onAddEnvironment)
+                                Button("Settings", moss: .gear, action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label("Session list actions", systemImage: "ellipsis") }
+                        } label: { Label("Session list actions", moss: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
@@ -153,7 +153,7 @@ struct SessionsSidebar: View {
             HStack(spacing: 6) {
                 if name != nil {
                     if online { Circle().fill(.green).frame(width: 6, height: 6) }
-                    Image(systemName: "laptopcomputer").font(.subheadline)
+                    MossGlyph(.laptop, size: 20)
                 }
                 Text(name ?? "All").font(.body.weight(.medium))
             }
@@ -204,7 +204,7 @@ struct SessionsSidebar: View {
                         ForEach(projects) { group in
                             if let lead = group.lead {
                                 Button { onPick(lead) } label: {
-                                    Label(group.project.name, systemImage: "person.3")
+                                    Label(group.project.name, moss: .people)
                                         .font(.body.weight(.medium)).fadesWhenLong(alwaysFade: true)
                                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                                 }
@@ -250,8 +250,8 @@ struct SessionsSidebar: View {
         } label: {
             HStack {
                 SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true)
-                if archived { Label("Restore", systemImage: "arrow.uturn.backward").font(.callout) }
-                else if row.pinned == true { Image(systemName: "pin.fill").foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
+                if archived { Label("Restore", moss: .restore).font(.callout) }
+                else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }
         }
         .buttonStyle(.plain).padding(.horizontal, 24)
@@ -275,7 +275,7 @@ struct SessionsSidebar: View {
             Spacer(minLength: 0)
             if let row = group.sessions.first, let root = row.root, !root.isEmpty {
                 Button { onProject(row) } label: {
-                    Image(systemName: "square.and.pencil").foregroundStyle(Theme.subtle)
+                    MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle)
                         .frame(width: 44, height: 44)
                 }.buttonStyle(.plain).accessibilityLabel("New session in " + group.project)
             }

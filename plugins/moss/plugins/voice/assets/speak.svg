@@ -1,1 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><title>Speak</title><style>path{stroke:#6B6B6B}@media (prefers-color-scheme:dark){path{stroke:#9E9E9E}}</style><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round">
+  <style>path{stroke:#6B6B6B}@media(prefers-color-scheme:dark){path{stroke:#9E9E9E}}</style>
+  <path d="M5.65 8.65 H7.25 L12.6 3.85 V20.15 L7.25 15.35 H5.65 Q3.3 15.35 3.3 13 V11 Q3.3 8.65 5.65 8.65 Z M16.1 8.8 Q18.45 12 16.1 15.2 M18.65 5.6 Q23.1 12 18.65 18.4" />
+</svg>

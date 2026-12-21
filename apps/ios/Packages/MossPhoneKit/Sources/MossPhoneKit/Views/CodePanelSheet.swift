@@ -38,7 +38,7 @@ private struct SessionChangesList: View {
         Group {
             if let response {
                 if response.files.isEmpty {
-                    ContentUnavailableView(response.notice ?? "No changes", systemImage: "doc.on.doc")
+                    ContentUnavailableView { Label(response.notice ?? "No changes", moss: .copy, size: 48) }
                 } else {
                     List {
                         if let notice = response.notice { Text(notice).foregroundStyle(Theme.subtle) }
@@ -52,7 +52,7 @@ private struct SessionChangesList: View {
                                         Text("\(file.status.capitalized)   +\(file.added)  −\(file.removed)")
                                             .font(.caption.monospacedDigit()).foregroundStyle(Theme.subtle)
                                     }
-                                } icon: { Image(systemName: AttachmentSymbol.forName(file.path)) }
+                                } icon: { MossGlyph(AttachmentSymbol.forName(file.path)) }
                             }
                             .accessibilityLabel(file.path)
                             .accessibilityValue("\(file.status), \(file.added) added, \(file.removed) removed")
@@ -61,7 +61,7 @@ private struct SessionChangesList: View {
                     }
                 }
             } else if failed {
-                ContentUnavailableView("Couldn’t load changes", systemImage: "exclamationmark.triangle")
+                ContentUnavailableView { Label("Couldn’t load changes", moss: .warning, size: 48) }
             } else { ProgressView("Loading changes") }
         }
         .task {
@@ -132,7 +132,7 @@ private struct SessionFolder: View {
                             } label: { Label(item.name, moss: .folder).fadesWhenLong(wrapLines: 1) }
                         } else {
                             Button { selection = item.name } label: {
-                                Label(item.name, systemImage: AttachmentSymbol.forName(item.name)).fadesWhenLong(wrapLines: 1)
+                                Label(item.name, moss: AttachmentSymbol.forName(item.name)).fadesWhenLong(wrapLines: 1)
                             }
                         }
                     }
@@ -144,7 +144,7 @@ private struct SessionFolder: View {
                 }
                 .disabled(loading)
             } else if failed {
-                ContentUnavailableView("Couldn’t open folder", systemImage: "folder.badge.questionmark")
+                ContentUnavailableView { Label("Couldn’t open folder", moss: .folderHelp, size: 48) }
             } else { ProgressView("Loading files") }
         }
         .task { if entries == nil { await load(0) } }

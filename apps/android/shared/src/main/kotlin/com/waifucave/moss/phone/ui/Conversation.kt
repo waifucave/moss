@@ -18,17 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.outlined.ArrowCircleDown
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -413,7 +402,7 @@ fun ConversationScreen(
                 Column(Modifier.fillMaxWidth().then(if (bot == null) Modifier else Modifier.background(c.background)).padding(bottom = LocalTabSpace.current).testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+                            Icon(MossIcon.Alert.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(e, style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
                             if (model.failedSend != null) {
@@ -576,15 +565,15 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
         Box {
-            RoundButton(Icons.Filled.MoreHoriz, "Session actions") { menu = true }
+            RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
             DropdownMenu(menu, { menu = false }) {
-                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(Icons.Filled.Add, null) },
+                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
                     DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") }, { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text("Rename") }, { menu = false; action = CodeAction.Rename })
                 }
-                DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = {
+                DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
@@ -659,7 +648,7 @@ internal fun MessageRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Reply, null, tint = c.secondary, modifier = Modifier.size(12.dp))
+                    Icon(MossIcon.Reply.vector, null, tint = c.secondary, modifier = Modifier.size(12.dp))
                     FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
                 }
             }
@@ -718,11 +707,11 @@ internal fun MessageRow(
                         IconButton(onClick = {
                             context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", message.text))
-                        }) { Icon(Icons.Outlined.ContentCopy, "Copy answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        }) { Icon(MossIcon.Copy.vector, "Copy answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, "Share answer"))
-                        }) { Icon(Icons.Outlined.Share, "Share answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
                         Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = c.secondary)
                     }
                 }
@@ -806,7 +795,7 @@ private fun FileCard(file: ChatFile) {
             Text(file.detail, style = MossType.footnote, color = c.secondary)
         }
         Spacer(Modifier.width(20.dp))
-        Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+        Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -849,11 +838,11 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                         .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (f.picture) Icons.Outlined.Image else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
                     NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
-                    if (available) Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                 }
             }
         }
@@ -908,7 +897,7 @@ private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
         .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
         .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (nested) Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
+        if (nested) Icon(if (open) MossIcon.ChevronDown.vector else MossIcon.ChevronRight.vector,
             if (open) "Collapse actions" else "Show actions", tint = c.secondary)
         else if (action.depth > 0) Spacer(Modifier.width(24.dp))
         NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))

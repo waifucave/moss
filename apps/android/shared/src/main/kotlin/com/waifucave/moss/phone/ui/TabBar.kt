@@ -14,12 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -234,7 +228,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                         modifier = Modifier.fillMaxWidth().testTag("bar-search").semantics { contentDescription = "Search sessions" })
                 }
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear search", tint = c.secondary) }
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(MossIcon.Close.vector, "Clear search", tint = c.secondary) }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (!searching) {
@@ -265,7 +259,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                                 NameText(row.title ?: "Untitled", MossType.line, c.text, Modifier.testTag("name"))
                                 Text(barDetail(row, withState = true), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Icon(Icons.Outlined.AddCircleOutline, null, tint = if (model.isFull) c.tertiary else c.text)
+                            Icon(MossIcon.PlusCircle.vector, null, tint = if (model.isFull) c.tertiary else c.text)
                         }
                     }
                 }
@@ -286,9 +280,9 @@ private fun BarEditRow(item: BarItem, model: TabBarModel) {
                 Text(barDetail(item.row), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(Icons.Outlined.ArrowUpward, "Move ${item.row.title ?: "Untitled"} up") }
-        IconButton(onClick = { model.move(item.id, 1) }, enabled = model.canMove(item.id, 1)) { Icon(Icons.Outlined.ArrowDownward, "Move ${item.row.title ?: "Untitled"} down") }
-        IconButton(onClick = { model.remove(item.id) }) { Icon(Icons.Outlined.RemoveCircleOutline, "Remove ${item.row.title ?: "Untitled"} from the bar") }
+        IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(MossIcon.ArrowUp.vector, "Move ${item.row.title ?: "Untitled"} up") }
+        IconButton(onClick = { model.move(item.id, 1) }, enabled = model.canMove(item.id, 1)) { Icon(MossIcon.ArrowDown.vector, "Move ${item.row.title ?: "Untitled"} down") }
+        IconButton(onClick = { model.remove(item.id) }) { Icon(MossIcon.MinusCircle.vector, "Remove ${item.row.title ?: "Untitled"} from the bar") }
     }
 }
 

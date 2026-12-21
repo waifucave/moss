@@ -165,7 +165,7 @@ public struct ScreenWatchScreen: View {
                         .accessibilityIdentifier("screen-direct-touch")
                     Spacer()
                     Button { typing.toggle() } label: {
-                        Label(typing ? "Hide keyboard" : "Keyboard", systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard")
+                        Label(typing ? "Hide keyboard" : "Keyboard", moss: typing ? .hideKeyboard : .keyboard)
                     }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                     .accessibilityIdentifier("screen-keyboard")
