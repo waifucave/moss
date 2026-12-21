@@ -206,7 +206,9 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__diffstat {
   flex: 1 1 160px;
-  min-width: 0;
+  /* Keep room for the 16 px icon, five 11 px gaps and insets, the signed counts and a short branch.
+     When that won't fit next to Create PR, the action wraps and this row takes the whole card. */
+  min-width: min(100%, calc(71px + 18ch));
 }
 
 .cl-session__added {

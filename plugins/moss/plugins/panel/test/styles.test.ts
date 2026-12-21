@@ -63,6 +63,7 @@ describe("side cards give a name the room, then wrap, never an ellipsis (docs/br
     expect(decl(".cl-session__removed", "flex")).toBe("none");
     expect(decl(".cl-session__changes", "flex-wrap")).toBe("wrap");
     expect(decl(".cl-session__diffstat", "flex")).toBe("1 1 160px");
+    expect(decl(".cl-session__diffstat", "min-width")).toBe("min(100%, calc(71px + 18ch))");
     expect([decl(".cl-session__button", "flex"), decl(".cl-session__button", "max-width")]).toEqual(["none", "100%"]);
   });
 });
