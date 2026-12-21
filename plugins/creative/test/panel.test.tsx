@@ -1,4 +1,4 @@
-// The panels with the SDK's fakes: the download card ("Get the editor" until the pinned zip is on disk), the starting state,
+// The panels with the SDK's fakes: the bundled start (no download, no press), the starting state,
 // the header per editor, the unsaved dot (and the hold it puts on the shell's close prompt), the .svg sheet, the preview.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -47,79 +47,56 @@ function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ b
   });
 }
 
-describe("each panel shows 'Get the editor' until its pinned zip is on disk", () => {
+describe("each bundled panel starts its editor with no download and no press", () => {
   for (const app of [vector, pdf]) {
-    test(`${app.title}: while the download's status is unanswered the panel says Starting, with no button; once it answers absent the button appears; ready starts the editor`, async () => {
+    test(`${app.title}: while its bundled build's manifest is unanswered the panel says Starting, with no button and no download consulted; once it answers, the editor starts from the bundled base`, async () => {
       const a = api(app, { state: "absent", size: app.size });
-      let answer!: (s: DownloadStatus) => void;
-      (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
+      (a.downloads as { status: unknown }).status = () => { throw new Error("a bundled editor is never downloaded"); };
       const editor = new StubEditor(app);
-      const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
-      await act(() => settle());
-      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
-      expect(screen.getByText(`Starting ${app.title}…`)).toBeTruthy();
-      expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-checking");
-      await act(async () => { answer({ state: "absent", size: app.size }); await settle(); });
-      expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
-      expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-absent");
+      let answer!: (r: Response) => void;
+      const manifest = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>((r) => (answer = r))) as unknown as typeof fetch);
+      try {
+        const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+        await act(() => settle());
+        expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+        expect(screen.getByText(`Starting ${app.title}…`)).toBeTruthy();
+        expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-checking");
+        await act(async () => { answer(Response.json({ editor: app.id, version: app.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" })); await settle(); });
+        expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+        expect(editor.started).toEqual([`/_p/creative/editors/${app.id}-web/`]);
+        // The starting state is shown while the editor starts (Vector: its API takes a while to appear).
+        expect(document.querySelector("[data-creative-starting]")?.textContent).toContain(`Starting ${app.title}`);
+        await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
+        expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
+        // Vector never saves in place: it has no plain Save; PDF has one.
+        expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(app.inPlace.length > 0);
+        expect(document.querySelector(`[data-creative-panel=${app.id}]`)?.getAttribute("data-creative-state")).toBe("ready");
+      } finally { manifest.mockRestore(); }
     });
-    test(`${app.title}: a download that is already there never shows the button: checking goes straight to starting`, async () => {
+    test(`${app.title}: a build of MOSS missing its bundled editor says so, with no button`, async () => {
       const a = api(app, { state: "absent", size: app.size });
-      let answer!: (s: DownloadStatus) => void;
-      (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
-      const editor = new StubEditor(app);
-      render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
-      await act(() => settle());
-      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
-      await act(async () => { answer({ state: "ready", size: app.size, base: `/_x/creative/${app.id}/` }); await settle(); });
-      expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
-      expect(editor.started).toEqual([`/_x/creative/${app.id}/`]);
-    });
-    test(`${app.title}: the card with its size, source and credit; the press fetches; the editor then starts from the download's base`, async () => {
-      let finish!: (v: { base: string }) => void;
-      const a = api(app, { state: "absent", size: app.size }, () => new Promise((r) => (finish = r)));
-      const editor = new StubEditor(app);
-      render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
-      await act(() => settle());
-      expect(screen.getByRole("heading", { name: app.title })).toBeTruthy();
-      expect(screen.getByText(new RegExp(`from ${app.source.replace(/\./g, "\\.")}`))).toBeTruthy();
-      expect(screen.getByText(new RegExp(`Based on ${app.editor} ${app.version.replace(/\./g, "\\.")} by the ArtCraft team`))).toBeTruthy();
-      expect(editor.started).toEqual([]);
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get the editor" })); await settle(); });
-      await act(async () => { finish({ base: `/_x/creative/${app.id}/` }); await settle(); });
-      expect(editor.started).toEqual([`/_x/creative/${app.id}/`]);
-      // The starting state is shown while the editor starts (Vector: its API takes a while to appear).
-      expect(document.querySelector("[data-creative-starting]")?.textContent).toContain(`Starting ${app.title}`);
-      await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
-      expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
-      // Vector never saves in place: it has no plain Save; PDF has one.
-      expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(app.inPlace.length > 0);
-      expect(document.querySelector(`[data-creative-panel=${app.id}]`)?.getAttribute("data-creative-state")).toBe("ready");
+      const manifest = spyOn(globalThis, "fetch").mockResolvedValue(new Response("no", { status: 404 }));
+      try {
+        const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={new StubEditor(app)} /></TestLayer>);
+        await act(() => settle());
+        expect(screen.getByRole("alert").textContent).toBe(`This build of MOSS is missing the ${app.title} editor.`);
+        expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+        expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-unbundled");
+      } finally { manifest.mockRestore(); }
     });
   }
-
-  test("an editor already downloaded starts with no press; a failed download says why", async () => {
-    const editor = new StubEditor(pdf);
-    const a = api(pdf, { state: "ready", size: pdf.size, base: "/_x/creative/pdfcraft/" });
-    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={pdf} editor={editor} /></TestLayer>);
-    await act(() => settle());
-    expect(editor.started).toEqual(["/_x/creative/pdfcraft/"]);
-    cleanup();
-    const b = api(vector, { state: "failed", size: vector.size, error: "the archive's SHA-256 isn't the pinned one" });
-    render(<TestLayer runtime={runtimeWith({ api: () => b })} pluginId="creative"><CreativePanel app={vector} editor={new StubEditor(vector)} /></TestLayer>);
-    await act(() => settle());
-    expect(screen.getByRole("alert").textContent).toContain("isn't the pinned one");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-  });
 });
 
 describe("the unsaved dot follows the editor's report", () => {
   test("shown while the editor says dirty, gone when it says clean", async () => {
     const editor = new StubEditor(pdf);
     const a = api(pdf, { state: "ready", size: pdf.size, base: "/_x/creative/pdfcraft/" });
-    render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={pdf} editor={editor} /></TestLayer>);
-    await act(() => settle());
+    const manifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ editor: pdf.id, version: pdf.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" }));
+    try {
+      render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={pdf} editor={editor} /></TestLayer>);
+      await act(() => settle());
+    } finally { manifest.mockRestore(); }
     await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
     expect(document.querySelector("[data-creative-dirty]")).toBeNull();
     await act(async () => { editor.dirty = true; editor.tell(); await settle(); });
@@ -171,6 +148,8 @@ describe("how each editor starts", () => {
     expect(q.get("mount")).toBe("tok123");
     expect(q.has("control")).toBe(true);
     expect(editor.canvas.getAttribute("data-host")).toBe("page");
+    expect(editor.canvas.getAttribute("data-chrome")).toBe("none");
+    expect(editor.canvas.getAttribute("data-command-key")).toMatch(/^(Cmd|Ctrl)$/);
   });
 
   test("without downloads.import there is no loader", () => {

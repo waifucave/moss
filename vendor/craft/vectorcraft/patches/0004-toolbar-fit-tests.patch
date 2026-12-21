@@ -1,0 +1,72 @@
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 78cc3be..7fbd67b 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -111,6 +111,8 @@ use tests::{
+ mod testing;
+ #[cfg(test)]
+ mod tests;
++#[cfg(test)]
++mod moss_toolbar_fit_tests;
+ 
+ use std::collections::HashMap;
+ use std::sync::mpsc::Receiver;
+diff --git a/crates/ui-egui/src/moss_toolbar_fit_tests.rs b/crates/ui-egui/src/moss_toolbar_fit_tests.rs
+new file mode 100644
+index 0000000..c0abeac
+--- /dev/null
++++ b/crates/ui-egui/src/moss_toolbar_fit_tests.rs
+@@ -0,0 +1,53 @@
++//! MOSS: the window's controls sit inside the panel at every width MOSS gives an editor
++//! (its column minimum 360, the 460 drawer, 700, and every 20 px up to 2000): nothing an editor
++//! draws hangs past the panel's edge, in the hosted page or out of it.
++
++use egui::accesskit::Role;
++use egui::{Pos2, Rect, vec2};
++use serde_json::json;
++
++use crate::{VectorcraftApp, testing};
++
++fn app_with_doc() -> VectorcraftApp {
++    let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), crate::Services::default());
++    app.run("file.new", json!({})).unwrap();
++    app
++}
++
++/// The panel widths MOSS gives an editor.
++fn widths() -> Vec<f32> {
++    let mut w = vec![360.0, 460.0, 700.0];
++    w.extend((360..=2000).step_by(20).map(|x| x as f32));
++    w
++}
++
++#[test]
++fn every_control_sits_inside_the_panel_at_every_width() {
++    for w in widths() {
++        let mut app = app_with_doc();
++        let ctx = testing::ui_context();
++        ctx.enable_accesskit();
++        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, 900.0))), ..Default::default() };
++        let mut nodes_seen = 0usize;
++        for _ in 0..3 {
++            let out = testing::part_frame(&mut app, &ctx, raw.clone(), |app, ui| {
++                app.ui(ui);
++            });
++            if let Some(update) = &out.platform_output.accesskit_update {
++                for (_, node) in &update.nodes {
++                    if node.role() != Role::Button {
++                        continue;
++                    }
++                    let Some(b) = node.bounds() else { continue };
++                    if b.x1 <= b.x0 || b.y1 <= b.y0 {
++                        continue;
++                    }
++                    nodes_seen += 1;
++                    assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
++                        "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), b.x0, b.y0, b.x1, b.y1);
++                }
++            }
++        }
++        assert!(nodes_seen > 0, "canvas {w}: no controls were drawn");
++    }
++}

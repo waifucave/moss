@@ -593,7 +593,7 @@ describe("the bot's tools", () => {
   test("the read-only ones answer honestly with no panel or no editor, and start nothing", async () => {
     const none = await libraryWorld({ downloaded: false, waitReady: false });
     const status = await none.tool("LibraryStatus", {});
-    expect(status.text).toContain("not downloaded yet");
+    expect(status.text).toContain("editor bundled with MOSS");
     expect(status.text).toContain("backed up: not yet");
     expect(status.error).toBe(false);
     const list = await none.tool("LibraryList", {});

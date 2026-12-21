@@ -2458,7 +2458,7 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
-      - name: Design's web build from the Creative plugin's pinned release
+      - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
@@ -2676,7 +2676,7 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
-      - name: Design's web build from the Creative plugin's pinned release
+      - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
 
@@ -2907,7 +2907,7 @@ jobs:
         if: matrix.unit == 'office'
         run: bun scripts/ci/stage-source-builds.ts plugins/office
 
-      - name: Design's web build from the Creative plugin's pinned release
+      - name: The Creative plugin's editor builds from its pinned files
         if: matrix.unit == 'creative'
         run: bun scripts/ci/stage-source-builds.ts plugins/creative
 

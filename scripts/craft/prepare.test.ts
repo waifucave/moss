@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetProblems, cargoPatchSection, craftFontsProblems, gitBlobSha, manifestRows, orderedPatches, pinProblems, readPins, ROOT, webFaces, type Pins } from "./prepare";
+import { assetProblems, cargoPatchSection, craftFontsProblems, embeddedFaces, gitBlobSha, libsPatchesFor, manifestRows, orderedPatches, pinProblems, readPins, ROOT, webFaces, type Pins } from "./prepare";
 import { assetNotice, fontLicences, fontNotice } from "./stage-web";
 
 const tmp = mkdtempSync(join(tmpdir(), "craft-pins-"));
@@ -36,6 +36,36 @@ describe("the pins", () => {
     expect(design.libsRev).toBe("d45308b704a4c60e3538c38294b911ba6fa514f0");
     expect(design.eguiRev).toBe("6121fec2a54fbbb50246b27a59cfcb818e6921f9");
     expect(pinProblems({ ...pins, editors: { ...pins.editors, figcraft: { ...design, libsRev: pins.libs.rev } } }).some((p) => p.startsWith("editors.figcraft.libsRev"))).toBe(true);
+  });
+
+  test("batch 2's editors are pinned at their tags and revs, each with craft-fonts, and opt in to the shared patches it uses", () => {
+    const pins = readPins();
+    const want: Record<string, [string, string, string, string[] | undefined]> = {
+      vectorcraft: ["v0.25.3", "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d", "22334cf00f062aa4a34d8a4a26257e4397f46cb7", ["0002-theme-name.patch"]],
+      pdfcraft: ["v0.23.2", "1955e5635f37405e001a086eb00f06762d3296a7", "9888a585552d872ec94734daf064f96a0a25c41e", undefined],
+      lightcraft: ["v0.22.0", "84fad67b66816941bd8b35adf86f60ec5155413c", "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39", ["0004-lightcraft-names.patch"]],
+    };
+    for (const [id, [tag, commit, libsRev, libsPatches]] of Object.entries(want)) {
+      const e = pins.editors[id]!;
+      expect([e.tag, e.commit, e.libsRev, e.craftFonts], id).toEqual([tag, commit, libsRev, true]);
+      expect(e.libsPatches, id).toEqual(libsPatches);
+      expect(pins.libs.revisions?.[id], id).toBe(libsRev);
+    }
+    // Vector's web shell speaks its own page API, so it takes only the theme-name patch at its rev (the theme-message
+    // and embedded-chrome patches don't apply there); LightCraft's shell is its own too and its rev has no suite
+    // themes, so it takes only the names patch for craft-raw.
+    expect(libsPatchesFor(pins, "vectorcraft")).toEqual(["0002-theme-name.patch"]);
+    expect(libsPatchesFor(pins, "lightcraft")).toEqual(["0004-lightcraft-names.patch"]);
+    expect(libsPatchesFor(pins, "pdfcraft")).toEqual(["0001-web-host-theme-message.patch", "0002-theme-name.patch", "0003-embedded-chrome.patch"]);
+    expect(libsPatchesFor(pins)).toEqual(["0001-web-host-theme-message.patch", "0002-theme-name.patch", "0003-embedded-chrome.patch"]);
+  });
+
+  test("a shared patch named in the default set or an editor's own that isn't in the catalogue is refused, naming it", () => {
+    const pins = readPins();
+    const broken: Pins = { ...pins, libs: { ...pins.libs, apply: [...(pins.libs.apply ?? []), "0099-nope.patch"] }, editors: { ...pins.editors, lightcraft: { ...pins.editors.lightcraft!, libsPatches: ["0098-nope.patch"] } } };
+    const problems = pinProblems(broken);
+    expect(problems).toContain("libs.apply: 0099-nope.patch is not a shared patch in the catalogue");
+    expect(problems).toContain("editors.lightcraft.libsPatches: 0098-nope.patch is not a shared patch in the catalogue");
   });
 
   test("a patch changed by one byte is refused, naming it", () => {
@@ -105,6 +135,10 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
     `Roboto | Regular | fonts/roboto/Roboto.ttf | Latn | OFL-1.1 | fonts/roboto/OFL.txt | ${H} | https://example.invalid/roboto`,
     `Noto Sans CJK SC | Regular | fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf | Hans,Hant | OFL-1.1 | fonts/noto-sans-cjk-sc/OFL.txt | ${H} | x`,
     `Noto Sans Georgian | Regular | fonts/noto-sans-georgian/NotoSansGeorgian.ttf | Geor | OFL-1.1 | fonts/noto-sans-georgian/OFL.txt | ${H} | x`,
+    `BIZ UDPGothic | Regular | fonts/biz/BIZUDP-Gothic.ttf | Jpan | OFL-1.1 | fonts/biz/OFL.txt | ${H} | x`,
+    `Noto Sans Arabic | Regular | fonts/noto-sans-arabic/NotoSansArabic.ttf | Arab | OFL-1.1 | fonts/noto-sans-arabic/OFL.txt | ${H} | x`,
+    `Noto Sans Thai | Regular | fonts/noto-sans-thai/NotoSansThai.ttf | Thai | OFL-1.1 | fonts/noto-sans-thai/OFL.txt | ${H} | x`,
+    `Noto Sans Hebrew | Bold | fonts/noto-sans-hebrew/NotoSansHebrew-Bold.ttf | Hebr | OFL-1.1 | fonts/noto-sans-hebrew/OFL.txt | ${H} | x`,
   ].join("\n");
 
   test("Design is built with craft-fonts at upstream's pinned commit, both manifests pinned", () => {
@@ -126,7 +160,7 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
 
   test("a manifest's faces, with their licence file and SHA-256; a line without a SHA-256 or leaving the checkout is refused", () => {
     const rows = manifestRows(manifest);
-    expect(rows.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Roboto Regular", "Noto Sans CJK SC Regular", "Noto Sans Georgian Regular"]);
+    expect(rows.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Roboto Regular", "Noto Sans CJK SC Regular", "Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Arabic Regular", "Noto Sans Thai Regular", "Noto Sans Hebrew Bold"]);
     expect(rows[0]).toMatchObject({ file: "fonts/inter/Inter-Regular.ttf", licence: "OFL-1.1", licenceFile: "fonts/inter/OFL.txt", sha256: H });
     expect(() => manifestRows("Inter | Regular | fonts/inter/Inter-Regular.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | nohash | x")).toThrow("without a SHA-256");
     expect(() => manifestRows(`Inter | Regular | ../Inter.ttf | Latn | OFL-1.1 | fonts/inter/OFL.txt | ${H} | x`)).toThrow("outside the checkout");
@@ -134,11 +168,20 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
 
   test("a web build embeds Inter, Georgian and Arabic only (no Roboto, no CJK), and ships their OFL texts with a notice", () => {
     const web = webFaces(manifestRows(manifest));
-    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular"]);
+    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
     const licences = fontLicences(web);
-    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt" });
+    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt", "OFL-noto-sans-arabic.txt": "fonts/noto-sans-arabic/OFL.txt" });
     expect(fontNotice({ repo: "storytold/craft-fonts", commit: "c".repeat(40), manifests: {} }, web, licences)).toBe(
-      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt).\n`,
+      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular, Noto Sans Arabic Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt, OFL-noto-sans-arabic.txt).\n`,
     );
+  });
+
+  test("each batch-2 editor embeds its own font crate's faces on the web", () => {
+    const rows = manifestRows(manifest);
+    const names = (id: string) => embeddedFaces(id, rows).map((r) => `${r.family} ${r.style}`);
+    expect(names("figcraft")).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
+    expect(names("vectorcraft")).toEqual(["BIZ UDPGothic Regular"]);
+    expect(names("pdfcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Arabic Regular", "Noto Sans Thai Regular", "Noto Sans Hebrew Bold"]);
+    expect(names("lightcraft")).toEqual(["Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);
   });
 });

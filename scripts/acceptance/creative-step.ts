@@ -1,5 +1,5 @@
-// The Creative plugin (plugins/creative) in the real headless app, on a coding session's tab: its PDF and Vector panels'
-// editors fetched by the ENGINE from their pinned GitHub releases on the person's press ("Get the editor"); a .pdf opened from
+// The Creative plugin (plugins/creative) in the real headless app, on a coding session's tab: its four panels' editors are
+// MOSS's own bundled builds (staged by the workflow), opening with no press and no download; a .pdf opened from
 // the Files panel's preview ("Open in PDF"); a bot in that coding session editing the open document with the creative tools
 // and saving it through MOSS's files; Vector's save rules (an .ai, .eps or .pdf never written in place, an .svg Save as to the
 // same file with its sheet, a Save as .svg that is a real .svg); opening B over an edited A (refused, then with discard,
@@ -7,8 +7,8 @@
 // shell's own "has changes that aren't saved" question. The plugin is one of the repo's top-level plugins, so a source run
 // has it bundled and running with no card; nothing is installed here.
 //
-// The download is the engine's, over the network, so these rows run on GitHub's runners only: off a runner each row says so
-// and skips. Every fact is printed as an evidence line, `creative <os> <fact>=<value>`. Rows say what they assert.
+// The bundled editors are staged into the source run on GitHub's runners only (the workflow stages them), so these rows
+// run there: off a runner each row says so and skips. Every fact is printed as an evidence line, `creative <os> <fact>=<value>`. Rows say what they assert.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,8 +19,8 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 
-export const CREATIVE_PDF_STEP = "creative: the PDF panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
-export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's editor fetched by the engine and started (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
+export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
+export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's bundled editor starts with no press and no download (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
 export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
 export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
@@ -34,7 +34,7 @@ export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
-export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts, the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
+export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's bundled editor starts with no press and no download, empty, and the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
 export const CREATIVE_LIBRARY_CLOSE_STEP = "creative: the library survives a close: the Photo library panel closed and opened again still holds both photos (found by name) and the edit, and shows the sentence no more";
 export const CREATIVE_LIBRARY_EXPORT_STEP = "creative: each export the Photo library offers (.jpg, .png, .tif, .webp) is written to a new path and sniffed by its magic bytes; an export over the source photo's own path is refused with a plain sentence and the photo is byte-identical; an .avif is refused";
 export const CREATIVE_LIBRARY_OPEN_STEP = "creative: the Files panel offers \"Open in Photo library\" for an image while the stock image preview is still shown (no preview of the plugin's for an image); pressing it adds the photo to the library";
@@ -50,7 +50,7 @@ export const FIG_SENTENCE = "a .fig is opened as a copy; save as .figcraft, or e
 
 export const PLUGIN_ID = "creative";
 export const SKIPPED_NO_APP = "creative: this run does not own its app (no restartApp: only a unit's own window can quit and start it again), so the restart rows prove nothing here";
-export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the engine downloads the editors)";
+export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the bundled editors are staged there)";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
 
@@ -241,7 +241,7 @@ async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
-  if (p === DESIGN && first.startsWith("download-")) fail(`Design expected the bundled editor, got ${first}`);
+  if (first.startsWith("download-")) fail(`${p.title} expected the bundled editor, got ${first}`);
   if (first === "download-absent" || first === "download-failed") {
     await pressInLayer(ctx, "Get the editor", `${p.root} button.creative__primary`);
     out(`${p.key} pressed=Get the editor`);
@@ -408,7 +408,7 @@ export async function creativePdfStep(ctx: ExampleCtx): Promise<string> {
     const picture = pictureOf(ctx, shot);
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
-    return `creative ${osName()}: the PDF panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
+    return `creative ${osName()}: the PDF panel's bundled editor started with no press and no download (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
   })();
 }
 
