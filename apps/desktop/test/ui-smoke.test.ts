@@ -265,9 +265,12 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const software = process.platform === "linux" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : [];
     const r = smoke(electron(), [root, ...software], "media", { MOSS_SMOKE_LAYERS: "0", MOSS_SMOKE_DROP: video, MOSS_SMOKE_WAIT_TEXT: "drop:", MOSS_SMOKE_SETTLE_MS: "1000" });
     const frame = (r.facts!.surfaces as { id: string; frames: Frame[] }[]).find((x) => x.id === "media")?.frames.find((x) => x.origin === "moss-plugin://fixture-media");
+    expect(r.facts?.dropPhase, stoppedWhy(r) || r.output).toBe("sent");
+    expect(r.facts?.visibleWindows).toBe(0);
     expect(frame!.text, stoppedWhy(r) || r.output).toContain("drop: dropped.webm read token");
     expect(frame!.text).not.toContain(h);
     const asked = readCalls(r.home).filter((c) => c.event === "request" && c.method === "plugin.grant.add");
+    expect(asked).toHaveLength(1);
     expect(asked[0]!.params).toMatchObject({ pluginId: "fixture-media", kind: "file", access: "read" });
   }, 120_000);
 
