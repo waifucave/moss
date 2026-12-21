@@ -283,11 +283,10 @@ jobs:
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Prepare the client, its sample document and Chromium
+      - name: Prepare Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
         run: |
-          HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$PANEL_ID" "$RUNNER_TEMP/client"
           bash scripts/ci/apt-retry.sh update -qq
           node plugins/moss/plugins/shell/node_modules/playwright/cli.js install --with-deps chromium
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # as in craft-build
@@ -317,6 +316,8 @@ jobs:
               ;;
           esac
           echo "CANVAS_DIST=$PWD/$dist" >> "$GITHUB_ENV"
+      - name: Pair the editor modules with the client and a sample document
+        run: HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$PANEL_ID" "$RUNNER_TEMP/client" "$CANVAS_DIST"
       - name: Open a sample, verify an icon painted and print both appearances
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers

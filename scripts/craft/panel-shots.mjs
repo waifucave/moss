@@ -2,7 +2,7 @@
 // by this job are served. There is no app account or external document in the test.
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "picture-craft")
@@ -10,12 +10,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "pi
 const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/package.json", import.meta.url))("playwright");
 const client = resolve(process.argv[2]);
 const dist = resolve(process.argv[3]);
-const { id, name } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
-const paths = readdirSync(dist);
-const wasm = paths.filter(p => p.startsWith(id) && p.endsWith("_bg.wasm"));
-if (wasm.length !== 1) throw new Error("Expected one wasm file for " + id);
-const files = { wasm: wasm[0], glue: wasm[0].replace(/_bg\.wasm$/, ".js") };
-if (!paths.includes(files.glue)) throw new Error("Missing web module for " + id);
+const { id, name, files } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
 console.log(id, files, "wasm SHA-256", createHash("sha256").update(readFileSync(resolve(dist, files.wasm))).digest("hex"));
 
 const origin = "http://127.0.0.1:8129";

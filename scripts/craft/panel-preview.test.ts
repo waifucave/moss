@@ -4,6 +4,17 @@ import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { panelControls, panelNames, panelSource } from "./panel-icons";
 import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
 import { namedPainter } from "./ui-icons";
+import { previewFiles } from "./panel-sample";
+
+test("the PDF canvas pairs its own modules even beside the OCR worker", () => {
+  const main = ["pdfcraft-web-0a1b.js", "pdfcraft-web-0a1b_bg.wasm"];
+  const worker = ["pdfcraft-ocr-worker-1234_loader.js", "pdfcraft-ocr-worker-1234_bg.wasm"];
+  expect(previewFiles("pdfcraft", [...worker, ...main])).toEqual({ glue: main[0], wasm: main[1] });
+  expect(() => previewFiles("pdfcraft", worker)).toThrow("expected one");
+  expect(() => previewFiles("pdfcraft", [...main, "pdfcraft-web-789c_bg.wasm"])).toThrow("expected one");
+  expect(() => previewFiles("pdfcraft", [main[0]!, "pdfcraft-web-789c_bg.wasm"])).toThrow("mismatched");
+  expect(() => previewFiles("filmcraft", ["filmcraft_web.js"])).toThrow("Missing");
+});
 
 test("the optional canvas pictures have source revisions and motion-aware drawing code for every editor", () => {
   for (const id of panelNames) {
