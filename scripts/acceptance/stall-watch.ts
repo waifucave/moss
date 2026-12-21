@@ -86,6 +86,15 @@ export function linuxThreads(pid: number, ms = 1_000): string {
  *  user); a runner with no gdb gets it from its own package source first (CI only: this runs only where `diagnosing()`). Into `file`;
  *  resolves when done or after 4 minutes. */
 function linuxStacksTo(pid: number, file: string): Promise<void> {
+  // The target may have exited between the missed heartbeat and sampling.
+  // Keep the report, but never start a debugger or a package install for a
+  // vanished PID. Permission errors still take the normal diagnostic path.
+  try { statSync(`/proc/${pid}`); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      try { writeFileSync(file, `Process ${pid} was gone before its threads could be sampled.\n`); } catch { /* the folder is gone */ }
+      return Promise.resolve();
+    }
+  }
   return new Promise((done) => {
     const fds = (() => {
       try {
@@ -100,7 +109,7 @@ function linuxStacksTo(pid: number, file: string): Promise<void> {
     })();
     const sockets = run("sudo", ["-n", "ss", "-xp"], 5_000).split("\n").filter((l) => l.includes(`pid=${pid},`)).map((l) => l.replace(/\s+/g, " ").replace(/users:\(.*$/, "").trim()).slice(0, 60).join("\n");
     const parts = [`threads of ${pid} (busiest first):`, linuxThreads(pid), "", `kernel stack of the main thread (${pid}):`, run("sudo", ["-n", "cat", `/proc/${pid}/stack`], 4_000) || "(none read)", "", `its syscall now (number and arguments): ${run("sudo", ["-n", "cat", `/proc/${pid}/syscall`], 2_000)}`, "", `its open fds by kind: ${fds}`, "", `its unix sockets (ss -xp):`, sockets || "(none listed)"];
-    const children = processTree(pid).split("\n").map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => Number.isFinite(p) && p !== pid).slice(0, 10);
+    const children = processTree(pid).split("\n").map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => Number.isSafeInteger(p) && p > 0 && p !== pid).slice(0, 10);
     const write = (gdb: string): void => { try { writeFileSync(file, `${parts.join("\n")}\n\nnative backtraces (gdb):\n${gdb}\n`); } catch { /* the folder is gone */ } done(); };
     const gdbPath = (): string => run("sh", ["-c", "command -v gdb || true"], 2_000);
     let gdb = gdbPath();

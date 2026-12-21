@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cpuBusy, processTree, runnerState, settleLoad, stallReportsDone, watchAppStall, watchPingLines } from "./stall-watch";
@@ -21,6 +21,10 @@ test("an app whose target list never comes back is reported once, with a report 
     expect(said.filter((l) => l.includes("stalled") && l.startsWith("STALL:"))).toHaveLength(1);
     expect(said.some((l) => l.includes("fine"))).toBe(false);
     expect(readdirSync(dir).filter((f) => f.startsWith("stall-stalled-") && f.endsWith("-1.txt"))).toHaveLength(1);
+    if (process.platform === "linux") {
+      const sample = join(dir, `stall-stalled-${2 ** 22 + 7}-1.sample.txt`);
+      expect(readFileSync(sample, "utf8")).toContain("gone before its threads could be sampled");
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
