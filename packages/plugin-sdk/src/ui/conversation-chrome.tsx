@@ -37,6 +37,11 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     pane.addEventListener("scroll", onScroll, { capture: true, passive: true });
     let observed: Element | null = null;
     let previous = "";
+    const clearBox = () => {
+      for (const key of ["dock-measured", "edge-left", "edge-right", "edge-top", "box-height", "box-width", "log-right"]) {
+        pane.style.removeProperty("--cl-" + key);
+      }
+    };
     // One measurement for the transcript and its blurred lower edge. Keep
     // the scrollport full width (including its scrollbar and hit area).
     const measure = () => {
@@ -57,13 +62,14 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
         previous = geometry;
         pane.style.setProperty("--cl-dock-height", bounds.height + "px");
         if (input) {
+          pane.style.setProperty("--cl-dock-measured", "yes");
           pane.style.setProperty("--cl-edge-left", left + "px");
           pane.style.setProperty("--cl-edge-right", right + "px");
           pane.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
           pane.style.setProperty("--cl-box-height", input.height + "px");
           pane.style.setProperty("--cl-box-width", input.width + "px");
           pane.style.setProperty("--cl-log-right", Math.max(0, right - scrollbar) + "px");
-        }
+        } else clearBox();
         onResize?.();
       }
       if (log) updateEdge(log);
@@ -78,9 +84,8 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       observer.disconnect();
       pane.removeEventListener("scroll", onScroll, true);
       dock.removeAttribute("data-dock-clear");
-      for (const key of ["dock-height", "edge-left", "edge-right", "edge-top", "box-height", "box-width", "log-right"]) {
-        pane.style.removeProperty("--cl-" + key);
-      }
+      pane.style.removeProperty("--cl-dock-height");
+      clearBox();
     };
   }, [enabled, onResize]);
   return ref;

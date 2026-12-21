@@ -372,7 +372,7 @@
 /* The viewport and notice already carry the axis shift. Use the actual
    input bounds, including on windows with a classic scrollbar. Keep the
    pending stack's independent clearances for its title and controls. */
-@container style(--cl-box-width) {
+@container style(--cl-dock-measured: yes) {
   .cl-conv__column, .cl-conv__notice > p {
     width: var(--cl-box-width);
     max-width: none;
