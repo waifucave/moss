@@ -10,6 +10,10 @@ const paths: Record<string, string> = art.paths;
 
 export function editorIcons(id: string): string {
   if (id !== "figcraft" && id !== "gridcraft") throw new Error(`Unknown editor: ${id}`);
+  return enumPainter(mappings[id]);
+}
+
+export function enumPainter(table: Record<string, string | Record<string, string>>): string {
   const patterns = new Map<string, string[]>();
   function map(variant: string, name: string) {
     if (!Object.hasOwn(paths, name)) throw new Error(`Missing MOSS drawing: ${name}`);
@@ -17,7 +21,6 @@ export function editorIcons(id: string): string {
     keys.push(variant);
     patterns.set(name, keys);
   }
-  const table: Record<string, string | Record<string, string>> = mappings[id];
   for (const [variant, target] of Object.entries(table)) {
     if (!/^[A-Z][A-Za-z0-9_]*$/.test(variant)) throw new Error(`Bad icon name: ${variant}`);
     if (typeof target === "string") map(`Icon::${variant}`, target);

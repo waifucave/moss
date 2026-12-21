@@ -145,6 +145,19 @@ It accepts successful builds of the picture job's commit. The runner reads the f
 and stages the web files with the usual per-file checks. Leave the input empty to picture the bundled versions.
 The preview changes only the picture job's checkout.
 
+### Other editor controls
+
+The MOSS buttons around Documents, Slides, Vector, PDF, Photo library, Video and Motion already use the kit.
+The controls inside those seven canvases are compiled into separately downloaded web packages.
+Their recorded control names live in `panel-icons.json`, with the package tags from the plugin manifests.
+The names select the kit's paths. No artwork comes from the packages.
+
+Picture runs with `web_builds` include a `controls` folder for the next builds of these editors.
+It contains one SVG per drawing and a `controls.json` lookup and `moss_icons.rs` per web package.
+Slides, Photo library, Video and Motion use enum variants. Documents, Vector and PDF use named SVGs.
+This export does not modify any installed package. The internal controls need a source build and a new
+download pin before they appear in the app.
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and

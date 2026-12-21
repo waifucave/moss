@@ -168,6 +168,11 @@ jobs:
           [ -f "$out/result.json" ] || { echo "::error::no result.json"; code=1; }
           exit "$code"
 
+      - name: MOSS controls for the downloaded editors
+        if: inputs.web_builds != ''
+        shell: bash
+        run: bun scripts/craft/panel-icons.ts "$RUNNER_TEMP/craft-pictures/controls"
+
       - name: Design release review folder
         if: runner.os == 'Linux' && inputs.editors == 'design'
         env:
