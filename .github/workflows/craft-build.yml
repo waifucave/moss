@@ -39,7 +39,43 @@ env:
   CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
+  # Temporary look-fix derivation (deleted once the patches are saved).
+  b2-look:
+    if: startsWith(inputs.targets, 'b2-look')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: LightCraft look derivation (print patch, cargo check)
+        if: inputs.targets == 'b2-look-light-derive'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
+          git -C .craft-work/lightcraft add -A && git -C .craft-work/lightcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
+          bun scripts/craft/light-diff.ts .craft-work/lightcraft
+          echo "--remaining-lightcraft"
+          grep -rn 'LightCraft' .craft-work/lightcraft/crates .craft-work/lightcraft/apps .craft-work/lightcraft/docs --include='*.rs' --include='*.js' --include='*.md' --include='*.json' 2>/dev/null | grep -v 'target/' | head -20 | cut -c1-260 || true
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/lightcraft add -A
+          git -C .craft-work/lightcraft diff --cached --stat
+          git -C .craft-work/lightcraft diff --cached > /tmp/light-0013.patch
+          wc -l /tmp/light-0013.patch
+          echo "==PATCH-END"
+          (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -20
+
   prepare:
+    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -295,6 +331,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
+    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
