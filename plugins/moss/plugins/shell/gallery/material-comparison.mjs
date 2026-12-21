@@ -98,7 +98,7 @@ async function readPatches({ data, points, brightness }) {
   });
 }
 
-// Look outside the full composer-width strip on both sides. A
+// Look outside the rounded input on both sides and below it. A
 // striped log exposes even a small blur in the empty gutters. Recreate the
 // previous full-width edge as a positive control on the same scroll position.
 async function checkInputEdges(page, name) {
@@ -117,18 +117,20 @@ async function checkInputEdges(page, name) {
       const style = getComputedStyle(column);
       const left = column.getBoundingClientRect().left + parseFloat(style.paddingLeft);
       const right = left + column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      for (const k of ["left", "right", "top"]) {
+      for (const k of ["left", "right", "top", "bottom"]) {
         if (Math.abs(edge[k] - r[k]) > .5) throw new Error(`Input ${k} ${r[k]}, blur ${edge[k]}`);
       }
       if (Math.abs(left - r.left) > 1 || Math.abs(right - r.right) > 1) {
         throw new Error(`Transcript ${left}–${right}, input ${r.left}–${r.right}`);
       }
-      if (Math.abs(edge.bottom - innerHeight) > 1 || Math.abs(log.getBoundingClientRect().bottom - edge.bottom) > 1) {
-        throw new Error("The blurred transcript must reach the bottom of the window");
+      if (Math.abs(log.getBoundingClientRect().bottom - r.bottom) > 1 || r.bottom >= innerHeight) {
+        throw new Error("The transcript must stop at the input, above the footer");
       }
       const x = Math.floor(r.left) - 12, y = Math.floor(r.top) - 4;
       return { clip: { x, y, width: Math.ceil(r.right) + 12 - x, height: innerHeight - y },
-        left: r.left - x, top: r.top - y, width: r.width, bottom: r.bottom - y };
+        left: r.left - x, top: r.top - y, width: r.width, bottom: r.bottom - y,
+        radius: parseFloat(getComputedStyle(field).borderTopLeftRadius),
+        plane: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
     });
     const shot = async css => {
       await control.evaluate((el, text) => { el.textContent = text; }, css);
@@ -151,8 +153,8 @@ async function checkInputEdges(page, name) {
       }));
       const [reference, ...samples] = images;
       const scale = reference.width / a.clip.width;
-      // Check the strip between the model and permission controls, below
-      // the rounded box. A sharp line here means we stopped at the input.
+      // Sample inside the glass, then check every pixel outside it. In
+      // particular the corners should show the pane, not a blurred stripe.
       const range = (image, row) => {
         const y = Math.floor(row * scale);
         const mid = Math.floor(image.width / 2);
@@ -160,26 +162,44 @@ async function checkInputEdges(page, name) {
         for (let x = mid - 24; x < mid + 24; x++) values.push(image.data[(y * image.width + x) * 4]);
         return Math.max(...values) - Math.min(...values);
       };
-      const traces = [a.bottom + (a.clip.height - a.bottom) / 2, a.clip.height - 2].map(row => {
+      const traces = [(a.top + a.bottom) / 2, a.bottom - 3].map(row => {
         const before = range(reference, row), after = range(samples[1], row);
-        if (before < 200 || after > 8) throw new Error(`Footer stripes at ${row}: ${before} to ${after}`);
+        if (before < 200 || after > 8) throw new Error(`Input stripes at ${row}: ${before} to ${after}`);
         return after;
       });
+      const plane = a.plane.match(/\d+/g).slice(0, 3).map(Number);
+      const corners = [0, 0, 0, 0];
+      let footer = 0;
       const edges = samples.map(sample => {
         const max = [0, 0];
         for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
           const dx = (x + .5) / scale - a.left - a.width / 2;
-          if (Math.abs(dx) <= a.width / 2 + 1) continue;
+          const py = (y + .5) / scale;
           const i = (y * sample.width + x) * 4;
           const side = dx < 0 ? 0 : 1;
+          if (sample === samples[1]) {
+            if (py > a.bottom + 1) {
+              for (let c = i; c < i + 3; c++) footer = Math.max(footer, Math.abs(sample.data[c] - reference.data[c]));
+            }
+            const fromX = a.width / 2 - Math.abs(dx);
+            const fromY = Math.min(py - a.top, a.bottom - py);
+            if (fromX > 0 && fromY > 0 && fromX < a.radius && fromY < a.radius &&
+                Math.hypot(a.radius - fromX, a.radius - fromY) > a.radius + 1) {
+              const k = side + (py > (a.top + a.bottom) / 2 ? 2 : 0);
+              for (let c = 0; c < 3; c++) corners[k] = Math.max(corners[k], Math.abs(sample.data[i + c] - plane[c]));
+            }
+          }
+          if (Math.abs(dx) <= a.width / 2 + 1) continue;
           for (let c = i; c < i + 3; c++) max[side] = Math.max(max[side], Math.abs(sample.data[c] - reference.data[c]));
         }
         return max;
       });
-      return { edges, traces };
+      return { edges, traces, corners, footer };
     }, { area, shots: [bare, wide, normal] });
-    console.log(`MATERIAL_EDGES ${name} left/right before ${diff.edges[0]} after ${diff.edges[1]}, footer centre/bottom ${diff.traces}`);
-    if (diff.edges[0].some(n => n < 20) || diff.edges[1].some(n => n > 1)) throw new Error("Composer spill " + JSON.stringify(diff));
+    console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
+    if (diff.edges[0].some(n => n < 20) || Math.max(...diff.edges[1], ...diff.corners, diff.footer) > 1) {
+      throw new Error("Composer spill " + JSON.stringify(diff));
+    }
   } finally {
     await control.evaluate(el => el.remove());
     await pattern.evaluate(el => el.remove());
@@ -333,7 +353,15 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
       const png = await page.screenshot({ caret: "hide" });
       writeFileSync(join(dir, n + ".png"), png);
       if (samples.every(s => s.crossing)) {
-        if (!both) writeFileSync(join(out, theme, still), png);
+        if (!both) {
+          writeFileSync(join(out, theme, still), png);
+          // Keep the rim at the original scale, with the surrounding pane
+          // and footer in view. This is the same frame as the wider still.
+          const box = await frames[0].locator('[data-moss-material="composer"]').boundingBox();
+          const clip = { x: box.x - 12, y: box.y - 14, width: box.width + 24, height: 840 - 16 - box.y + 14 };
+          const detail = `material--${app}-input.png`;
+          await capture(detail, await page.screenshot({ clip, path: join(out, theme, detail), caret: "hide" }));
+        }
         both++;
       }
     }

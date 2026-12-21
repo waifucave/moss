@@ -38,7 +38,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     let observed: Element | null = null;
     let previous = "";
     const clearBox = () => {
-      for (const key of ["dock-measured", "edge-left", "edge-right", "edge-top", "box-height", "box-width", "log-right"]) {
+      for (const key of ["dock-measured", "edge-left", "edge-right", "edge-top", "box-radius", "box-width", "log-right"]) {
         pane.style.removeProperty("--cl-" + key);
       }
     };
@@ -51,22 +51,25 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
         observed = log;
         if (log) observer.observe(log);
       }
-      const input = dock.querySelector('[data-moss-material="composer"]')?.getBoundingClientRect();
+      const box = dock.querySelector('[data-moss-material="composer"]');
+      const input = box?.getBoundingClientRect();
+      const radius = box ? getComputedStyle(box).borderTopLeftRadius : "0px";
       const bounds = dock.getBoundingClientRect();
       const area = pane.getBoundingClientRect();
       const left = input ? input.left - area.left : 0;
       const right = input ? area.right - input.right : 0;
       const scrollbar = log instanceof HTMLElement ? log.offsetWidth - log.clientWidth : 0;
-      const geometry = [bounds.height, input?.width, input?.height, input ? input.top - bounds.top : 0, left, right, scrollbar].join("/");
+      const geometry = [bounds.height, input?.width, input?.height, radius, input ? input.top - bounds.top : 0, left, right, scrollbar].join("/");
       if (geometry !== previous) {
         previous = geometry;
-        pane.style.setProperty("--cl-dock-height", bounds.height + "px");
+        // End the log at the input, before the model and permission row.
+        pane.style.setProperty("--cl-input-bottom", (input ? input.bottom - bounds.top : 0) + "px");
         if (input) {
           pane.style.setProperty("--cl-dock-measured", "yes");
           pane.style.setProperty("--cl-edge-left", left + "px");
           pane.style.setProperty("--cl-edge-right", right + "px");
           pane.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
-          pane.style.setProperty("--cl-box-height", input.height + "px");
+          pane.style.setProperty("--cl-box-radius", radius);
           pane.style.setProperty("--cl-box-width", input.width + "px");
           pane.style.setProperty("--cl-log-right", Math.max(0, right - scrollbar) + "px");
         } else clearBox();
@@ -84,7 +87,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       observer.disconnect();
       pane.removeEventListener("scroll", onScroll, true);
       dock.removeAttribute("data-dock-clear");
-      pane.style.removeProperty("--cl-dock-height");
+      pane.style.removeProperty("--cl-input-bottom");
       clearBox();
     };
   }, [enabled, onResize]);

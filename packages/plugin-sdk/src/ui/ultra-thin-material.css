@@ -40,7 +40,7 @@
 }
 .cl-conversation-edge { display: none; }
 @container style(--cl-edge-display: block) {
-  /* Sample from the input lip through the footer, only between its sides.
+  /* Only the rounded input samples the log. The footer stays clear.
      A hidden edge must also have zero margins when measuring room for cards. */
   .cl-conversation-edge {
     display: block;
@@ -52,20 +52,25 @@
     margin-left: var(--cl-edge-left, 0px);
     margin-right: var(--cl-edge-right, 0px);
     z-index: 0;
+    border-radius: var(--cl-box-radius);
     backdrop-filter: blur(14px);
   }
-  /* Tone the log under the model and permission controls, which are in
-     the next sibling above this paint. Their text and hit areas stay sharp. */
+  /* The log itself is rectangular. Restore its solid ground in the four
+     cutouts so neither sharp text nor a square of glass peeks past the rim.
+     This empty layer never clips the scrollport, its controls or its cards. */
   .cl-conversation-edge::after {
     content: "";
     position: absolute;
-    inset: var(--cl-box-height) 0 0;
-    /* Where the blur kernel runs out of pixels at the bottom of the window,
-       ease into the bar's stronger tint. Keep the live blur all the way down. */
-    background: linear-gradient(
-      color-mix(in srgb, var(--cl-glass-plane) var(--cl-control-weight), transparent) max(0px, 100% - 24px),
-      color-mix(in srgb, var(--cl-glass-plane) var(--cl-bar-cover), transparent) calc(100% - 8px)
-    );
+    inset: 0;
+    --r: var(--cl-box-radius);
+    --cutout: transparent calc(var(--r) - 1px), var(--cl-glass-plane) var(--r);
+    background:
+      radial-gradient(circle at right bottom, var(--cutout)) left top,
+      radial-gradient(circle at left bottom, var(--cutout)) right top,
+      radial-gradient(circle at right top, var(--cutout)) left bottom,
+      radial-gradient(circle at left top, var(--cutout)) right bottom;
+    background-repeat: no-repeat;
+    background-size: var(--r) var(--r);
   }
   .cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
   [data-dock-clear] [data-moss-material="composer"] {
