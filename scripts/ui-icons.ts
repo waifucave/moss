@@ -163,7 +163,7 @@ export function assetSources(): [string, string][] {
     const ink = muted ? "color.text.muted" : "color.text";
     const light = theme.tokens[ink], dark = theme.dark.tokens[ink];
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${art.grid} ${art.grid}" fill="none" stroke="currentColor" stroke-width="${art.stroke}" stroke-linecap="round" stroke-linejoin="round">
-  <style>path{stroke:${light}}@media(prefers-color-scheme:dark){path{stroke:${dark}}}</style>
+  <style>path{stroke:${light}}@media (prefers-color-scheme:dark){path{stroke:${dark}}}</style>
   <path d="${art.paths[id]}" />
 </svg>
 `;
