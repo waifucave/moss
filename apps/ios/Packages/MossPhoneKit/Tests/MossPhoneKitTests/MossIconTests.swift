@@ -32,7 +32,7 @@ final class MossIconTests: XCTestCase {
 
     func testNativeControlsUseSquareTemplatesAtBothDisplayScales() {
         for scale: CGFloat in [2, 3] {
-            for icon: MossIcon in [.sidebar, .browser, .chat, .folder] {
+            for icon: MossIcon in [.sidebar, .browser, .chat, .folder, .templates, .mesh, .computerUse, .attach] {
                 let image = icon.template(side: 22, scale: scale)
                 XCTAssertEqual(image.size, CGSize(width: 22, height: 22))
                 XCTAssertEqual(image.scale, scale)

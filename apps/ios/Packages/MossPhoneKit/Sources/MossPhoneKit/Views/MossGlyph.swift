@@ -1,13 +1,18 @@
 import SwiftUI
 import UIKit
 
+// Storage has its own namespace. A drawing such as Templates can use its natural name.
+@MainActor private enum GlyphCache {
+    static var outlines: [MossIcon: Path] = [:]
+    static let templates = NSCache<NSString, UIImage>()
+}
+
 extension MossIcon {
     // The first button on screen shouldn't have to parse the whole editor library.
-    @MainActor private static var outlines: [MossIcon: Path] = [:]
     @MainActor var outline: Path {
-        if let ready = Self.outlines[self] { return ready }
+        if let ready = GlyphCache.outlines[self] { return ready }
         let drawing = (try? SVGPath.path(pathData)) ?? Path()
-        Self.outlines[self] = drawing
+        GlyphCache.outlines[self] = drawing
         return drawing
     }
     var mirrored: Bool {
@@ -18,13 +23,11 @@ extension MossIcon {
     }
 
     /// UIKit controls and system menus use a template so the same drawing follows the current tint.
-    @MainActor private static let templates = NSCache<NSString, UIImage>()
-
     @MainActor func template(side: CGFloat, scale: CGFloat? = nil) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         if let scale { format.scale = scale }
         let key = "\(rawValue) / \(side) / \(format.scale)" as NSString
-        if let ready = Self.templates.object(forKey: key) { return ready }
+        if let ready = GlyphCache.templates.object(forKey: key) { return ready }
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
             let context = renderer.cgContext
             context.scaleBy(x: side / Self.gridSize, y: side / Self.gridSize)
@@ -36,7 +39,7 @@ extension MossIcon {
         }
         let tinted = image.withRenderingMode(.alwaysTemplate)
         let result = mirrored ? tinted.imageFlippedForRightToLeftLayoutDirection() : tinted
-        Self.templates.setObject(result, forKey: key)
+        GlyphCache.templates.setObject(result, forKey: key)
         return result
     }
 }
