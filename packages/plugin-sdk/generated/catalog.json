@@ -2931,7 +2931,7 @@
     {
       "name": "icon.stroke",
       "type": "number",
-      "default": 1.875,
+      "default": 1.5,
       "doc": "An icon's stroke on that grid, in the grid's units."
     },
     {
@@ -2943,7 +2943,7 @@
     {
       "name": "icon.stroke.bar",
       "type": "number",
-      "default": 1.875,
+      "default": 1.5,
       "doc": "The same stroke on the bar's icon grid."
     },
     {

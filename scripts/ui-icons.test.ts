@@ -53,22 +53,23 @@ test("the native and plugin icon names, ink and paths match the UI kit byte for 
 });
 
 test("one pen change reaches both phone renderers, theme weights and the SDK without moving the outlines", () => {
-  const alternate = 1.5;
-  const sources = new Map([...penSources(alternate), ...iconSources({ ...art, stroke: alternate })]);
-  expect(sources.get("packages/plugin-sdk/src/catalogs/icon-stroke.ts")).toContain("ICON_STROKE = 1.5;");
-  const theme = JSON.parse(sources.get("plugins/moss/plugins/base-theme/theme.json")!);
-  expect(theme.tokens["icon.stroke"]).toBe(alternate);
-  expect(theme.tokens["icon.stroke.bar"]).toBe(alternate);
-  const swift = sources.get("apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/MossIcon.swift")!;
-  const kotlin = sources.get("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/MossIcon.kt")!;
-  expect(swift).toContain("stroke: CGFloat = 1.5");
-  expect(kotlin).toContain("STROKE = 1.5f");
-  for (const [file, text] of assetSources(alternate)) {
-    expect(text, file).toContain(file.endsWith(".xml") ? 'android:strokeWidth="1.5"' : 'stroke-width="1.5"');
-  }
-  for (const path of [art.paths.paste, art.paths.sidebar, art.paths.attach, art.paths.terminal]) {
-    expect(swift).toContain(path);
-    expect(kotlin).toContain(path);
+  for (const alternate of [1.5, 1.875]) {
+    const sources = new Map([...penSources(alternate), ...iconSources({ ...art, stroke: alternate })]);
+    expect(sources.get("packages/plugin-sdk/src/catalogs/icon-stroke.ts")).toContain(`ICON_STROKE = ${alternate};`);
+    const theme = JSON.parse(sources.get("plugins/moss/plugins/base-theme/theme.json")!);
+    expect(theme.tokens["icon.stroke"]).toBe(alternate);
+    expect(theme.tokens["icon.stroke.bar"]).toBe(alternate);
+    const swift = sources.get("apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/MossIcon.swift")!;
+    const kotlin = sources.get("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/MossIcon.kt")!;
+    expect(swift).toContain(`stroke: CGFloat = ${alternate}`);
+    expect(kotlin).toContain(`STROKE = ${alternate}f`);
+    for (const [file, text] of assetSources(alternate)) {
+      expect(text, file).toContain(file.endsWith(".xml") ? `android:strokeWidth="${alternate}"` : `stroke-width="${alternate}"`);
+    }
+    for (const path of [art.paths.paste, art.paths.sidebar, art.paths.attach, art.paths.terminal]) {
+      expect(swift).toContain(path);
+      expect(kotlin).toContain(path);
+    }
   }
   expect(() => penSources(0)).toThrow("positive icon stroke");
 });
@@ -91,6 +92,8 @@ test("the drawer, two-row list, browser and environment attachment keep their di
   expect(new Set([sidebar, list, browser, attach]).size).toBe(4);
   expect(list.match(/ A/g)).toHaveLength(4); // two semicircles per open ring
   expect(attach.match(/ A/g)).toHaveLength(8);
+  expect(attach.match(/ A3\.4 3\.4 /g)).toHaveLength(8);
+  expect(art.paths.search.split(/ (?=M)/)).toHaveLength(2); // An empty lens and its handle.
   expect(art.grid).toBe(24);
   expect(art.stroke).toBe(ICON_STROKE);
 });
