@@ -122,9 +122,7 @@
         "0007-icons-one-ink.patch": "c624fe97f3193eff12bb8bd041f03bc3fadfd017930a6b49429fd529ba3a2cf9",
         "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2",
         "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
-        "0010-theme-received-test.patch": "71c358324acc80cee08711672d8d75154d60e15bca5c3fb010c486cd8a1be981",
-        "0011-receive-diagnostic.patch": "5c561aed7209fbdf9ef01c284df203b1b6835785bc46f4ae0bbac9ec22ebee94",
-        "0012-parse-error-diagnostic.patch": "cbe1ff4273be9591cfd78fa4d7ff276834fafed4eb5b3e08f5d96ce4872ccd15"
+        "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158"
       },
       "craftFonts": true
     },

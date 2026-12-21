@@ -2,20 +2,7 @@ diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
 index 29224d4..c739084 100644
 --- a/crates/ui-egui/src/moss.rs
 +++ b/crates/ui-egui/src/moss.rs
-@@ -33,6 +33,12 @@ pub fn definition() -> Option<Arc<craft::theme::ThemeDef>> {
- /// MOSS: selection, links and widget states stay neutral. The egui visuals those draw from are
- /// pinned here to the host's selected fill and text colours, whatever the resolved accent is.
- pub fn neutral_visuals(ctx: &egui::Context) {
-+    // Diagnostic for the picture job: whether a host theme definition is held this frame.
-+    #[cfg(target_arch = "wasm32")]
-+    if let Some(canvas) = eframe::web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("pdfcraft")) {
-+        let state = if HOST.with_borrow(|slot| slot.is_some()) { "present" } else { "absent" };
-+        canvas.set_attribute("data-moss-definition", state).ok();
-+    }
-     let picked = HOST.with_borrow(|slot| {
-         let host = slot.as_ref()?;
-         let pins = if host.dark { &host.definition.pins.dark } else { &host.definition.pins.light };
-@@ -104,3 +110,33 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
+@@ -98,3 +98,33 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
      HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { definition, dark }));
      Some(())
  }

@@ -118,7 +118,7 @@ function pinsOf(tokens: Tokens, controlPin: string | null = "surface.control"): 
  *  there, so a sheet in dark mode never shows the upstream's own colours. */
 export function editorTheme(tokens: Tokens, o: { controlPin?: string | null } = {}): EditorTheme {
   const appearance = appearanceOf(tokens);
-  const own = pinsOf(tokens, o.controlPin ?? "surface.control");
+  const own = pinsOf(tokens, o.controlPin === undefined ? "surface.control" : o.controlPin);
   const grey = hexColor(tokens["color.text.muted"]) ?? "#6B6B6B";
   const seed = (name: string, fallback: string) => opaque(hexColor(tokens[name])) ?? fallback;
   const sheetInk = opaque(hexColor(tokens["color.text.inverse"])) ?? "#1F1F1F";
