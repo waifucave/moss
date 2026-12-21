@@ -30,30 +30,26 @@ test("the disk watch beside the engines writes and flushes its own file every 25
   for (const s of stalls) expect(s).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z write\+flush \d+ ms/);
 });
 
-test("both Windows pairs verify the shared build before setup, with no compiler on either measured runner", () => {
+test("the packaged Windows pair uses the staged release sidecar without a second Cargo build on the acceptance disk", () => {
   const root = join(import.meta.dir, "../..");
   const jobs = (Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as {
-    jobs: Record<string, { needs: string[]; if: string; steps: { run?: string }[] }>;
+    jobs: Record<string, { steps: { run?: string }[] }>;
   }).jobs;
-  const build = jobs["computers-windows-build"]!;
-  const commands = build.steps.map(step => step.run ?? "");
+  const commands = jobs["computers-windows-packaged"]!.steps.map(step => step.run ?? "");
   const stage = commands.findIndex(c => c.includes("bun scripts/ci/stage-packaged-windows.ts"));
   const setupBuild = commands.findIndex(c => c.includes("bun scripts/build-daemon.ts --target windows-x64"));
+  const setup = commands.findIndex(c => c.includes("scripts/ci/windows-fence/setup.ps1"));
+  const unit = commands.findIndex(c => c.includes("bun scripts/ci/acceptance-unit.ts computers"));
   expect(stage).toBeGreaterThanOrEqual(0);
   expect(setupBuild).toBeGreaterThan(stage);
-  expect(commands.findIndex(c => c.includes("sha256sum pair.tar"))).toBeGreaterThan(setupBuild);
+  expect(setup).toBeGreaterThan(setupBuild);
+  expect(unit).toBeGreaterThan(setup);
   expect(commands.join("\n")).not.toMatch(/\bcargo build\b/);
-  expect(readFileSync(join(root, "scripts/ci/stage-packaged-windows.ts"), "utf8")).toContain("LINK_BUILD, root, linkBuildEnv(");
   for (const id of ["computers-windows", "computers-windows-packaged"]) {
-    const pair = jobs[id]!;
-    expect(pair.needs).toContain("computers-windows-build");
-    expect(pair.if).toBe(build.if);
-    const steps = pair.steps.map(step => step.run ?? "");
-    const verify = steps.findIndex(c => c.includes("sha256sum --check"));
-    const setup = steps.findIndex(c => c.includes("scripts/ci/windows-fence/setup.ps1"));
-    expect(verify).toBeGreaterThanOrEqual(0);
-    expect(setup).toBeGreaterThan(verify);
-    expect(steps.findIndex(c => c.includes("bun scripts/ci/acceptance-unit.ts computers"))).toBeGreaterThan(setup);
-    expect(steps.join("\n")).not.toMatch(/cargo build|build-daemon|stage-packaged-windows/);
+    const steps = jobs[id]!.steps.map(step => step.run ?? "");
+    const volume = steps.findIndex(c => c.includes("MOSS_ACCEPT_PAIR_TEMP=") && c.includes("DriveFormat -ne 'NTFS'"));
+    expect(volume).toBeGreaterThanOrEqual(0);
+    expect(steps.findIndex(c => c.includes("bun scripts/ci/acceptance-unit.ts computers"))).toBeGreaterThan(volume);
   }
+  expect(readFileSync(join(root, "scripts/ci/stage-packaged-windows.ts"), "utf8")).toContain("LINK_BUILD, root, linkBuildEnv(");
 });

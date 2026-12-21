@@ -436,10 +436,13 @@ function whereOf(err: RpcError): string {
 // Linux's fence lets an agent a bot started write only temp (/tmp), and drops any write root that holds the agent's folder
 // (agents/manager.ts botChildPolicy): a user home under /tmp is held by it, so the agent could write nowhere and never started. A
 // real user's home is not under /tmp, so the run's world is under the runner's own temp folder there (`RUNNER_TEMP`), not /tmp.
-// Windows the same: the user's own Temp (under C:\Users\<runner>) is a folder the sandbox's pool accounts can't enter, so
-// srt-win refuses a fenced command whose working folder is there (computers row 150, run 46009890592); the runner's
-// work drive is what a person's project folder is to them.
-const root = mkdtempSync(join((process.platform === "linux" || process.platform === "win32") && process.env.RUNNER_TEMP !== undefined && process.env.RUNNER_TEMP !== "" ? process.env.RUNNER_TEMP : tmpdir(), "clv-acc-"));
+// A Windows pool account cannot traverse the runner user's own Temp. The
+// computers jobs supply the system volume root, so their fresh, randomly
+// named home and WinFsp junctions live on NTFS alongside the installed app.
+// Keep the checkout, compiler outputs and archived results on the work drive.
+const runnerTemp = (process.platform === "linux" || process.platform === "win32") ? process.env.RUNNER_TEMP : undefined;
+const pairTemp = process.platform === "win32" && shardUnits?.includes("computers") ? process.env.MOSS_ACCEPT_PAIR_TEMP : undefined;
+const root = mkdtempSync(join(pairTemp || runnerTemp || tmpdir(), "clv-acc-"));
 // A --keep-state or --upgrade-from run keeps the home, the user home and the keychain file in its state dir; the rest
 // (logs, TMPDIR, the stub, a packaged core's copy) stays in the temp folder and goes.
 // Where the run's temp folder is goes into the kept logs at once (exit-line.ts RUN_ROOT_FILE): a run ended from outside never reaches the copy of its logs, and its owner reads them from there.
@@ -6052,7 +6055,7 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
       // before Beta is asked to stop, so the watch must cover that failure too.
-      const diskWatch = startDiskWatch();
+      const diskWatch = startDiskWatch(join(root, "tmp"));
       let diskDone = false;
       const diskSaid = async (): Promise<string> => {
         diskDone = true;

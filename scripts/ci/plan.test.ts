@@ -38,8 +38,8 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(p.jobs.find((j) => j.id === "acceptance-packaged")!.macos).toBe(1);
     // ...and the computers unit's packaged form, its own macOS job, and the mount helper's `go test` leg.
     expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1 + 1 + 1);
-    // A push takes the Linux acceptance and the computers unit on Windows (one build and two units), and none of the dispatch-only jobs.
-    for (const id of ["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-build", "computers-windows-packaged"]) expect(p.jobs.map((j) => j.id)).toContain(id);
+    // A push takes the Linux acceptance and the computers unit on Windows (two jobs), and none of the dispatch-only jobs.
+    for (const id of ["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"]) expect(p.jobs.map((j) => j.id)).toContain(id);
     for (const id of ["acceptance-windows", "swift", "swift-cowork-launcher", "libkrun-queue"]) expect(p.skipped).toContain(id);
   });
 
@@ -196,7 +196,7 @@ describe("own: a lane's own checks", () => {
   const texts = (t: Record<string, string> = {}): ReadFile => (p) => t[p] ?? "export const x = 1;\n";
   const own = (files: string[], t: Record<string, string> = {}, more: { force?: string[]; units?: string[] } = {}) => planForOwn(files, { read: texts(t), ...more });
   const jobIds = (p: { jobs: Array<{ id: string }> }) => p.jobs.map((j) => j.id);
-  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "stock-ubuntu-26", "installers", "installers-windows", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-build", "computers-windows-packaged"];
+  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "stock-ubuntu-26", "installers", "installers-windows", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
 
   test("own: a core test file alone runs its own job and nothing that builds", () => {
     // The links' tests run in the core's Linux shards (every core file but the macOS ones) and in the link job (`bun test src/links`, over the sidecar).
