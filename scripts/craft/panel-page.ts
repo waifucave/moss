@@ -50,8 +50,16 @@ export async function show(id: Panel, files: Files, documentName: string) {
       await panel.call("execute", ["layer.newSolid", { color: "#a16244" }]);
     }
   } else {
+    // Documents opens on its start screen with no window to inspect. Give
+    // it the same blank document that the Office panel creates on first use.
+    if (panel instanceof Editor && id === "wordcraft") {
+      await panel.call("execute", ["file.new", {}]);
+    }
     const result = await panel.open(documentName, bytes);
-    if (!result.opened) throw new Error(id + " did not show its sample file");
+    if (!result.opened) {
+      const step = result.reason.includes("wasn't tried") ? "list the initial documents" : "confirm the new document";
+      throw new Error(id + " could not " + step);
+    }
   }
   console.info("MOSS preview opened");
   // Some editors start with a fixed palette even when Chromium requests the
