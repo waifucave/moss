@@ -767,7 +767,8 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         say(`${name} drawn: ${drawn.line}`);
         if (panel.key === "pdf") {
           const definition = await inLayer<string>(ctx, panel.plugin, `(document.querySelector('[data-creative-panel=pdfcraft] canvas') || {}).dataset?.mossDefinition || "unread"`).catch(() => undefined);
-          say(`${name} definition=${definition ?? "unread"}`);
+          const received = await inLayer<string>(ctx, panel.plugin, `(document.querySelector('[data-creative-panel=pdfcraft] canvas') || {}).dataset?.mossReceive || "unread"`).catch(() => undefined);
+          say(`${name} definition=${definition ?? "unread"} receive=${received ?? "unread"}`);
         }
         if (panel.key === "pdf" && drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of ${panel.title} is blue`);
       }

@@ -485,6 +485,30 @@ mod tests {
 }
 `);
 
+// --- 0011: diagnostic — report the receive outcome on the canvas for the picture job ---
+edit("crates/ui-egui/src/moss.rs", [
+  [`pub fn receive(json: &str, dark: bool) -> Option<()> {
+    let mut definition = craft::theme::format::parse(json.as_bytes()).ok()?.theme;`,
+   `fn set_receive_diag(state: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(canvas) = eframe::web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("pdfcraft")) {
+        canvas.set_attribute("data-moss-receive", state).ok();
+    }
+}
+
+pub fn receive(json: &str, dark: bool) -> Option<()> {
+    let mut definition = match craft::theme::format::parse(json.as_bytes()) {
+        Ok(parsed) => {
+            set_receive_diag("ok");
+            parsed.theme
+        }
+        Err(_) => {
+            set_receive_diag("parse-failed");
+            return None;
+        }
+    };`],
+]);
+
 if (misses.length > 0) {
   console.log("[pdf-diff] MISSES:");
   for (const m of misses) console.log(`[pdf-diff] ${m}`);
