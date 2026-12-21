@@ -342,10 +342,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
-.card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
-/* The sealed page owns its corners. Do not mask the outer frame. */
-.card[data-device-confirmation] iframe { border-radius: 0; }
-.conversation[data-floating]:has(.card[data-device-confirmation]) :is(.composer__box, .jump-end) {
+/* Let the sealed page draw its own corners. As with the docked bar,
+   keep neighbouring filters out of the compositor's visibility reading. */
+.card iframe { display: block; width: 100%; border: 0; border-radius: 0; background: transparent; color-scheme: normal; }
+.conversation[data-floating]:has(.card) .conversation__who .face { filter: none; }
+.conversation[data-floating]:has(.card) .conversation__capsule,
+.conversation[data-floating]:has(.card) .composer__box {
   backdrop-filter: none; -webkit-backdrop-filter: none; will-change: auto; background: var(--surface);
 }
 .card__wait { color: var(--muted); font-size: 13px; }
@@ -452,12 +454,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 
 [data-turn-dots] { display: block; width: 31px; height: 18px; color: var(--bot-text); }
-.conversation__return { display: flex; justify-content: center; flex: none; padding: 4px 0; }
-.jump-end { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; min-width: 34px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: var(--shadow); cursor: pointer; font: inherit; font-size: 13px; font-weight: 550; }
-.jump-end[data-jump="end"] { padding: 0; }
-.jump-end[data-jump="busy"] { background: var(--bot-bg); color: var(--bot-text); }
-.jump-end:hover { border-color: var(--ring); }
-.jump-end svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; user-select: none; pointer-events: none; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -549,21 +545,21 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .face:is([data-mood="thinking"], [data-mood="working"]), [data-turn-dots] {
   transform: translateZ(0);
 }
-.conversation[data-floating]:not(:has(.card)) > .conversation__return {
-  height: 0;
-  padding: 0;
-  position: relative;
-  bottom: 4px;
-  align-items: flex-end;
-}
-.conversation[data-floating] :is(.composer__box, .jump-end) {
+.conversation[data-floating] .composer__box {
   border-color: transparent;
   box-shadow: 0 2px 12px rgb(0 0 0 / 9%), inset 0 1px 0 rgb(255 255 255 / 10%);
   background: color-mix(in srgb, var(--surface) var(--cl-control-weight), transparent);
   backdrop-filter: blur(var(--cl-bar-softness));
   will-change: backdrop-filter;
 }
-.conversation[data-floating] .jump-end { --cl-control-weight: 92%; }
+/* At the very end the log's bottom padding clears the entire input.
+   The backdrop is then just the solid conversation surface. Avoid two
+   wide blur passes on each face or typing-dot paint until text moves under it. */
+.conversation[data-floating]:has(> .messages[data-at-end]) { --cl-edge-display: none; }
+.conversation[data-floating] > .messages[data-at-end] ~ .composer .composer__box {
+  backdrop-filter: none;
+  will-change: auto;
+}
 .conversation[data-floating]:has(.card) {
   --cl-underlap: 0px;
   --cl-edge-display: none;
@@ -571,9 +567,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   :root[data-translucent] .list { background: var(--list-bg); }
   .conversation[data-floating] { --cl-underlap: 0px; --cl-edge-display: none; }
-  .conversation[data-floating]:not(:has(.card)) > .conversation__return { height: auto; padding: 4px 0; bottom: auto; }
   .conversation[data-floating]:not(:has(.card)) > .conversation__head,
-  .conversation[data-floating] :is(.composer__box, .jump-end) {
+  .conversation[data-floating] .composer__box {
     background: var(--surface);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;

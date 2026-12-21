@@ -268,8 +268,10 @@ describe("MOSS's window", () => {
       await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
     };
     fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-end")).toBe(true);
     top = 800;
     fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-end")).toBe(false);
     // No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
     expect(r.container.querySelector("[data-jump]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(current("thinking")); });
@@ -278,6 +280,7 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-jump]")).toBeNull();
     await send("u1", "user");
     expect(top).toBe(1500);
+    expect(log.hasAttribute("data-at-end")).toBe(true);
     r.unmount();
   });
 

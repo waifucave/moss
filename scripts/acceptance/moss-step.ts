@@ -1477,15 +1477,19 @@ async function glassRow(s: UnitState): Promise<string> {
     await openBot(s, "alpha", "MOSS");
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
     await media(false);
-    const normal = await materials();
-    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
     await w.eval(`(() => {
       const m = document.querySelector('.messages'); const end = m.lastElementChild;
       const rows = [...m.querySelectorAll('.bubble-row')];
       for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
       return true; })()`);
+    // Put actual messages under both glass surfaces. At the end of the
+    // transcript the composer has only blank padding behind it.
+    await w.eval(`(() => { const m = document.querySelector('.messages'); m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2); return true; })()`);
+    await w.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    const normal = await materials();
+    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
+    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();

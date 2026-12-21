@@ -45,7 +45,6 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // A scroll event records the reader's position before a later render changes scrollHeight.
   const following = useRef(true);
   const lastTop = useRef(0);
-  const [, setJump] = useState<"end" | "answer" | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
@@ -56,12 +55,12 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     if (el && following.current) {
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
+      el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
     }
   }, []);
   const dock = useConversationDock(!props.compact, followEnd);
   useLayoutEffect(() => {
     following.current = true;
-    setJump(undefined);
     const el = scroller.current;
     if (!el || typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(followEnd);
@@ -127,10 +126,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
       if (!known.current.has(m.id)) {
-        if (m.from === "user") {
-          following.current = true;
-          setJump(undefined);
-        } else if (m.from === "bot" && !following.current) setJump("answer");
+        if (m.from === "user") following.current = true;
       }
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
       // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
@@ -174,14 +170,10 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     if (!el) return;
     // A card can grow between a programmatic scroll and its event. Only an
     // actual move up leaves the end, not content growing under a stationary reader.
-    const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
-    if (bottom) {
-      following.current = true;
-      setJump(undefined);
-    } else if (el.scrollTop < lastTop.current) {
-      following.current = false;
-      setJump((was) => was ?? "end");
-    }
+    const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+    el.toggleAttribute("data-at-end", gap <= 1);
+    if (gap <= 12) following.current = true;
+    else if (el.scrollTop < lastTop.current) following.current = false;
     lastTop.current = el.scrollTop;
     if (el.scrollTop < OLDER_AT) void loadOlder();
   };
