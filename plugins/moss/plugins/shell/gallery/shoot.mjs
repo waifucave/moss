@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { chromePictures } from "./chrome-pictures.mjs";
+import { measureIcons } from "./icon-measures.mjs";
 import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
@@ -682,6 +683,12 @@ for (const [themeAt, theme] of themes.entries()) {
     }
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    if (id.startsWith("icons/")) {
+      const sheet = frame.locator("[data-icon-sheet]");
+      const measures = await sheet.evaluate(measureIcons);
+      console.log(`${theme}/${id}\n${measures.join("\n")}`);
+      await sheet.screenshot({ scale: "css", path: join(out, theme, `${id.replaceAll("/", "--")}-1x.png`) });
+    }
     if (id.startsWith("materials/")) {
       await frame.locator(`canvas[data-drawn="${theme}"]`).waitFor({ state: "visible", timeout: 5000 });
     }
