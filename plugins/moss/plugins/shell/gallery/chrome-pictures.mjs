@@ -172,7 +172,7 @@ export async function chromePictures(browser, site, out, shard) {
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
       if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
-        under: rect(log).bottom - rect(input).bottom };
+        under: rect(log).bottom - rect(document.querySelector(".cl-conversation-footer")).bottom };
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
@@ -206,7 +206,8 @@ export async function chromePictures(browser, site, out, shard) {
         getComputedStyle(header).backdropFilter === "none" &&
         getComputedStyle(header.previousElementSibling).display === "none" &&
         getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null).backdropFilter === "none" &&
-        document.querySelector(".cl-conversation-edge").offsetHeight === 0;
+        document.querySelector(".cl-conversation-edge").offsetHeight === 0 &&
+        document.querySelector(".cl-conversation-footer").offsetHeight === 0;
     });
     if (!solid) throw new Error(`${name}: increased contrast still has a backdrop`);
     await page.emulateMedia({ colorScheme: theme, contrast: "no-preference" });

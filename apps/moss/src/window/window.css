@@ -558,7 +558,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
    the final message clears the composer, including attachments and errors. */
 .conversation[data-floating] {
   --cl-glass-plane: var(--bg);
-  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-underlap: var(--cl-dock-height, 0px);
   --cl-edge-display: block;
 }
 .conversation[data-floating] > .messages {
@@ -588,7 +588,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 .conversation[data-floating] .composer__box {
   --cl-solid: var(--surface);
-  border-color: var(--line);
+  border-color: color-mix(in srgb, var(--text) 8%, var(--bg));
   box-shadow: none;
   background: var(--cl-material-fill);
   backdrop-filter: var(--cl-material-filter);

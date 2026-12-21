@@ -54,6 +54,7 @@ function placeSamples() {
   const last = rows.slice(13).filter(row => box(row).top - box(top).top < span).at(-1);
   const bottom = sample(last);
   bottom.style.alignSelf = "flex-end";
+  bottom.style.height = "156px";
   top.style.height = (box(top).height + span - (box(bottom).top - box(top).top)) + "px";
   log.scrollTop += box(top).top - box(bar).bottom + 68;
 }
@@ -113,19 +114,28 @@ async function checkInputEdges(page, name) {
       const field = document.querySelector('[data-moss-material="composer"]');
       const r = field.getBoundingClientRect();
       const edge = document.querySelector(".cl-conversation-edge").getBoundingClientRect();
+      const paint = document.querySelector(".cl-conversation-footer");
+      const footer = paint.getBoundingClientRect();
+      const glass = getComputedStyle(paint);
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const column = log.querySelector(".cl-conv__column") ?? log;
       const style = getComputedStyle(column);
       const left = column.getBoundingClientRect().left + parseFloat(style.paddingLeft);
       const right = left + column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      for (const k of ["left", "right", "top", "bottom"]) {
-        if (Math.abs(edge[k] - r[k]) > .5) throw new Error(`Input ${k} ${r[k]}, blur ${edge[k]}`);
+      for (const k of ["left", "right"]) {
+        if (Math.abs(edge[k] - r[k]) > .5 || Math.abs(footer[k] - r[k]) > .5) throw new Error("Blur missed input " + k);
+      }
+      if (Math.abs(edge.top - r.top) > .5 || Math.abs(footer.top - r.bottom) > .5 ||
+          Math.abs(footer.bottom - edge.bottom) > .5 || Math.abs(footer.bottom - innerHeight) > 1 ||
+          footer.height <= 0 || glass.visibility !== "visible" || glass.pointerEvents !== "none" ||
+          !glass.backdropFilter.includes("blur(") || !glass.backgroundImage.includes("linear-gradient")) {
+        throw new Error("Expected a continuous, non-interactive blur from the input through the footer");
       }
       if (Math.abs(left - r.left) > 1 || Math.abs(right - r.right) > 1) {
         throw new Error(`Transcript ${left}–${right}, input ${r.left}–${r.right}`);
       }
-      if (Math.abs(log.getBoundingClientRect().bottom - r.bottom) > 1 || r.bottom >= innerHeight) {
-        throw new Error("The transcript must stop at the input, above the footer");
+      if (Math.abs(log.getBoundingClientRect().bottom - footer.bottom) > 1) {
+        throw new Error("The transcript must reach the bottom of the footer");
       }
       const x = Math.floor(r.left) - 12, y = Math.floor(r.top) - 4;
       return { clip: { x, y, width: Math.ceil(r.right) + 12 - x, height: innerHeight - y },
@@ -146,8 +156,15 @@ async function checkInputEdges(page, name) {
     const wide = await shot(".cl-conversation-edge { margin-inline: 0 !important; border-radius: 0 !important }");
     // Change only paint. Hiding the field can move focus and change how
     // adjacent controls are rendered between the two pictures.
-    const clear = `
-      [data-moss-material="composer"], [data-moss-material="composer"]::before, .cl-conversation-edge {
+    const noInput = `
+      [data-moss-material="composer"], [data-moss-material="composer"]::before {
+        background: none !important;
+        backdrop-filter: none !important;
+      }
+    `;
+    const footerOnly = await shot(noInput);
+    const clear = noInput + `
+      .cl-conversation-edge, .cl-conversation-footer {
         background: none !important;
         backdrop-filter: none !important;
       }
@@ -173,10 +190,10 @@ async function checkInputEdges(page, name) {
         ctx.drawImage(img, 0, 0);
         return ctx.getImageData(0, 0, img.width, img.height);
       }));
-      const [reference, ground, ...samples] = images;
+      const [reference, ground, footerOnly, ...samples] = images;
       const scale = reference.width / a.clip.width;
-      // Above each curve the transcript must still be sharp. Below the
-      // input the footer must stay clear of both the transcript and its blur.
+      // Read the log inside the input, the one-pixel rim, then the gap
+      // between the two controls and the last pixels before the window ends.
       const range = (image, row) => {
         const y = Math.floor(row * scale);
         const mid = Math.floor(image.width / 2);
@@ -184,7 +201,9 @@ async function checkInputEdges(page, name) {
         for (let x = mid - 24; x < mid + 24; x++) values.push(image.data[(y * image.width + x) * 4]);
         return Math.max(...values) - Math.min(...values);
       };
-      const traces = [a.top + 3, (a.top + a.bottom) / 2, a.bottom - 3].map(row => ({
+      const rim = range(samples[1], Math.round(a.bottom) - .5);
+      const traces = [a.top + 3, (a.top + a.bottom) / 2, a.bottom - 3,
+        a.bottom + 3, (a.bottom + a.clip.height) / 2, a.clip.height - 2].map(row => ({
         before: range(reference, row), after: range(samples[1], row),
       }));
       const plane = a.plane.match(/\d+/g).slice(0, 3).map(Number);
@@ -192,7 +211,7 @@ async function checkInputEdges(page, name) {
       const covered = [0, 0, 0, 0];
       const boundary = [0, 0, 0, 0];
       const incoming = [0, 0];
-      let footer = 0, changed = 0, peak;
+      let footer = 0;
       const edges = samples.map(sample => {
         const max = [0, 0];
         for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
@@ -202,9 +221,8 @@ async function checkInputEdges(page, name) {
           const side = dx < 0 ? 0 : 1;
           if (sample === samples[1]) {
             if (py > a.bottom + 1) {
-              const delta = Math.max(...[0, 1, 2].map(c => Math.abs(sample.data[i + c] - reference.data[i + c])));
-              if (delta) changed++;
-              if (delta > footer) { footer = delta; peak = [x, y]; }
+              // Switching just the input on must not change any footer pixel.
+              for (let c = i; c < i + 3; c++) footer = Math.max(footer, Math.abs(sample.data[c] - footerOnly.data[c]));
             }
             const fromX = a.width / 2 - Math.abs(dx);
             const fromY = Math.min(py - a.top, a.bottom - py);
@@ -226,9 +244,10 @@ async function checkInputEdges(page, name) {
         }
         return max;
       });
-      return { edges, traces, corners, covered, boundary, incoming, footer, changed, peak };
-    }, { area, shots: [bare, flat, wide, normal] });
+      return { edges, traces, corners, covered, boundary, incoming, footer, rim };
+    }, { area, shots: [bare, flat, footerOnly, wide, normal] });
     console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
+    if (diff.rim > 1) throw new Error("Transcript shows through the bottom border " + diff.rim);
     if (diff.traces.some(({before, after}) => before < 200 || after > 8)) {
       throw new Error("Input stripes " + JSON.stringify(diff.traces));
     }
@@ -391,6 +410,24 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
     await capture(`material--${app}-pair.png`, board);
     const title = await compareTitle(page, board, app, theme, capture, pair[1], colour[1][0]);
+    const field = await page.locator('[data-moss-material="composer"]').boundingBox();
+    await capture(`material--${app}-footer.png`, page, {
+      x: field.x - 12, y: field.y - 20, width: field.width + 24, height: page.viewportSize().height - field.y + 20,
+    });
+    // The sample continues behind the row. Its colour must fade on the
+    // way to the bottom, without a new border or a shadow.
+    const fade = await page.evaluate(() => {
+      const row = document.querySelector(".cl-conversation-footer");
+      const style = getComputedStyle(row);
+      if (style.boxShadow !== "none" || parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth)) {
+        throw new Error("Unexpected footer outline or shadow");
+      }
+      const r = row.getBoundingClientRect();
+      const p = document.querySelectorAll(".garden-palette")[1].getBoundingClientRect();
+      return [.18, .82].map(t => [p.left + p.width * .14, r.top + r.height * t]);
+    });
+    const [start, end] = await page.evaluate(readPatches, { data: pair[1].toString("base64"), points: fade });
+    console.log(`MATERIAL_FADE ${app} ${theme} ${start} to ${end}`);
     const steps = await colourTransition(page, app + "-" + theme);
     await checkInputEdges(page, app + "-" + theme + " wide");
     // Cross the input's width cap after mount. The left gutter changes
@@ -428,6 +465,7 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     if (Math.abs(title.weight - .85) > 1 / 255 || title.alpha !== title.weight) throw new Error("Expected 85% on both the title and input");
     if (title.colour <= title.before) throw new Error("No increase in colour through the title");
     if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
+    if (start <= end || start < 3) throw new Error("Missing colour fade behind footer");
     if (steps.some(step => step.far < 6 || step.near > step.far / 2)) {
       throw new Error("Expected distinct colours with a soft transition: " + JSON.stringify(steps));
     }
@@ -442,7 +480,8 @@ export async function compareMaterials(browser, page, app, theme, capture) {
 // The blank log is only a measuring fixture. No test paint enters the film.
 export async function checkRest(page, name) {
   await page.waitForFunction(() => document.querySelector("[data-dock-clear]") &&
-    getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility === "hidden");
+    getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility === "hidden" &&
+    getComputedStyle(document.querySelector(".cl-conversation-footer")).visibility === "hidden");
   const box = await page.evaluate(() => {
     const field = document.querySelector('[data-moss-material="composer"]');
     const bar = document.querySelector('[data-moss-material="bar"]');
@@ -465,7 +504,7 @@ export async function checkRest(page, name) {
     for (const mode of ["normal", "edge-off"]) {
       if (mode === "edge-off") {
         await hide.evaluate(el => { el.textContent += ".conversation, .cl-bot-tab { --cl-edge-display: none !important }"; });
-        if (await page.locator(".cl-conversation-edge").evaluate(el => el.offsetHeight !== 0)) throw new Error("Edge still active");
+        if (await page.locator(".cl-conversation-edge, .cl-conversation-footer").evaluateAll(els => els.some(el => el.offsetHeight !== 0))) throw new Error("Edge still active");
       }
       const data = (await page.screenshot({ caret: "hide" })).toString("base64");
       const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });

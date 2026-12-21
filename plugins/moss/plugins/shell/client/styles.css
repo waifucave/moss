@@ -1823,14 +1823,16 @@ button.cl-tab--start[data-selected] {
    a plugin's controls or a delivery notice always gets a separate row. */
 .cl-window__content .cl-bot-tab:has(.cl-conv__viewport):has(.cl-composer__box):not(:has(.cl-conv__stack, iframe[data-moss-sealed], .cl-bot-tab__controls, .cl-conv__notice)) {
   --cl-glass-plane: var(--moss-color-surface);
-  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-underlap: var(--cl-dock-height, 0px);
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
   --cl-control-blur: blur(var(--cl-input-softness));
   --cl-control-layer: backdrop-filter;
   --cl-control-cover: var(--cl-control-weight);
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  /* Back the one-pixel rim with the plane. The input paint stops at its
+     inner edge, so a transparent border would expose an untinted line. */
+  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
 }
 .cl-bot-tab__composer {
   position: relative;

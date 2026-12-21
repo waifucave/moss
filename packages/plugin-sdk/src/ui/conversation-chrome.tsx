@@ -64,7 +64,9 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       const geometry = [bounds.height, input?.width, input?.height, radius, input ? input.top - bounds.top : 0, left, right, scrollbar].join("/");
       if (geometry !== previous) {
         previous = geometry;
-        // End the log at the input, before the model and permission row.
+        // The log extends to the bottom of the dock. The input and the
+        // area below it get separate paint with the same horizontal bounds.
+        pane.style.setProperty("--cl-dock-height", (input ? bounds.height : 0) + "px");
         pane.style.setProperty("--cl-input-bottom", (input ? input.bottom - bounds.top : 0) + "px");
         if (input) {
           pane.style.setProperty("--cl-dock-measured", "yes");
@@ -91,13 +93,17 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       pane.removeAttribute("data-title-clear");
       dock.removeAttribute("data-dock-clear");
       pane.style.removeProperty("--cl-input-bottom");
+      pane.style.removeProperty("--cl-dock-height");
       clearBox();
     };
   }, [enabled, onResize]);
   return ref;
 }
 
-/** An empty, non-interactive layer at the edge of a floating input. */
+/** Sample the log behind the input and footer. Neither layer contains a control. */
 export function ConversationEdge() {
-  return <div aria-hidden="true" className="cl-conversation-edge" />;
+  return <>
+    <div aria-hidden="true" className="cl-conversation-edge" />
+    <div aria-hidden="true" className="cl-conversation-footer" />
+  </>;
 }

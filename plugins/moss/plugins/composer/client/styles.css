@@ -44,7 +44,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: max(0px, var(--moss-composer-radius) - 1px);
   z-index: -1;
   pointer-events: none;
   background: var(--cl-material-fill);
@@ -160,12 +160,10 @@
   padding: 0 var(--moss-space-s) 2px;
 }
 
-/* The stock level and model row sits on the plain conversation plane.
-   A theme can instead place its controls inside the glass input. */
+/* The permission and model labels stay on top of the SDK's footer paint. */
 .cl-composer__under:not([data-inside]) {
   position: relative;
   z-index: 1;
-  background: var(--cl-glass-plane, transparent);
 }
 
 .cl-composer__spacer {

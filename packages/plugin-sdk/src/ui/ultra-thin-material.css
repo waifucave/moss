@@ -64,30 +64,35 @@
 :where([data-dock-clear]) [data-moss-material="composer"] {
   --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray);
 }
-.cl-conversation-edge { display: none; }
-.cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
+.cl-conversation-edge, .cl-conversation-footer { display: none; }
+.cl-conversation-edge:has(~ [data-dock-clear]),
+.cl-conversation-footer:has(+ [data-dock-clear]) { visibility: hidden; }
 @container style(--cl-edge-display: block) {
-  /* Only the rounded input samples the log. The footer stays clear.
-     A hidden edge must also have zero margins when measuring room for cards. */
-  .cl-conversation-edge {
+  /* Each underlay has zero net height. Hidden layers have zero margins
+     as well, so they don't change the room measured for a waiting card. */
+  .cl-conversation-edge, .cl-conversation-footer {
     display: block;
     pointer-events: none;
     position: relative;
     flex: none;
-    height: calc(var(--cl-underlap, 0px) - var(--cl-edge-top, 0px));
-    margin-block: var(--cl-edge-top, 0px) calc(0px - var(--cl-underlap, 0px));
     margin-left: var(--cl-edge-left, 0px);
     margin-right: var(--cl-edge-right, 0px);
+    --cl-footer-size: calc(var(--cl-underlap, 0px) - var(--cl-input-bottom, 0px));
     z-index: 0;
-    border-radius: var(--cl-box-radius);
+  }
+  .cl-conversation-edge {
+    /* A continuous first pass avoids an exposed seam at the input rim. */
+    height: calc(var(--cl-underlap, 0px) - var(--cl-edge-top, 0px));
+    margin-block: var(--cl-edge-top, 0px) calc(0px - var(--cl-underlap, 0px));
+    border-radius: var(--cl-box-radius) var(--cl-box-radius) 0 0;
     backdrop-filter: blur(9px);
   }
-  /* Leave the log visible all the way to the upper curve. Only the two
-     lower corners need a solid backing where the log ends above the footer. */
+  /* Keep the message visible into the upper curves. Fill only the two
+     cutouts where the rounded input ends and the footer begins. */
   .cl-conversation-edge::after {
     content: "";
     position: absolute;
-    inset: auto 0 0;
+    inset: auto 0 var(--cl-footer-size);
     height: var(--cl-box-radius);
     --r: var(--cl-box-radius);
     --cutout: transparent calc(var(--r) - 1px), var(--cl-glass-plane) var(--r);
@@ -96,6 +101,18 @@
       radial-gradient(circle at left top, var(--cutout)) right bottom;
     background-repeat: no-repeat;
     background-size: var(--r) var(--r);
+  }
+  /* Continue the frost from the lower rim to the bottom of the window,
+     fading into the conversation plane. Use a smaller kernel in a short
+     gutter so the blur has actual content to sample at the boundary. */
+  .cl-conversation-footer {
+    height: var(--cl-footer-size);
+    margin-block: var(--cl-input-bottom, 0px) calc(0px - var(--cl-underlap, 0px));
+    backdrop-filter: blur(clamp(5px, var(--cl-footer-size) / 3, 16px)) contrast(var(--cl-input-contrast, .78)) saturate(var(--cl-input-colour, 1.2));
+    background: linear-gradient(
+      color-mix(in srgb, var(--cl-glass-plane) var(--cl-control-weight, 85%), transparent),
+      var(--cl-glass-plane)
+    );
   }
   [data-dock-clear] [data-moss-material="composer"] {
     /* Only plain ground under the control. Keep the same tone and rim. */
