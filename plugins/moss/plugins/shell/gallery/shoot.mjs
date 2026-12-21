@@ -679,6 +679,9 @@ const iconWindow = interactive.get("icons/tool-motion");
 const windowPages = [overview, ...[...interactive.values()].filter(p => p !== iconWindow)];
 const iconPages = iconWindow ? [kit, iconWindow] : [kit];
 for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries()) {
+  // Both appearances have been checked and saved. Release the thousands of
+  // offscreen size samples before painting all the desktop windows.
+  if (!icons && themeAt === 0) await Promise.all(iconPages.map(p => p.close()));
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
   for (const window of (icons ? iconPages : windowPages)) {

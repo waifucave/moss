@@ -6,7 +6,7 @@ name: pictures
 #   pictures · <unit>          real MOSS Code and MOSS from source over a real engine on a fresh home: the acceptance units that keep renders
 #                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
-#   pictures · galleries       (three legs, 1 to 3 of 3) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
+#   pictures · galleries       (four legs, 1 to 4 of 4) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
 # The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
 # printed as a PNG with its words (`@@TEXT <name>` … `@@ENDTEXT <name>`); the job fails on a leak in the words (README-LEAKS.txt),
@@ -243,18 +243,18 @@ jobs:
         run: |
           [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
-  # Three legs (the one job was cut at its 25-minute limit, 2026-12-16), as in ci.yml's gallery job: leg i of 3 shoots every third (theme, story)
-  # pair of the shell's gallery (MOSS_GALLERY_SHARD=i/3) and prints its own pictures under the label galleries-<i>of3; the canvas and the base
-  # theme render in leg 1 only. The `stories` filter applies in every leg to the pictures that leg shot.
+  # Use the same four gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
+  # The first also renders the canvas and base theme. Each leg prints its own selection under
+  # galleries-<i>of4. The stories filter only controls which finished pictures are printed.
   galleries:
-    name: pictures · galleries (pretend world) ${{ matrix.shard }} of 3
+    name: pictures · galleries (pretend world) ${{ matrix.shard }} of 4
     if: ${{ !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -279,12 +279,12 @@ jobs:
         continue-on-error: true
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
-          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/3
+          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/4
         run: bun scripts/workspaces.ts run gallery
 
       - name: This leg's minutes
         if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 3" "$LEG_START" 18
+        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 4" "$LEG_START" 18
 
       - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
         if: ${{ !cancelled() }}
@@ -293,7 +293,7 @@ jobs:
         run: |
           ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
           filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of3" "$filter"
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of4" "$filter"
 
       # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
       - name: Fail the job when the gallery step failed

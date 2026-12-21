@@ -12,6 +12,7 @@ export function measureIcons(sheet) {
       throw new Error(`Unexpected size or ink in ${svg.dataset.mossIcon} at ${rect.width} x ${rect.height}`);
     }
   }
+  const signs = new Set(["minus", "more", "more-vertical", "check", "chevron-up", "chevron-down", "chevron-left", "chevron-right"]);
   return masters.map(svg => {
     const path = svg.querySelector("path");
     const { width, height, x, y } = path.getBBox();
@@ -24,6 +25,11 @@ export function measureIcons(sheet) {
     }
     // For object silhouettes, keep the difference between the two spans under one unit of the grid.
     if (sheet.dataset.iconSheet === "objects" && Math.abs(width - height) > 1) {
+      throw new Error(`Uneven icon footprint: ${name} spans ${width} by ${height}`);
+    }
+    // Keep the broader library within one unit per edge. A short chevron or
+    // horizontal minus has a square control, but deliberately less ink on one axis.
+    if (sheet.dataset.iconSheet === "all" && !signs.has(name) && Math.abs(width - height) > 2.001) {
       throw new Error(`Uneven icon footprint: ${name} spans ${width} by ${height}`);
     }
     const canvas = document.createElement("canvas");
