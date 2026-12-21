@@ -18,7 +18,7 @@
  *      `git checkout --detach` inside it only. No other worktree is touched.
  *   5. Each step rebuilt only when its inputs changed (`~/.moss-dev/dev-copy/stamps.json`, keyed on the commit's git ids of each
  *      step's paths, dev-copy-lib.ts's STEP_INPUTS): `bun install` (bun.lock), the engine (scripts/dev-engine.ts: compile, seal,
- *      sign), the link (cargo), MOSS Screen (swift), the bundled plugins with their pinned fetches (scripts/dev-plugin-stage.ts),
+ *      sign), the link (cargo), MOSS Screen (swift), the bundled plugins with their pinned fetches and helper apps (scripts/dev-plugin-stage.ts),
  *      apps/desktop and apps/moss; then their signed copies of Electron.app (scripts/dev-app.ts), made again only for another
  *      Electron or identity.
  *   6. The engine started detached (`daemon run`, its output in `~/.moss-dev/logs/dev-copy-engine.log`), then both apps once its
@@ -282,7 +282,7 @@ async function main(): Promise<void> {
     await step("link", signedBy, existsSync(link.to), () => stageLinkSidecar(ctx, binary, true, true));
     await step("screen", signedBy, existsSync(join(tree, "dist", "dev", SCREEN_APP_FILE)), () => stageScreenApp(ctx, join(tree, "dist", "dev"), true));
     await timed("plugin bun", () => stageDevPluginBun(ctx, layout.home));
-    await step("plugins", {}, existsSync(devBundledDir(layout.home)), async () => {
+    await step("plugins", signedBy, existsSync(devBundledDir(layout.home)), async () => {
       const fetched = await buildDevPlugins(ctx, layout.home, join(tree, "dist", "dev", "plugin-fetch-cache"));
       for (const d of fetched.downloaded) say(`  downloaded ${d.url} (${humanSize(Math.round(d.bytes / 1024))})`);
     });
