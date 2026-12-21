@@ -2,12 +2,12 @@
 package com.waifucave.moss.phone.ui
 
 internal object MossToolData {
-    val local = setOf("moss", "builtin", "core")
+    val local = setOf("moss", "builtin", "core", "moss_core")
     val passthrough = setOf("office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor", "officeoffice", "creativecreative", "mochimakereditor")
     fun server(name: String): MossIcon? = when (name) {
         "computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright" -> MossIcon.ComputerUse
         "lsp", "terminal", "shell", "filesystem" -> MossIcon.Terminal
-        "web", "mossweb", "research" -> MossIcon.WebSearch
+        "web", "mossweb", "research", "search" -> MossIcon.WebSearch
         "voice", "fishaudio" -> MossIcon.Voice
         "canvas", "workflow" -> MossIcon.Workflow
         "triggerschedule", "triggerwebhook" -> MossIcon.Routine
@@ -29,21 +29,21 @@ internal object MossToolData {
 
     fun call(name: String): MossIcon? = when (name) {
         "attach", "attachenvironment", "listenvironments", "transferfiles", "attachcomputer", "listcomputers", "detachenvironment", "runtool" -> MossIcon.Attach
-        "computer", "computerv2", "computeruse", "opensky", "browser", "browseruse", "browseropen", "browsernavigate", "browserscreenshot", "browserclick" -> MossIcon.ComputerUse
-        "bash", "shell", "command", "run", "runcommand", "exec", "execcommand", "powershell", "terminal", "read", "readfile", "notebookread", "view", "cat", "ls", "edit", "multiedit", "notebookedit", "applypatch", "patch", "strreplace", "write", "writefile", "create", "createfile", "glob", "grep", "lsp", "monitor", "taskoutput", "writestdin", "listdir", "listdirectory", "searchfiles", "git", "bun", "node", "deno", "npm", "pnpm", "yarn", "cargo", "go", "python", "python3", "rg", "find", "make", "swift", "gradle", "dotnet", "rustc", "sed", "uv", "sh", "zsh", "pwd", "mkdir", "cd", "script", "listfiles", "shellcommand", "terminalcommand", "fileedit", "fileread", "filewrite", "codeexecution", "codeinterpreter" -> MossIcon.Terminal
-        "websearch", "websearchtool", "searchweb", "webfetch", "readpage", "fetchpage", "fetchurl", "search" -> MossIcon.WebSearch
-        "task", "taskcreate", "taskupdate", "tasklist", "taskget", "todowrite", "todoread", "updateplan" -> MossIcon.Checklist
-        "routine", "croncreate", "cronlist", "crondelete", "scheduleroutine", "createroutine", "listroutines", "updateroutine", "deleteroutine" -> MossIcon.Routine
-        "agent", "createbot", "makebot", "newbot", "spawnbot", "listagents", "listsessions", "managesession", "taskstop", "listbots" -> MossIcon.Agent
+        "computer", "computerv2", "computeruse", "opensky", "browser", "browseruse", "browseropen", "browsernavigate", "browserscreenshot", "browserclick", "appscreenshot" -> MossIcon.ComputerUse
+        "bash", "shell", "command", "run", "runcommand", "exec", "execcommand", "powershell", "terminal", "read", "readfile", "notebookread", "view", "cat", "ls", "edit", "multiedit", "notebookedit", "applypatch", "patch", "strreplace", "write", "writefile", "create", "createfile", "glob", "grep", "lsp", "monitor", "taskoutput", "writestdin", "listdir", "listdirectory", "searchfiles", "git", "bun", "node", "deno", "npm", "pnpm", "yarn", "cargo", "go", "python", "python3", "rg", "find", "make", "swift", "gradle", "dotnet", "rustc", "sed", "uv", "sh", "zsh", "pwd", "mkdir", "cd", "script", "listfiles", "shellcommand", "terminalcommand", "fileedit", "fileread", "filewrite", "codeexecution", "codeinterpreter", "agentoutput" -> MossIcon.Terminal
+        "websearch", "websearchtool", "searchweb", "webfetch", "readpage", "fetchpage", "fetchurl", "search", "fetch" -> MossIcon.WebSearch
+        "task", "taskcreate", "taskupdate", "tasklist", "taskget", "todowrite", "todoread", "updateplan", "enterplanmode", "exitplanmode" -> MossIcon.Checklist
+        "routine", "croncreate", "cronlist", "crondelete", "scheduleroutine", "createroutine", "listroutines", "updateroutine", "deleteroutine", "schedule", "schedulewakeup" -> MossIcon.Routine
+        "agent", "createbot", "makebot", "newbot", "spawnbot", "listagents", "listsessions", "managesession", "taskstop", "listbots", "agentlist", "editbotinstructions", "advisor" -> MossIcon.Agent
         "spawnagent", "spawnsession", "sessionspawn", "delegate", "waitagent", "closeagent", "resumeagent" -> MossIcon.Delegate
         "sendmessage", "sendinput", "message", "sendmail" -> MossIcon.Message
         "memory", "savememory", "readmemory", "writememory", "searchmemory", "remember", "forget", "pinnote", "unpinnote" -> MossIcon.Memory
         "glossary", "lookup", "lookuptitle" -> MossIcon.Glossary
-        "askuserquestion", "requestuserinput", "askquestion" -> MossIcon.Question
+        "askuserquestion", "requestuserinput", "askquestion", "askuser" -> MossIcon.Question
         "imagegen", "generateimage", "createimage", "texttoimage", "editimage" -> MossIcon.ImageCreate
         "speak", "tts", "texttospeech", "transcribe", "voice" -> MossIcon.Voice
-        "review", "codereview", "reviewcode" -> MossIcon.Review
-        "toolsearch", "searchtools", "listtools", "listmcpresources", "listmcpresourcetemplates", "readmcpresource" -> MossIcon.ToolSearch
+        "review", "codereview", "reviewcode", "reportfindings" -> MossIcon.Review
+        "toolsearch", "searchtools", "listtools", "listmcpresources", "listmcpresourcetemplates", "readmcpresource", "listmcpresourcestool", "readmcpresourcetool", "readmcpresourcedir", "readmcpresourcedirtool", "refreshmcptools", "waitformcpservers" -> MossIcon.ToolSearch
         "workflow", "runworkflow", "canvas" -> MossIcon.Workflow
         "docs", "documents" -> MossIcon.FileText
         "sheets", "spreadsheet" -> MossIcon.Sheet
@@ -61,7 +61,12 @@ internal object MossToolData {
         "officestatus", "officeopen", "officecommands", "officeinspect", "officeexecute", "officerequest", "officesave", "officescreenshot" -> MossIcon.Book
         "creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot" -> MossIcon.Design
         "sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform" -> MossIcon.Cube
-        "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview" -> MossIcon.Mochi
+        "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview", "mochiundo", "mochiredo", "mochidiff", "mochirender", "mochisweep", "mochievaluate", "mochivalidate", "mochiexport", "mochiexportmovie" -> MossIcon.Mochi
+        "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey" -> MossIcon.Preview
+        "enterworktree", "exitworktree" -> MossIcon.Worktree
+        "skill", "listskills" -> MossIcon.Library
+        "pushnotification", "readnotifications" -> MossIcon.Bell
+        "requestaccess" -> MossIcon.Shield
         else -> null
     }
 

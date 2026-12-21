@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assetSources, iconSources, toolSources } from "./ui-icons";
+import { MOSS_ADVERTISED_TOOLS_0_0_4, RUNTIME_HOST_TOOL_PAIRS } from "../packages/core/src/runtime-sdk/tool-names";
 import { toolIcon, toolIconNames } from "../packages/plugin-sdk/src/ui/icons/tool";
 import groups from "../packages/plugin-sdk/src/ui/icons/tool-icons.json" with { type: "json" };
 import motion from "../packages/plugin-sdk/src/ui/icons/tool-motion.json" with { type: "json" };
@@ -101,6 +102,21 @@ test("the tool names on the host, coding bridge and phone select one drawing per
   expect(toolIcon("mcp__scene-scene__scene_read")).toBe("cube");
   expect(toolIcon("mcp__mochi-maker-editor__mochi_status")).toBe("mochi");
   expect(toolIcon("unrecognized")).toBe("tools");
+});
+
+test("the runtime's advertised tools, aliases and unqualified editor commands have a specific family", () => {
+  for (const id of new Set([...MOSS_ADVERTISED_TOOLS_0_0_4, ...RUNTIME_HOST_TOOL_PAIRS.flat()])) {
+    expect(toolIcon(id), id).not.toBe("tools");
+    expect(toolIcon("mcp__moss_core__" + id), id).toBe(toolIcon(id));
+  }
+  expect(toolIcon("mcp__search__search")).toBe("web-search");
+  expect(toolIcon("AppScreenshot")).toBe("computer-use");
+  expect(toolIcon("mcp__moss__browser__browser")).toBe("computer-use");
+  expect(toolIcon("mcp__moss_core__transfer_files")).toBe("attach");
+  expect(toolIcon("mochi_export_movie")).toBe("mochi");
+  expect(toolIcon("PreviewScreenshot")).toBe("preview");
+  expect(toolIcon("Skill")).toBe("library");
+  expect(toolIcon("EnterWorktree")).toBe("worktree");
 });
 
 test("the moving parts have a complete loop and use the exact stationary drawing at rest", () => {

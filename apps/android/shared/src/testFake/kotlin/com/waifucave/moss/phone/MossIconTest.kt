@@ -24,6 +24,11 @@ class MossIconTest {
         for (name in listOf("Browser", "mcp__moss__Browser", "mcp__moss__computer_v2__script", "mcp__opensky__click"))
             assertEquals(name, MossIcon.ComputerUse, toolIcon(name))
         assertEquals(MossIcon.Attach, toolIcon("attach_environment"))
+        assertEquals(MossIcon.Attach, toolIcon("mcp__moss_core__transfer_files"))
+        assertEquals(MossIcon.ComputerUse, toolIcon("mcp__moss__browser__browser"))
+        assertEquals(MossIcon.Mochi, toolIcon("mochi_export_movie"))
+        assertEquals(MossIcon.Preview, toolIcon("PreviewScreenshot"))
+        assertEquals(MossIcon.Worktree, toolIcon("EnterWorktree"))
         assertEquals(MossIcon.Plugin, toolIcon("mcp__notes__Read"))
     }
 

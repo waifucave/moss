@@ -2,13 +2,13 @@
 import Foundation
 
 enum MossToolData {
-    static let local: Set<String> = ["moss", "builtin", "core"]
+    static let local: Set<String> = ["moss", "builtin", "core", "moss_core"]
     static let passthrough: Set<String> = ["office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor", "officeoffice", "creativecreative", "mochimakereditor"]
     static func server(_ name: String) -> MossIcon? {
         switch name {
         case "computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright": return .computerUse
         case "lsp", "terminal", "shell", "filesystem": return .terminal
-        case "web", "mossweb", "research": return .webSearch
+        case "web", "mossweb", "research", "search": return .webSearch
         case "voice", "fishaudio": return .voice
         case "canvas", "workflow": return .workflow
         case "triggerschedule", "triggerwebhook": return .routine
@@ -32,21 +32,21 @@ enum MossToolData {
     static func call(_ name: String) -> MossIcon? {
         switch name {
         case "attach", "attachenvironment", "listenvironments", "transferfiles", "attachcomputer", "listcomputers", "detachenvironment", "runtool": return .attach
-        case "computer", "computerv2", "computeruse", "opensky", "browser", "browseruse", "browseropen", "browsernavigate", "browserscreenshot", "browserclick": return .computerUse
-        case "bash", "shell", "command", "run", "runcommand", "exec", "execcommand", "powershell", "terminal", "read", "readfile", "notebookread", "view", "cat", "ls", "edit", "multiedit", "notebookedit", "applypatch", "patch", "strreplace", "write", "writefile", "create", "createfile", "glob", "grep", "lsp", "monitor", "taskoutput", "writestdin", "listdir", "listdirectory", "searchfiles", "git", "bun", "node", "deno", "npm", "pnpm", "yarn", "cargo", "go", "python", "python3", "rg", "find", "make", "swift", "gradle", "dotnet", "rustc", "sed", "uv", "sh", "zsh", "pwd", "mkdir", "cd", "script", "listfiles", "shellcommand", "terminalcommand", "fileedit", "fileread", "filewrite", "codeexecution", "codeinterpreter": return .terminal
-        case "websearch", "websearchtool", "searchweb", "webfetch", "readpage", "fetchpage", "fetchurl", "search": return .webSearch
-        case "task", "taskcreate", "taskupdate", "tasklist", "taskget", "todowrite", "todoread", "updateplan": return .checklist
-        case "routine", "croncreate", "cronlist", "crondelete", "scheduleroutine", "createroutine", "listroutines", "updateroutine", "deleteroutine": return .routine
-        case "agent", "createbot", "makebot", "newbot", "spawnbot", "listagents", "listsessions", "managesession", "taskstop", "listbots": return .agent
+        case "computer", "computerv2", "computeruse", "opensky", "browser", "browseruse", "browseropen", "browsernavigate", "browserscreenshot", "browserclick", "appscreenshot": return .computerUse
+        case "bash", "shell", "command", "run", "runcommand", "exec", "execcommand", "powershell", "terminal", "read", "readfile", "notebookread", "view", "cat", "ls", "edit", "multiedit", "notebookedit", "applypatch", "patch", "strreplace", "write", "writefile", "create", "createfile", "glob", "grep", "lsp", "monitor", "taskoutput", "writestdin", "listdir", "listdirectory", "searchfiles", "git", "bun", "node", "deno", "npm", "pnpm", "yarn", "cargo", "go", "python", "python3", "rg", "find", "make", "swift", "gradle", "dotnet", "rustc", "sed", "uv", "sh", "zsh", "pwd", "mkdir", "cd", "script", "listfiles", "shellcommand", "terminalcommand", "fileedit", "fileread", "filewrite", "codeexecution", "codeinterpreter", "agentoutput": return .terminal
+        case "websearch", "websearchtool", "searchweb", "webfetch", "readpage", "fetchpage", "fetchurl", "search", "fetch": return .webSearch
+        case "task", "taskcreate", "taskupdate", "tasklist", "taskget", "todowrite", "todoread", "updateplan", "enterplanmode", "exitplanmode": return .checklist
+        case "routine", "croncreate", "cronlist", "crondelete", "scheduleroutine", "createroutine", "listroutines", "updateroutine", "deleteroutine", "schedule", "schedulewakeup": return .routine
+        case "agent", "createbot", "makebot", "newbot", "spawnbot", "listagents", "listsessions", "managesession", "taskstop", "listbots", "agentlist", "editbotinstructions", "advisor": return .agent
         case "spawnagent", "spawnsession", "sessionspawn", "delegate", "waitagent", "closeagent", "resumeagent": return .delegate
         case "sendmessage", "sendinput", "message", "sendmail": return .message
         case "memory", "savememory", "readmemory", "writememory", "searchmemory", "remember", "forget", "pinnote", "unpinnote": return .memory
         case "glossary", "lookup", "lookuptitle": return .glossary
-        case "askuserquestion", "requestuserinput", "askquestion": return .question
+        case "askuserquestion", "requestuserinput", "askquestion", "askuser": return .question
         case "imagegen", "generateimage", "createimage", "texttoimage", "editimage": return .imageCreate
         case "speak", "tts", "texttospeech", "transcribe", "voice": return .voice
-        case "review", "codereview", "reviewcode": return .review
-        case "toolsearch", "searchtools", "listtools", "listmcpresources", "listmcpresourcetemplates", "readmcpresource": return .toolSearch
+        case "review", "codereview", "reviewcode", "reportfindings": return .review
+        case "toolsearch", "searchtools", "listtools", "listmcpresources", "listmcpresourcetemplates", "readmcpresource", "listmcpresourcestool", "readmcpresourcetool", "readmcpresourcedir", "readmcpresourcedirtool", "refreshmcptools", "waitformcpservers": return .toolSearch
         case "workflow", "runworkflow", "canvas": return .workflow
         case "docs", "documents": return .fileText
         case "sheets", "spreadsheet": return .sheet
@@ -64,7 +64,12 @@ enum MossToolData {
         case "officestatus", "officeopen", "officecommands", "officeinspect", "officeexecute", "officerequest", "officesave", "officescreenshot": return .book
         case "creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot": return .design
         case "sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform": return .cube
-        case "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview": return .mochi
+        case "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview", "mochiundo", "mochiredo", "mochidiff", "mochirender", "mochisweep", "mochievaluate", "mochivalidate", "mochiexport", "mochiexportmovie": return .mochi
+        case "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey": return .preview
+        case "enterworktree", "exitworktree": return .worktree
+        case "skill", "listskills": return .library
+        case "pushnotification", "readnotifications": return .bell
+        case "requestaccess": return .shield
         default: return nil
         }
     }
