@@ -146,8 +146,16 @@ final class PhoneTabRowUITests: XCTestCase {
             center.press(forDuration: 0.3, thenDragTo: from, withVelocity: XCUIGestureVelocity(rawValue: 75),
                          thenHoldForDuration: 0.4)
             XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 10))
-            try FileManager.default.removeItem(at: marker)
             XCTAssertTrue(first.isHittable)
+            // Hold on the original page, then traverse all three names in
+            // one gesture. Only the last destination should open on release.
+            let last = row.coordinate(withNormalizedOffset: CGVector(dx: 5.0 / 6, dy: 0.5))
+            from.press(forDuration: 1.0, thenDragTo: last, withVelocity: XCUIGestureVelocity(rawValue: 75),
+                       thenHoldForDuration: 0.5)
+            let third = row.buttons.element(boundBy: 2)
+            XCTAssertTrue(third.wait(for: \.isSelected, toEqual: true, timeout: 10))
+            try FileManager.default.removeItem(at: marker)
+            XCTAssertTrue(third.isHittable)
             app.terminate()
         }
     }

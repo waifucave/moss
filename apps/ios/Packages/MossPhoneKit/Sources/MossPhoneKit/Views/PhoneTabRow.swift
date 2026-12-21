@@ -1,17 +1,30 @@
 import SwiftUI
 import UIKit
 
+/// Only the preview views observe finger movement. The real page keeps its
+/// scroll position, draft and navigation stack until a destination is chosen.
+@Observable
+final class PhoneTabScrub {
+    struct Hover {
+        let index: Int
+        let slotOffset: CGFloat
+        let distance: CGFloat
+    }
+    var hover: Hover?
+}
+
 struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
     let items: [(Choice, String, String)]
     var shardChoice: Choice? = nil
+    let scrub: PhoneTabScrub
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
     @Environment(\.personalShard) private var design
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> PhoneTabStrip {
-        PhoneTabStrip(titles: items.map { $0.1 })
+        PhoneTabStrip(titles: items.map { $0.1 }, scrub: scrub)
     }
 
     func updateUIView(_ strip: PhoneTabStrip, context: Context) {
@@ -64,9 +77,13 @@ final class PhoneTabStrip: UIView {
     private let lens = UIVisualEffectView(effect: nil)
     private lazy var feedback = UISelectionFeedbackGenerator(view: self)
     private var selected = 0
+    private let scrub: PhoneTabScrub
     private var preview: Int?
+    private var startX: CGFloat = 0
+    private var hold: Task<Void, Never>?
 
-    init(titles: [String]) {
+    init(titles: [String], scrub: PhoneTabScrub) {
+        self.scrub = scrub
         buttons = titles.map { title in
             let button = UIButton(type: .custom)
             button.tintColor = .label
@@ -184,7 +201,16 @@ final class PhoneTabStrip: UIView {
         }
     }
 
+    private func showPreview(_ index: Int, at x: CGFloat) {
+        let button = buttons[index]
+        scrub.hover = .init(index: index, slotOffset: button.center.x - bounds.midX,
+                            distance: (button.center.x - x) / button.bounds.width)
+    }
+
     private func settle() {
+        hold?.cancel()
+        hold = nil
+        scrub.hover = nil
         preview = nil
         lift(false, at: buttons[selected].center.x)
     }
@@ -204,10 +230,23 @@ final class PhoneTabStrip: UIView {
             if preview == nil {
                 feedback.prepare()
                 lift(true, at: x)
+                // Light the lens on touch-down, but don't flash a page
+                // preview for a quick tap. Movement starts it immediately.
+                startX = point.x
+                hold = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                    guard let self, let index = self.preview else { return }
+                    self.showPreview(index, at: self.lens.center.x)
+                }
             } else {
                 // No easing or snapping while the finger is down.
                 place(at: x, lifted: true)
                 if preview != nearest { feedback.selectionChanged() }
+                if scrub.hover != nil || abs(point.x - startX) >= 5 {
+                    hold?.cancel()
+                    hold = nil
+                    showPreview(nearest, at: x)
+                }
             }
             preview = nearest
         case .ended:
@@ -221,6 +260,77 @@ final class PhoneTabStrip: UIView {
         default:
             break
         }
+    }
+}
+
+/// Scrubbing across a tab previews its symbol without opening that page.
+/// Returning to the starting tab reveals the still-live page underneath.
+private struct PhoneTabPreview<Choice: Hashable>: View {
+    let scrub: PhoneTabScrub
+    let items: [(Choice, String, String)]
+    let selected: Choice
+    let shardChoice: Choice?
+    let bottom: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let hover = scrub.hover
+        let still = reduceMotion || Motion.stillForTests
+        ZStack {
+            if let hover {
+                let item = items[hover.index]
+                Color(uiColor: .systemBackground)
+                    .ignoresSafeArea()
+                    .opacity(item.0 == selected ? 0.6 : 1)
+                if item.0 != selected {
+                    Group {
+                        if item.0 == shardChoice {
+                            ShardFrame(size: 48, time: nil).saturation(0)
+                        } else {
+                            Image(systemName: item.2).symbolVariant(.fill)
+                                .font(.system(size: 44, weight: .medium))
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .opacity(still ? 0.17 : 0.17 * max(0, 1 - abs(hover.distance) * 2))
+                    .offset(x: still ? 0 : hover.distance * 88)
+                    .padding(.bottom, bottom)
+                    .id(hover.index)
+                    .transition(.opacity)
+                }
+            }
+        }
+        .animation(still ? nil : .easeOut(duration: 0.14), value: hover?.index)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct PhoneTabName<Choice: Hashable>: View {
+    let scrub: PhoneTabScrub
+    let items: [(Choice, String, String)]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let hover = scrub.hover
+        let still = reduceMotion || Motion.stillForTests
+        ZStack {
+            if let hover {
+                Text(items[hover.index].1)
+                    .font(.footnote.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .fixedSize()
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: 58, minHeight: 30)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .background(Color.primary, in: Capsule())
+                    .offset(x: hover.slotOffset, y: -44)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
+            }
+        }
+        .animation(still ? nil : .spring(duration: 0.24, bounce: 0.1), value: hover?.index)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -262,6 +372,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     let shardChoice: Choice?
     @Environment(\.pageBounds) private var bounds
     @State private var keyboard = false
+    @State private var scrub = PhoneTabScrub()
 
     func body(content: Content) -> some View {
         GeometryReader { page in
@@ -271,17 +382,27 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
             // the entire window height first would put the bar below the window.
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if !keyboard {
+                        PhoneTabPreview(scrub: scrub, items: items, selected: selection,
+                                        shardChoice: shardChoice, bottom: clearance + 44)
+                    }
+                }
                 .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - 44)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if !keyboard {
-                        PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice)
+                        PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
+                            .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
                             .padding(.bottom, clearance)
                     }
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
         .ignoresSafeArea(.container, edges: .bottom)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            scrub.hover = nil
+            keyboard = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
     }
 }

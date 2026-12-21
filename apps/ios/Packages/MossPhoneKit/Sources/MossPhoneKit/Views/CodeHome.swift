@@ -85,6 +85,7 @@ struct CodeHome: View {
                 }
                 let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
                 TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
+                    .textFieldStyle(.plain)
                     .focused($focused)
                     .lineLimit(1...(focused ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
