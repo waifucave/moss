@@ -66,7 +66,7 @@ export const APPS: readonly OfficeApp[] = [
   },
   {
     id: "gridcraft", panel: "sheets", title: "Sheets", editor: "GridCraft", kind: "a spreadsheet editor",
-    source: "github.com/storytold/gridcraft", version: "0.20.0", size: 15585838,
+    source: "github.com/storytold/gridcraft", version: "0.20.0", size: 14452431,
     glue: "gridcraft-web-6924d78356f5e513.js", wasm: "gridcraft-web-6924d78356f5e513_bg.wasm",
     native: "xlsx", writes: ["xlsx"], importOnly: ["xls", "ods", "xlsb", "csv", "tsv"], exports: ["pdf", "csv", "tsv", "html", "json"],
     copies: ["xlsx", "csv", "tsv", "json", "html"],
