@@ -3112,14 +3112,104 @@ jobs:
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
+  # Windows can spend seconds paging executable code back in after the
+  # Rust builds, even with 10 GiB free. Keep compilation and compiler caches
+  # on a separate disk from both measured pairs. Both consume this run's files.
+  computers-windows-build:
+    name: computers · Windows engines and helpers
+    needs: changes
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event_name == 'merge_group' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+      artifact: ${{ steps.bundle.outputs.artifact }}
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      # stage-packaged-windows builds the sidecar with the release Rust flags.
+      # A separate cargo build here compiled its whole dependency tree twice.
+      - name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+
+      - name: Windows fence · build on a miss and check the launcher digest
+        shell: pwsh
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      # Stage first. The next build replaces dist with the unmarked core
+      # for protected setup. Neither engine runs from the build directory.
+      - name: Stage the test-marked installed layout and the release helpers
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/ci/stage-packaged-windows.ts pair-resources
+
+      - name: Build the unmarked engine for sandbox setup
+        run: bun scripts/build-daemon.ts --target windows-x64
+
+      - name: Bundle only the staged files, setup engine and pinned launcher
+        id: bundle
+        run: |
+          set -e
+          tar -cf pair.tar dist/daemon/windows-x64/moss-core.exe vendor/srt-win/srt-win.exe pair-resources
+          echo "digest=$(sha256sum pair.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "artifact=windows-pair-inputs-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        continue-on-error: true
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: pair.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      # Both consumers require the download and verify its digest. They
+      # cannot start setup if the transfer failed or returned different bytes.
+      - name: Report a failed transfer to the measured runners
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: ${{ steps.bundle.outputs.artifact }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded"
+          echo "The Windows pairs need $ARTIFACT and cannot run without it." >> "$GITHUB_STEP_SUMMARY"
+
   # Windows as one of the two computers (lane XC, owed item 7): the `computers` unit (two engines, Alpha and Beta, each its
   # own home, paired over their link sidecars on loopback, no relay) with both engines on one windows-latest runner, the
   # holder's peer commands under the Windows fence. In the merge queue and on a manual run of all jobs (`only=all`)
-  # whose change runs the `computers` unit, as the Linux packaged job does (about 36 minutes here and 26-33 in the packaged form,
-  # two Windows jobs beside the run's longer ones; in `gate`), and alone with `--only computers-windows`.
+  # whose change runs the `computers` unit, and alone with `--only computers-windows`.
   computers-windows:
     name: computers unit · windows
-    needs: changes
+    needs: [changes, computers-windows-build]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event_name == 'merge_group' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
@@ -3152,36 +3242,22 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: native/link -> target
-
-      - name: Build moss-link
-        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
-
-      # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
-      # These jobs consume only the launcher. Avoid a second Rust source
-      # tree on the acceptance disk. The pin is checked on a hit too.
-      - name: Restore the pinned x64 launcher
-        id: launcher-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: vendor/srt-win/srt-win.exe
-          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
-
-      - name: Windows fence · build on a miss and check the launcher digest
+          name: ${{ needs.computers-windows-build.outputs.artifact }}
+      - name: Verify the build job's files before installing anything
+        env:
+          EXPECTED: ${{ needs.computers-windows-build.outputs.digest }}
+        run: |
+          set -e
+          echo "$EXPECTED  pair.tar" | sha256sum --check -
+          tar -xf pair.tar dist/daemon/windows-x64/moss-core.exe vendor/srt-win/srt-win.exe \
+            pair-resources/daemon/moss-link.exe pair-resources/daemon/moss-mount.exe
+      - name: Check the restored launcher's pinned digest on this runner
         shell: pwsh
         env:
-          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+          LAUNCHER_CACHE_HIT: "true"
         run: scripts/ci/windows-fence/build-launcher.ps1
-
-      - name: Windows fence · build moss-core.exe
-        shell: bash
-        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
 
       - name: Windows fence · sandbox setup, from the protected copy
         timeout-minutes: 40
@@ -3205,10 +3281,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $inst = Install-WinFsp ''
           if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
-          cargo build --release --locked --manifest-path native/mount/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { throw 'the mount helper did not build' }
           $at = Join-Path (Split-Path (bun -e 'console.log(process.execPath)')) 'moss-mount.exe'
-          Copy-Item -Force native/mount/target/release/moss-mount.exe $at
+          Copy-Item -Force pair-resources/daemon/moss-mount.exe $at
           Write-Output "[wm] the helper beside the engines' executable: $at"
           $piece = bun -e "import('./packages/core/src/mount/windows-mounts.ts').then((m) => console.log(JSON.stringify(m.windowsMountPiece())))"
           Write-Output "[wm] the engine's own lookup: $piece"
@@ -3218,7 +3292,7 @@ jobs:
       - name: The computers unit on Windows (both engines)
         run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/computers-windows"
         env:
-          MOSS_ACCEPTANCE_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link.exe
+          MOSS_ACCEPTANCE_LINK_BIN: ${{ github.workspace }}/pair-resources/daemon/moss-link.exe
 
       # The engines' own word on the live folders, printed in the job's log as the Mac and Linux jobs print it.
       - name: The engines' live-folder lines
@@ -3253,7 +3327,7 @@ jobs:
   # release's full run carries it.
   computers-windows-packaged:
     name: computers unit · windows (packaged)
-    needs: changes
+    needs: [changes, computers-windows-build]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event_name == 'merge_group' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
@@ -3286,51 +3360,30 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: native/link -> target
-
-      # stage-packaged-windows builds the sidecar with the release Rust flags.
-      # A separate cargo build here compiled its whole dependency tree twice.
-      # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
-      # These jobs consume only the launcher. Avoid a second Rust source
-      # tree on the acceptance disk. The pin is checked on a hit too.
-      - name: Restore the pinned x64 launcher
-        id: launcher-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: vendor/srt-win/srt-win.exe
-          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
-
-      - name: Windows fence · build on a miss and check the launcher digest
+          name: ${{ needs.computers-windows-build.outputs.artifact }}
+      - name: Verify the build job's files before installing anything
+        env:
+          EXPECTED: ${{ needs.computers-windows-build.outputs.digest }}
+        run: |
+          set -e
+          echo "$EXPECTED  pair.tar" | sha256sum --check -
+          tar -xf pair.tar
+      - name: Check the restored launcher's pinned digest on this runner
         shell: pwsh
         env:
-          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+          LAUNCHER_CACHE_HIT: "true"
         run: scripts/ci/windows-fence/build-launcher.ps1
 
-      # Finish the large native builds before sandbox setup starts its pool
-      # and reset task. The measured pair uses the installed copy. Rebuilding
-      # dist below gives setup its own unmarked core, checked by build-daemon.
-      # The installed layout: MOSS Code's per-user install (`%LOCALAPPDATA%\Programs\MOSS Code\resources`, NSIS with
-      # perMachine false), its daemon folder holding the test-marked core and every helper beside it, its plugins beside that.
-      - name: "The engine's folder as the installer lays it out: the test-marked core and its helpers, built"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install the test-marked resources in the per-user MOSS Code layout
         run: |
           set -e
           r="$LOCALAPPDATA/Programs/MOSS Code/resources"
-          bun scripts/ci/stage-packaged-windows.ts "$r"
+          mkdir -p "$r"
+          cp -R pair-resources/. "$r/"
           echo "MOSS_ACCEPTANCE_PACKAGED_DAEMON=$r/daemon" >> "$GITHUB_ENV"
           echo "MOSS_ACCEPTANCE_PACKAGED_HELPER=$r/daemon/moss-mount.exe" >> "$GITHUB_ENV"
-
-      - name: Windows fence · build moss-core.exe
-        shell: bash
-        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
 
       - name: Windows fence · sandbox setup, from the protected copy
         timeout-minutes: 40
