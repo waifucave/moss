@@ -91,7 +91,9 @@ struct LiveToolGlyph: View {
                         let inset = MossToolData.terminalInset
                         context.clip(to: Path(bounds.insetBy(dx: inset, dy: inset)))
                     }
-                    context.translateBy(x: pose.x, y: pose.y)
+                    // Settle on the original path once the next prompt has arrived.
+                    let y = terminal ? pose.y.truncatingRemainder(dividingBy: Double(MossToolData.terminalAdvance)) : pose.y
+                    context.translateBy(x: pose.x, y: y)
                     context.stroke(layers.moving, with: .foreground, style: pen)
                 }
                 .frame(width: side, height: side)

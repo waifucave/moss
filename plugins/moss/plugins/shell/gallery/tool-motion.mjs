@@ -70,11 +70,27 @@ async function captureTerminal(page, sheet, file) {
   const frames = [];
   const stride = 20;
   let previous;
+  const terminals = sheet.locator('[data-tool-motion="terminal"]');
   for (let at = 0; at < 1680; at += stride) {
-    const pose = await sheet.locator('[data-tool-motion="terminal"]').evaluateAll((nodes, at) => {
+    const pose = await terminals.evaluateAll((nodes, at) => {
       for (const n of nodes) n.getAnimations()[0].currentTime = at;
       return getComputedStyle(nodes[0]).transform;
     }, at);
+    // At 920 ms the new prompt has scrolled to within half a grid unit of
+    // home. Check the incoming copy itself, before the wrap to the original.
+    if (at === 920) {
+      const visible = await terminals.evaluateAll(nodes => nodes.every(n => {
+        const svg = n.ownerSVGElement;
+        const screen = svg.getBoundingClientRect();
+        const copy = n.querySelector("use").getBoundingClientRect();
+        const home = n.querySelector("path").getBBox();
+        const scale = screen.width / svg.viewBox.baseVal.width;
+        return Math.abs(copy.left - screen.left - home.x * scale) < 0.01 &&
+          Math.abs(copy.top - screen.top - (home.y + 0.5) * scale) < 0.01 &&
+          Math.abs(copy.width - home.width * scale) < 0.01 && Math.abs(copy.height - home.height * scale) < 0.01;
+      }));
+      if (!visible) throw new Error("The new prompt did not enter the terminal at control size");
+    }
     if (pose === previous) frames.at(-1).delay += stride;
     else {
       const png = await page.screenshot({ clip, scale: "device", animations: "allow" });
@@ -115,6 +131,7 @@ async function captureTerminal(page, sheet, file) {
 }
 
 export async function captureToolMotion(page, sheet, file) {
+  const problems = [];
   const parts = sheet.locator("[data-tool-motion]");
   const items = await parts.evaluateAll(nodes => nodes.map(n => n.dataset.toolMotion));
   if (items.length !== 6 || items.filter(id => id === "terminal").length !== 3 ||
@@ -176,7 +193,7 @@ export async function captureToolMotion(page, sheet, file) {
           if (at === 0) pixels.set(label, png);
           else {
             const same = name === "attach" || (name === "terminal" ? at >= 1120 : at === 1920);
-            if (png.equals(pixels.get(label)) !== same) throw new Error(`Unexpected motion in ${label} at ${at} ms`);
+            if (png.equals(pixels.get(label)) !== same) problems.push(`Unexpected motion in ${label} at ${at} ms`);
           }
         }
       }
@@ -212,4 +229,6 @@ export async function captureToolMotion(page, sheet, file) {
   }));
   if (!resting) throw new Error("A running tool did not return to rest with Reduce Motion");
   console.log(`Tools: ${frames.length} frames, ${ms} ms, distinct poses ${poses.map(set => set.size).join(", ")}. Reduced motion is still.`);
+  // Keep the frame sheet for diagnosis. Every mismatch still fails the gallery.
+  return problems;
 }

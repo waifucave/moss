@@ -143,6 +143,10 @@ test("the terminal feeds upwards, holds two readable lines and lands on the same
   const { rows, advance, inset, frames, duration } = motion.terminal;
   expect(duration).toBe(1680);
   expect(rows).toHaveLength(3);
+  const landing = frames.findIndex(([, , y]) => y === -advance);
+  expect(landing).toBeGreaterThan(0);
+  expect(frames[landing]![0]!).toBeLessThan(duration);
+  expect(frames.slice(landing).every(([, , y]) => y === -advance)).toBe(true);
   let previous = 0;
   for (const [, x, y] of frames) {
     expect(x).toBe(0);

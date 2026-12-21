@@ -39,9 +39,18 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
       stop?.();
       stop = undefined;
       if (disposed || !visible || (calm ?? reduce.matches) || doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-moss-paused")) return;
-      const loop = target.animate(frames.map(([ms, x, y]) => ({
+      const poses = frames.map(([ms, x, y]) => ({
         offset: ms! / duration, transform: `translate(${x}px, ${y}px)`,
-      })), { duration, iterations: Infinity, easing: "linear" });
+      }));
+      if (scroll) {
+        // Two keyframes at the landing instant give a discrete wrap. The copy
+        // rolls in, then the original path holds still at its exact pixel origin.
+        // Keeping a translated <use> on screen can round the same path differently.
+        const landing = frames.findIndex(([, , y]) => y === -scroll.advance);
+        const home = poses[0]!.transform;
+        poses.splice(landing + 1, poses.length, { offset: poses[landing]!.offset, transform: home }, { offset: 1, transform: home });
+      }
+      const loop = target.animate(poses, { duration, iterations: Infinity, easing: "linear" });
       // An infinite loop has no completion to await. Take the current promise only when
       // cancelling it ourselves. A still capture can independently cancel and restart
       // the same animation, replacing its finished promise while the tool stays mounted.
@@ -71,7 +80,7 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
       doc.removeEventListener("moss:visibilitychange", update);
       stop?.();
     };
-  }, [name, frames, duration, calm]);
+  }, [name, frames, duration, scroll, calm]);
 
   return (
     <svg data-moss-icon={name} className={className} width={size} height={size} viewBox={viewBox}

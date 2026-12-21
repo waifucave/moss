@@ -85,7 +85,8 @@ internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
         scale(size.width / MossIcon.GRID, pivot = Offset.Zero) {
             drawPath(frame, ink, style = pen)
             clipRect(inset, inset, MossIcon.GRID - inset, MossIcon.GRID - inset) {
-                translate(pose.x, pose.y) { drawPath(moving, ink, style = pen) }
+                val y = if (terminal) pose.y % MossToolData.TERMINAL_ADVANCE else pose.y
+                translate(pose.x, y) { drawPath(moving, ink, style = pen) }
             }
         }
     }

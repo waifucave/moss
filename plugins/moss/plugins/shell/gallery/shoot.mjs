@@ -717,7 +717,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const sheet = frame.locator("[data-icon-sheet]");
       const measures = await sheet.evaluate(measureIcons);
       console.log(`${theme}/${id}\n${measures.join("\n")}`);
-      if (id === "icons/tool-motion") await captureToolMotion(page, sheet, join(out, theme, "icons--tools-live.png"));
+      if (id === "icons/tool-motion") problems.push(...await captureToolMotion(page, sheet, join(out, theme, "icons--tools-live.png")));
       await sheet.screenshot({ scale: "css", path: join(out, theme, `${id.replaceAll("/", "--")}-1x.png`) });
     }
     if (id.startsWith("materials/")) {
