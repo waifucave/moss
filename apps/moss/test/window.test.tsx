@@ -241,13 +241,16 @@ describe("MOSS's window", () => {
 
   test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
     viewTo = [];
-    const current = (mood: "thinking" | "asking" | "working" | "done" | "asleep") => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
+    const moods = ["thinking", "asking", "working", "done", "asleep", "idle", "listening", "stuck"] as const;
+    const current = (mood: typeof moods[number]) => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
     const r = await draw(current("thinking"), { bot: "juniper", hasMore: false, messages: [] });
-    for (const mood of ["thinking", "asking", "working", "done", "asleep"] as const) {
+    for (const mood of moods) {
       await act(async () => { for (const f of viewTo) f(current(mood)); });
       const face = `canvas[data-face="Juniper"][data-pin-shape="cup"][data-pin-color="violet"][data-mood="${mood}"]`;
       for (const place of ["[data-bot-row=juniper]", ".conversation__head"]) expect(r.container.querySelector(`${place} ${face}`)).not.toBeNull();
-      if (mood === "done" || mood === "asleep") expect(r.container.querySelector("[data-status-line]")).toBeNull();
+      expect(r.container.querySelector(".conversation__who")?.textContent).toBe("Juniper");
+      expect(r.container.querySelector("[data-bot-row=juniper] [data-mood-words]")?.textContent).toBeTruthy();
+      if (mood === "done" || mood === "asleep" || mood === "idle" || mood === "listening" || mood === "stuck") expect(r.container.querySelector("[data-status-line]")).toBeNull();
       else if (mood === "asking") expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
       else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-turn-dots]")).not.toBeNull();
     }

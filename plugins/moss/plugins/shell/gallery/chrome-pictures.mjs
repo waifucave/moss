@@ -120,6 +120,10 @@ export async function chromePictures(browser, site, out, shard) {
         const bar = rect(".conversation__head");
         const face = rect(".conversation__who canvas");
         const name = rect(".conversation__capsule");
+        if (!document.querySelector('.conversation__who canvas[data-mood="done"]') ||
+            document.querySelector(".conversation__capsule").textContent !== "Fern") {
+          throw new Error("The finished bot must show its mood on the face and only its name in the capsule");
+        }
         const first = rect(".messages > :first-child");
         const centre = r => r.left + r.width / 2;
         if (bar.height !== 45 || face.width <= 36 || Math.abs(centre(face) - centre(bar)) > 1 ||

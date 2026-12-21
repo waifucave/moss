@@ -1,7 +1,7 @@
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
 // the bot's on the left, a card per attached file, the cards the router placed in this conversation, and the composer
-// ("Message <bot>") with attach and the microphone. The header has the bot's face, its name, non-idle notices and the
+// ("Message <bot>") with attach and the microphone. The header has the bot's face, its name and the
 // button that opens the side panel.
 //
 // What the person typed, and every note, is plain text drawn as React text nodes (line breaks kept by CSS). The bot's reply is
@@ -23,7 +23,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
-import { ACTIVE_FPS, Face, faceMotion, MoodWords } from "../faces/Face";
+import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
@@ -265,7 +265,6 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
           <div className="conversation__capsule">
             <h1 title={bot.name}>{bot.name}</h1>
-            {bot.mood !== "idle" && bot.mood !== "thinking" && bot.mood !== "working" && <MoodWords mood={bot.mood} />}
           </div>
         </div>
         <div className="conversation__actions">
