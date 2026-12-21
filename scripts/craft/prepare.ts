@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { commonControls, editorIcons, namedPainter } from "./ui-icons";
+import { checkBundledRegistry, panelControls, panelSource } from "./panel-icons";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -306,7 +307,7 @@ export function libsMembers(libsDir: string): { name: string; dir: string }[] {
   return meta.packages.map((p) => ({ name: p.name, dir: resolve(p.manifest_path, "..") }));
 }
 
-async function main(argv: string[]): Promise<void> {
+export async function prepareCraft(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
   const flag = (name: string): string | undefined => {
     const i = rest.indexOf(name);
@@ -327,13 +328,21 @@ async function main(argv: string[]): Promise<void> {
   const libsDir = join(into, "libs");
   checkout(pins.libs.repo, libsRev, libsDir);
   applyAll(libsDir, libsPatchesFor(pins, rest.includes("--libs-only") ? undefined : id).map((n) => join(patchDir("libs"), n)));
-  const ui = join(libsDir, "crates/ui-contract");
-  const controls = commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"));
-  const registry = join(ui, "src/primitives/icon");
-  mkdirSync(registry, { recursive: true });
-  writeFileSync(join(registry, "moss_icons.rs"), namedPainter(controls));
-  console.log(`[craft] ${controls.size} shared UI commands have MOSS drawings`);
-  if (rest.includes("--libs-only")) return;
+  const sharedOnly = rest.includes("--libs-only");
+  const names = new Map<string, string>();
+  // The Photo library has its own enum and no shared SVG registry in this revision.
+  if (sharedOnly || id !== "lightcraft") {
+    const ui = join(libsDir, "crates/ui-contract");
+    for (const [command, drawing] of commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"))) names.set(command, drawing);
+    if (!sharedOnly && (id === "vectorcraft" || id === "pdfcraft")) {
+      for (const [command, drawing] of panelControls(id)) names.set(command, drawing);
+    }
+    const registry = join(ui, "src/primitives/icon");
+    mkdirSync(registry, { recursive: true });
+    writeFileSync(join(registry, "moss_icons.rs"), namedPainter(names));
+    console.log(`[craft] ${names.size} UI commands have MOSS drawings`);
+  }
+  if (sharedOnly) return;
   if (editor === undefined) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const dir = join(into, id);
   checkout(editor.repo, editor.commit, dir);
@@ -347,9 +356,15 @@ async function main(argv: string[]): Promise<void> {
     if (other.length > 0) console.log(`[craft] ${id} Cargo.lock also names ${repo} at other revs (${other.length} source line(s)); the patched checkout supersedes them`);
   }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
-  const icons = join(dir, "crates/ui-egui/src/icons");
-  mkdirSync(icons, { recursive: true });
-  writeFileSync(join(icons, "moss_icons.rs"), editorIcons(id));
+  const src = join(dir, "crates/ui-egui/src");
+  if (id === "vectorcraft" || id === "pdfcraft") {
+    const registry = id === "vectorcraft" ? "icon_data.rs" : "icons.rs";
+    checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names);
+  } else {
+    const icons = join(src, "icons");
+    mkdirSync(icons, { recursive: true });
+    writeFileSync(join(icons, "moss_icons.rs"), id === "lightcraft" ? panelSource(id) : editorIcons(id));
+  }
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   if (editor.craftFonts === true) {
     const fonts = join(into, "craft-fonts");
@@ -366,7 +381,7 @@ async function main(argv: string[]): Promise<void> {
 
 if (import.meta.main) {
   try {
-    await main(process.argv.slice(2));
+    await prepareCraft(process.argv.slice(2));
   } catch (e) {
     console.error(`[craft] ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);

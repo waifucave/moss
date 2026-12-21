@@ -5,7 +5,7 @@ import { join } from "node:path";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import built from "../../vendor/craft/icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
-import { exportPanels, panelControls, panelNames, type Panel } from "./panel-icons";
+import { bundledPanel, checkBundledRegistry, exportPanels, panelControls, panelNames, type Panel } from "./panel-icons";
 
 const counts = {
   wordcraft: 377, deckcraft: 245, vectorcraft: 405, pdfcraft: 91,
@@ -21,7 +21,20 @@ test("Paste is the ordinary kit drawing in each editor, independent of its slot 
   expect(art.paths.paste).not.toBe(art.paths.clipboard);
 });
 
-test("the seven panel downloads have a drawing for each of the recorded command and tool names", () => {
+test("the three additional bundled editors match their pinned source and the four downloads keep their own tags", () => {
+  expect(panelNames.filter(bundledPanel)).toEqual(["vectorcraft", "pdfcraft", "lightcraft"]);
+  const manifest = JSON.parse(readFileSync(join(import.meta.dir, "../../plugins/creative/moss.build.json"), "utf8"));
+  for (const id of panelNames.filter(bundledPanel)) {
+    const entry = manifest.fetch.all.find((row: { into: string }) => row.into === "editors/" + id + "-web");
+    expect(entry.url).toEndWith("/" + id + "-" + panels[id].tag.slice(1) + "-web.zip");
+    expect(entry.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(panelControls(id).size).toBe(counts[id]);
+  }
+  expect(() => checkBundledRegistry("pdfcraft", 'icon!("absent", ...)', panelControls("pdfcraft"))).toThrow("Missing MOSS PDF drawing");
+  expect(() => checkBundledRegistry("pdfcraft", 'icon!("clipboard-paste", ...)', panelControls("pdfcraft"))).toThrow("Expected 91");
+});
+
+test("the seven panels have a drawing for each of the recorded command and tool names", () => {
   const dir = mkdtempSync(join(tmpdir(), "moss-panel-art-"));
   try {
     exportPanels(dir);
@@ -33,7 +46,10 @@ test("the seven panel downloads have a drawing for each of the recorded command 
       const commands = panelControls(id);
       expect(commands.size, id).toBe(counts[id]);
       expect(Object.keys(index)).toEqual([...commands.keys()]);
+      expect(rust).toContain("pub(super) fn paint(");
+      expect(rust).toContain(`Stroke::new(${art.stroke.toFixed(4)} * k, ink)`);
       if (!registry) expect(rust).not.toContain("_ =>");
+      else expect(rust).toContain("_ => &[]");
       for (const [command, drawing] of commands) {
         expect(index[command], id).toBe(drawing);
         expect(rust).toContain(registry ? JSON.stringify(command) : "Icon::" + command);

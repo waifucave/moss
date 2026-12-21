@@ -75,9 +75,7 @@ try {
     const canvas = page.locator("body > canvas").first();
     await canvas.waitFor({ state: "visible" });
     if (id === "lightcraft") {
-      // The Photo library opens its first-run tour over the imported picture.
-      // Press its Skip button on this version's fixed 1240 × 800 canvas.
-      await canvas.click({ position: { x: 701, y: 474 }, delay: 80 });
+      // In a MOSS panel the bundled editor already starts without a tour.
       // Rest over the sample image so no toolbar tooltip covers the controls.
       await page.mouse.move(460, 340);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

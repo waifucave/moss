@@ -55,7 +55,7 @@ To change line weight across the kit, edit only the top-level `stroke` in that f
 
 The Creative, Media, Office, 3D and device preview plugins use the kit in their own controls. Browser navigation uses the gridded globe, and opening, framing or rotating the page on a simulated device has its own control. The 3D scene list shows each object's shape, with separate controls for hiding and removing it.
 
-The [Craft build adapters](../vendor/craft/README.md#moss-icons-in-the-editor-canvas) also use the kit inside the Design and Sheets canvases. Documents, Slides, Vector, PDF, Photo library, Video and Motion load prebuilt editors. Their internal canvas drawings belong to those builds. A document's artwork, website favicons and the app and bot identities keep their own images.
+The [Craft build adapters](../vendor/craft/README.md#moss-icons-in-the-editor-canvas) use the kit inside the Design, Sheets, Vector, PDF and Photo library canvases. A new web build and a release pin update bring these controls into the packaged apps. Documents, Slides, Video and Motion use separate downloads. CI builds the same revisions with the MOSS drawings for preview. A document's artwork, website favicons and the app and bot identities keep their own images.
 
 ## Your shard in MOSS Code
 

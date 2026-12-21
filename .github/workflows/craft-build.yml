@@ -27,7 +27,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: craft-build-${{ github.ref }}
+  # A newer build supersedes the same editor only. Pictures can use several
+  # independent web builds from the same commit without cancelling one another.
+  group: craft-build-${{ github.ref }}-${{ inputs.editor || 'gridcraft' }}
   cancel-in-progress: true
 
 env:

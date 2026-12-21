@@ -47,6 +47,8 @@ The reader alone changes no editor's output.
 `icons/icons.toml`, checks each against `common-icons.json`, and writes the matching contours to
 `src/primitives/icon/moss_icons.rs`. The control keeps the editor's size, disabled state and reading direction.
 Commands added by a document or extension outside this list still go to their own renderer.
+`libs/patches/0005-vector-control-names.patch` does the same in Vector's revision of these two files.
+It handles both single-ink and layered commands at their common paint entry point.
 
 ### FigCraft
 
@@ -136,64 +138,50 @@ it links to no outside chat or site; the credit and licences stay (below).
 
 ## MOSS icons in the editor canvas
 
-The two `0005-moss-icons.patch` files connect the editor's `crates/ui-egui/src/icons.rs` to MOSS's drawings.
-Design uses them when embedded. Sheets uses them with the host theme, including the formula bar and optional
-ribbon. MOSS strokes use a neutral tone from the editor's foreground and keep its disabled opacity.
-File artwork and custom paths in a document remain the document's own.
+The master drawings, grid and stroke live in `packages/plugin-sdk/src/ui/icons/icons.json`.
+`scripts/craft/ui-icons.ts` turns those contours into Rust paths once at build time.
+Controls keep the editor's size, neutral foreground, disabled opacity and reading direction.
+Document artwork keeps its own renderer.
 
-`icons.json` in this folder maps the pinned editors' command names to the shared UI kit.
-`scripts/craft/prepare.ts` runs `scripts/craft/ui-icons.ts` during preparation to write each build's
-`crates/ui-egui/src/icons/moss_icons.rs`. It evaluates the kit's curves and arcs once, keeps the original
-grid and pen and emits an exhaustive Rust match. A new editor variant needs an explicit mapping.
-Change the artwork in `packages/plugin-sdk/src/ui/icons/icons.json`.
+- Design and Sheets use their respective `0005-moss-icons.patch` files in
+  `crates/ui-egui/src/icons.rs`. Their commands live in `icons.json` in this folder.
+  Design uses the drawings when embedded. Sheets uses them with the host theme.
+- Vector and PDF use the shared control registry plus the names in `panel-icons.json`.
+  The build also checks all 294 keys in Vector's `icon_data.rs` and 91 in the PDF registry.
+- Photo library uses `lightcraft/patches/0014-moss-icons.patch` in `crates/ui-egui/src/icons.rs`.
+  The generated Rust match covers all its icon variants and keeps the editor's rotation.
+- Documents, Slides, Video and Motion still load separate downloads. Their control names in
+  `panel-icons.json` follow the versions in their plugin manifests. They use the new drawings
+  inside the canvases in CI previews. Published packages keep their existing controls until rebuilt.
 
-The bundled panels use these changes once the corresponding web builds reach their normal release pins.
+### Picture checks
 
-For pictures before a release, run `craft-build.yml` for each editor with the `web` target, one at a time.
-The `web_builds` input of `picture-craft.yml` takes `figcraft=RUN_ID,gridcraft=RUN_ID` or one of the two.
-It accepts successful builds of the picture job's commit. The runner reads the file digests printed by the build
-and stages the web files with the usual per-file checks. Leave the input empty to picture the bundled versions.
-The preview changes only the picture job's checkout.
+For each of the five bundled editors, run `craft-build.yml` with the `web` target. Builds of different
+editors can run together. The `web_builds` input of `picture-craft.yml` accepts a comma-separated
+list of editor names and successful run IDs from the picture checkout's commit, such as
+`figcraft=123,gridcraft=456,vectorcraft=789`. The runner reads the file digests from the builds
+and stages the web files with the usual per-file checks. Leave the input empty to see the release pins.
+The preview changes only the picture job's checkout. The `controls` folder contains the SVGs, command
+names and Rust painters for the seven panels listed in `panel-icons.json`.
 
-### Other editor controls
+Select `canvas_previews` in the Linux picture job for those seven canvases. Vector, PDF and Photo
+library use the same patches, fonts, host theme and preparation as their normal MOSS builds.
+The other four use the pinned sources with a MOSS painter at the command entry point. Documents also
+connects `crates/ui-egui/src/icons/glyphs.rs` for text formatting controls. No geometry comes from an
+editor's own icon library.
 
-The MOSS buttons around Documents, Slides, Vector, PDF, Photo library, Video and Motion already use the kit.
-The controls inside those seven canvases are compiled into separately downloaded web packages.
-Their recorded control names live in `panel-icons.json`, with the package tags from the plugin manifests.
-The names select the kit's paths. No artwork comes from the packages.
-
-The build checks the registered drawing names as well as the commands. Vector has 294 such names in
-`icon_data.rs`. Its column of 22 buttons is recorded in display order. Each picture must show a paint
-event for each of those buttons in that order in the same column, using the MOSS painter. The job
-captures the actual column as `vectorcraft-strip-light.png` and `vectorcraft-strip-dark.png`.
-
-Picture runs with `web_builds` include a `controls` folder for the next builds of these editors.
-It contains one SVG per drawing and a `controls.json` lookup and `moss_icons.rs` per web package.
-Slides, Photo library, Video and Motion use enum variants. Documents, Vector and PDF use named SVGs.
-This export does not modify any installed package.
-
-To see the controls inside the seven canvases, select `canvas_previews` in the Linux `picture-craft` job.
-Each preview checks out the source commit for the manifest's version, connects the editor's paint function
-to the MOSS paths, and builds its web canvas on the runner. The preview changes the drawing entries in
-`crates/ui-egui/src/icons.rs` or the two UI registry files above as appropriate for the revision.
-Documents also uses `crates/ui-egui/src/icons/glyphs.rs` for text formatting controls. For picture jobs
-only, these crates' manifests use the editor's locked wasm-bindgen for the paint marker. Only names
-from the control list qualify, so a document's own artwork keeps its normal renderer.
-
-The preview uses the MOSS panel client to open a small sample in Chromium. A marker from the new painter
-and a nonblank canvas must both be present. The job prints the pictures as `<editor>-preview-light.png`
-and `<editor>-preview-dark.png`. The client selects the editor's existing light and dark modes in fresh
-browser contexts. CI compares the actual toolbar pixels in both pictures. The full MOSS Code window
-pictures still use the installed packages. A new approved
-build and download pin are needed to change those packages.
+Each MOSS client opens a sample in fresh light and dark browser contexts. CI requires visible MOSS
+paint events, a nonblank canvas and different toolbar brightness in the two pictures. It prints
+`<editor>-preview-light.png` and `<editor>-preview-dark.png`. Vector must also draw all 22 panel
+buttons in order in the same column. The pictures include that column at native size as
+`vectorcraft-strip-light.png` and `vectorcraft-strip-dark.png`.
 
 ### VectorCraft, PdfCraft and LightCraft (batch 2)
 
-Each takes the shared craft-libs patches its `libsPatches` names (PdfCraft the default three, VectorCraft only
-`0002-theme-name`, LightCraft only `0004-lightcraft-names`: its web shell carries its own `lightcraft:theme`
-message), builds with the
-built-in craft-fonts faces (`"craftFonts": true`), and follows the host's light and dark at once: bars, panels and
-controls take MOSS's palette, document areas (page, canvas, photo) stay light in dark mode.
+PDF takes the default four shared patches. Vector takes `0002-theme-name` and
+`0005-vector-control-names`. Photo library takes only `0004-lightcraft-names` and carries its own
+`lightcraft:theme` message. All three use the built-in craft-fonts faces. Bars, panels and controls
+follow the host palette while the document area stays light in dark mode.
 
 VectorCraft `0001-page-palette.patch`: `moss.rs` holds the host's theme, appearance and command modifier; the
 framework root takes the sent definition (`library_theme`), the page is named Vector and its loading background

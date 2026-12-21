@@ -10,6 +10,8 @@ import { FilmEditor } from "../../plugins/media/client/editor";
 import { EffectEditor } from "../../plugins/media/client/effect-editor";
 import { appById as media } from "../../plugins/media/shared/apps";
 import type { Panel } from "./panel-icons";
+import { editorTheme } from "../../vendor/craft/host-theme";
+import theme from "../../plugins/moss/plugins/base-theme/theme.json" with { type: "json" };
 
 interface Files { glue: string; wasm: string }
 
@@ -32,7 +34,14 @@ export async function show(id: Panel, files: Files, documentName: string) {
   const bytes = new Uint8Array(await (await fetch("/sample")).arrayBuffer());
   const base = new URL("/build/", location.href).href;
   console.info("MOSS preview starting");
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const mode = dark ? "dark" : "light";
+  const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor;
   panel.attach(document.body);
+  if (bundled) {
+    const tokens = { ...theme.tokens, ...(dark ? theme.dark.tokens : {}), appearance: mode };
+    panel.setTheme(editorTheme(tokens, id === "pdfcraft" ? { controlPin: null } : {}));
+  }
   await panel.start(base, (file: string) => import(new URL(file, base).href));
   if (panel.status !== "ready") throw new Error(id + " did not start");
   console.info("MOSS preview ready");
@@ -69,16 +78,12 @@ export async function show(id: Panel, files: Files, documentName: string) {
     }
   }
   console.info("MOSS preview opened");
-  // Some editors start with a fixed palette even when Chromium requests the
-  // other one. Select their built-in preference in this fresh preview only.
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  const mode = dark ? "dark" : "light";
-  if (panel instanceof LightEditor) {
-    await panel.command("view.appearance", { mode });
+  // Three canvases receive the actual MOSS host theme. The others have
+  // a local appearance preference, independent of the browser's scheme.
+  if (bundled) {
+    if (panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
   } else if (panel instanceof Editor) {
     await panel.call("execute", id === "deckcraft" ? ["view.dark", { on: dark }] : ["ui.dark", { value: dark }]);
-  } else if (panel instanceof VectorEditor) {
-    await panel.call("execute", ["window.brightness", { brightness: mode }]);
   } else {
     await panel.call("execute", ["view.theme." + mode, {}]);
   }

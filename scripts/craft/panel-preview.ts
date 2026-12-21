@@ -1,10 +1,10 @@
-// The optional CI picture job uses the sources of the seven separately packaged panels.
-// The running app, its manifests and its normal download path do not read this file.
+// Picture the seven additional canvases. Where MOSS already builds an editor,
+// run its regular preparation and add only the picture observer afterwards.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
-import { cargoPatchSection, checkout, libsMembers, putCraftFonts, readPins } from "./prepare";
-import { panelControls, panelNames, panelSource, type Panel } from "./panel-icons";
+import { cargoPatchSection, checkout, libsMembers, prepareCraft, putCraftFonts, readPins } from "./prepare";
+import { bundledPanel, checkNames, panelControls, panelNames, panelSource, type Panel } from "./panel-icons";
 import { commonControls, namedPainter } from "./ui-icons";
 
 export function insertAt(source: string, anchor: string, extra: string) {
@@ -20,10 +20,6 @@ const paint = {
   deckcraft: {
     signature: "pub fn paint(painter: &egui::Painter, rect: egui::Rect, icon: Icon, ink: egui::Color32, disabled: bool) {",
     args: "painter, rect, icon, if disabled { ink.gamma_multiply(0.35) } else { ink }",
-  },
-  lightcraft: {
-    signature: "fn paint_with(p: &Painter, rect: Rect, icon: Icon, color: Color32, turn: Option<(f32, f32)>) {",
-    args: "p, rect, icon, color, turn",
   },
   filmcraft: {
     signature: "pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {",
@@ -62,21 +58,6 @@ export function connectText(source: string) {
   return insertAt(source, signature, `        if super::moss_icons::known(self.0) {
             return super::moss_icons::paint(painter, rect, self.0, color, _mirrored);
         }`);
-}
-
-// Use the lookup keys the renderer receives. No path or colour from the
-// upstream registries is used to make a MOSS drawing.
-function checkNames(label: string, text: string, keys: RegExp, count: number, controls: ReadonlyMap<string, string>) {
-  const names = new Set([...text.matchAll(keys)].map(m => m[1]!));
-  for (const key of names) if (!controls.has(key)) throw new Error(`Missing MOSS ${label} drawing for ${key}`);
-  if (names.size !== count) throw new Error(`Expected ${count} registered ${label} commands, found ${names.size}`);
-}
-
-export function checkVectorKeys(registry: string, controls: ReadonlyMap<string, string>) {
-  checkNames("Vector", registry, /\(\s*"([a-zA-Z0-9._-]+)"\s*,/g, 294, controls);
-  const rail = panels.vectorcraft.rail.map(key => controls.get(key));
-  if (rail.length !== 22 || rail.includes(undefined) || new Set(rail).size !== 22)
-    throw new Error("The Vector panel column needs 22 distinct drawings");
 }
 
 // Picture builds only. Signal after a visible drawing, then record the
@@ -145,11 +126,23 @@ export function lockedMembers(lock: string, rev: string) {
   return members;
 }
 
-function prepare(id: Panel, root: string, env: string) {
+async function prepare(id: Panel, root: string, env: string) {
   const pin = panels[id];
   const controls = panelControls(id);
   const dir = join(root, id);
   const pins = readPins();
+  if (bundledPanel(id)) {
+    await prepareCraft(["fetch", "--editor", id, "--into", root]);
+    const bindgen = bindingVersion(readFileSync(join(dir, "Cargo.lock"), "utf8"));
+    const [crate, mod] = id === "lightcraft"
+      ? [join(dir, "crates/ui-egui"), "icons"] as const
+      : [join(root, "libs/crates/ui-contract"), "primitives/icon"] as const;
+    const rust = readFileSync(join(crate, "src", mod, "moss_icons.rs"), "utf8");
+    install(crate, mod, rust, bindgen, id === "vectorcraft" ? panels.vectorcraft.rail : []);
+    appendFileSync(env, `WASM_BINDGEN_VERSION=${bindgen}\n`);
+    console.log(`Prepared ${controls.size} controls for ${pin.panel} at ${pin.tag}`);
+    return;
+  }
   checkout("storytold/" + id, pin.commit, dir);
   const lock = readFileSync(join(dir, "Cargo.lock"), "utf8");
   const bindgen = bindingVersion(lock);
@@ -171,14 +164,11 @@ pub(super) fn moss_control_name(entry: Entry) -> &'static str {
     }
 }
 `);
-    if (id === "vectorcraft") checkVectorKeys(readFileSync(join(ui, "src/icon_data.rs"), "utf8"), names);
-    if (id === "pdfcraft")
-      checkNames("PDF", readFileSync(icons, "utf8"), /^\s*icon!\(\s*"([\w.-]+)"/gm, 91, names);
     if (id === "wordcraft") {
       checkNames("Documents", readFileSync(icons, "utf8"), /^\s*\(\s*"([\w.-]+)"\s*,\s*include_bytes!/gm, 330, names);
       checkNames("formatting", readFileSync(join(ui, "src/icons/glyphs.rs"), "utf8"), /\bTextIcon\("([\w.-]+)"\)/g, 62, controls);
     }
-    install(contract, "primitives/icon", namedPainter(names), bindgen, id === "vectorcraft" ? panels.vectorcraft.rail : []);
+    install(contract, "primitives/icon", namedPainter(names), bindgen);
     // Media editors lock some unrelated format crates at a different revision.
     // Redirect just the packages belonging to this UI revision.
     const packages = lockedMembers(lock, pin.libsRev);
@@ -196,7 +186,7 @@ pub(super) fn moss_control_name(entry: Entry) -> &'static str {
     install(ui, "icons", panelSource(id, controls), bindgen);
   }
   const fonts = join(root, "craft-fonts");
-  putCraftFonts(fonts, pins.craftFonts!);
+  putCraftFonts(fonts, pins.craftFonts!, id);
   appendFileSync(env, `CRAFT_FONTS_DIR=${fonts}\nCRAFT_FONTS_REQUIRED=1\nWASM_BINDGEN_VERSION=${bindgen}\n`);
   console.log(`Prepared ${controls.size} controls for ${pin.panel} at ${pin.tag}`);
 }
@@ -205,5 +195,5 @@ if (import.meta.main) {
   const id = panelNames.find(name => name === process.argv[2]);
   if (!id || process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "picture-craft" || !process.env.GITHUB_ENV)
     throw new Error("Only the editor picture job prepares preview canvases");
-  prepare(id, resolve(".craft-work"), process.env.GITHUB_ENV);
+  await prepare(id, resolve(".craft-work"), process.env.GITHUB_ENV);
 }

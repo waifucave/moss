@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
-import { panelControls, panelNames, panelSource } from "./panel-icons";
-import { bindingVersion, checkVectorKeys, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
+import { checkVectorKeys, panelControls, panelNames, panelSource } from "./panel-icons";
+import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
 import { namedPainter } from "./ui-icons";
 import { previewFiles } from "./panel-sample";
 
@@ -40,7 +40,8 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
     const named = ["wordcraft", "pdfcraft", "vectorcraft"].includes(id);
     if ("libsRev" in pin) expect(pin.libsRev).toMatch(/^[a-f0-9]{40}$/);
     expect("libsRev" in pin).toBe(id !== "lightcraft");
-    const rust = named ? namedPainter(controls) : panelSource(id, controls);
+    const rust = panelSource(id, controls);
+    if (named) expect(rust).toBe(namedPainter(controls));
     expect(rust).toContain(`Stroke::new(${art.stroke.toFixed(4)} * k, ink)`);
     expect(rust).toContain("let ink = neutral(ink);");
     expect(rust).toContain("from_rgba_premultiplied(grey, grey, grey, a)");

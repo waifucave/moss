@@ -8,12 +8,14 @@
       "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
       "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8",
       "0004-moss-control-names.patch": "ecf58c67c3127719028c2b480c2b59b80ba7ea2f1c1f5dd5dbcf0d5544b03a3e",
-      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384"
+      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384",
+      "0005-vector-control-names.patch": "657696300a621cbf4ef458636ddec224c7fffe78f051c4731c7d14cce7e668dd"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
       "0002-theme-name.patch",
-      "0003-embedded-chrome.patch"
+      "0003-embedded-chrome.patch",
+      "0004-moss-control-names.patch"
     ],
     "revisions": {
       "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0",
@@ -99,7 +101,8 @@
       "libsRev": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
       "eguiRev": "6efc317490d9aaac118cd7a2bc9471b0a2eca96d",
       "libsPatches": [
-        "0002-theme-name.patch"
+        "0002-theme-name.patch",
+        "0005-vector-control-names.patch"
       ],
       "patches": {
         "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
@@ -151,7 +154,8 @@
         "0009-theme-on-receipt.patch": "ce2ff3c974ac5a4640f9c93827257be245b3683fb44bc2e7d9e146a37f2755d3",
         "0010-no-welcome-in-panel.patch": "12eed1fb163b552bfc2e86970eeff8b34d048bb889850927aa793f157ad12adf",
         "0011-light-surround.patch": "e62442dbc45619899de33c499c5fd87820460c5b0bee2780c04699264db41639",
-        "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069"
+        "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069",
+        "0014-moss-icons.patch": "d7abd59a1da98bb99e141bb0b691f0ca9ce1981b8cce5b0fd86aa6c9eb8a4a5f"
       },
       "craftFonts": true
     }

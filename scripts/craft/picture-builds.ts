@@ -6,14 +6,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseBuildFile, type CiArtifactDecl } from "../release/plugin-staging";
 
-const plugins = { figcraft: "creative", gridcraft: "office" } as const;
+const plugins = {
+  figcraft: "creative", gridcraft: "office", vectorcraft: "creative", pdfcraft: "creative", lightcraft: "creative",
+} as const;
 type Editor = keyof typeof plugins;
 
 export function pictureRuns(input: string): Map<Editor, number> {
   const result = new Map<Editor, number>();
   for (const pair of input.split(",")) {
-    const match = /^(figcraft|gridcraft)=([1-9][0-9]*)$/.exec(pair.trim());
-    if (!match || !Number.isSafeInteger(Number(match[2]))) throw new Error("Expected editor=run for each web build");
+    const match = /^([a-z]+)=([1-9][0-9]*)$/.exec(pair.trim());
+    if (!match || !Object.hasOwn(plugins, match[1]!) || !Number.isSafeInteger(Number(match[2])))
+      throw new Error("Expected editor=run for each web build");
     const id = match[1] as Editor;
     if (result.has(id)) throw new Error(`Two picture builds for ${id}`);
     result.set(id, Number(match[2]));

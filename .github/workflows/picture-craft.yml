@@ -43,11 +43,11 @@ on:
         options: [toolbar, themed]
         default: toolbar
       canvas_previews:
-        description: "Also build and picture the seven downloaded editors with the MOSS icon paths in CI (Linux only)"
+        description: "Also compile the seven canvas previews with the MOSS icons in CI (Linux only)"
         type: boolean
         default: false
       web_builds:
-        description: "Optional same-commit web builds for these pictures, e.g. figcraft=123,gridcraft=456. Empty uses the bundled pins."
+        description: "Same-commit web builds for the five bundled editors, e.g. vectorcraft=123,gridcraft=456. Empty uses the release pins."
         type: string
         default: ""
 
@@ -138,7 +138,7 @@ jobs:
           PICTURE_BUILDS: ${{ inputs.web_builds }}
         run: bun scripts/craft/picture-builds.ts
 
-      - name: MOSS editor builds for Sheets and Design
+      - name: MOSS editor builds for Office and Creative
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative
@@ -172,7 +172,7 @@ jobs:
           [ -f "$out/result.json" ] || { echo "::error::no result.json"; code=1; }
           exit "$code"
 
-      - name: MOSS controls for the downloaded editors
+      - name: MOSS controls for the editor packages
         if: inputs.web_builds != ''
         shell: bash
         run: bun scripts/craft/panel-icons.ts "$RUNNER_TEMP/craft-pictures/controls"
@@ -289,8 +289,8 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-  # These jobs are independent of the installed panels above. They run the editor's
-  # web build in its own MOSS client, and retain only pictures. No release staging.
+  # These jobs run the web builds in their MOSS clients. The bundled editors use
+  # the same patches as craft-build, with a paint observer for the pictures.
   preview:
     name: source canvas · ${{ matrix.editor }}
     if: inputs.canvas_previews && inputs.os == 'linux'
