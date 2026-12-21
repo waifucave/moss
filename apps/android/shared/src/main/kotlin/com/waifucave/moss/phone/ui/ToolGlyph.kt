@@ -6,9 +6,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -42,6 +44,40 @@ internal fun toolPose(frames: List<ToolPose>, ms: Float): ToolPose {
     return ToolPose(ms, mix(a.x, b.x), mix(a.y, b.y))
 }
 
+/** Cache the paths once per visible tool, independent of the frame clock. */
+internal class ToolLayers(icon: MossIcon) {
+    private val terminal = icon == MossIcon.Terminal
+    private val poses = if (terminal) MossToolData.terminal else MossToolData.pointer
+    val duration = if (terminal) MossToolData.TERMINAL_DURATION else MossToolData.POINTER_DURATION
+    private val inset = if (terminal) MossToolData.TERMINAL_INSET else 0f
+    private val pen = Stroke(width = MossIcon.STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    private val frame: Path
+    private val moving: Path
+
+    init {
+        val fixed = if (terminal) MossToolData.TERMINAL_FIXED else MossToolData.POINTER_FIXED
+        val sections = icon.pathData.split(" M")
+        frame = PathParser().parsePathString(sections.take(fixed).joinToString(" M")).toPath()
+        val part = PathParser().parsePathString("M" + sections.drop(fixed).joinToString(" M")).toPath()
+        moving = if (!terminal) part else Path().apply {
+            addPath(part)
+            addPath(PathParser().parsePathString(MossToolData.TERMINAL_OUTPUT).toPath())
+            addPath(part, Offset(0f, MossToolData.TERMINAL_ADVANCE))
+        }
+    }
+
+    fun draw(scope: DrawScope, ink: Color, ms: Float) = with(scope) {
+        val pose = toolPose(poses, ms)
+        scale(size.width / MossIcon.GRID, pivot = Offset.Zero) {
+            drawPath(frame, ink, style = pen)
+            clipRect(inset, inset, MossIcon.GRID - inset, MossIcon.GRID - inset) {
+                val y = if (terminal) pose.y % MossToolData.TERMINAL_ADVANCE else pose.y
+                translate(pose.x, y) { drawPath(moving, ink, style = pen) }
+            }
+        }
+    }
+}
+
 /** The square stays still. Scroll the terminal or move the pointer for visible, active calls only. */
 @Composable
 internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
@@ -52,22 +88,7 @@ internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
         Icon(icon.vector, contentDescription = null, modifier = modifier, tint = ink)
         return
     }
-    val fixed = if (terminal) MossToolData.TERMINAL_FIXED else MossToolData.POINTER_FIXED
-    val poses = if (terminal) MossToolData.terminal else MossToolData.pointer
-    val duration = if (terminal) MossToolData.TERMINAL_DURATION else MossToolData.POINTER_DURATION
-    val inset = if (terminal) MossToolData.TERMINAL_INSET else 0f
-    val (frame, moving) = remember(icon) {
-        val sections = icon.pathData.split(" M")
-        val frame = PathParser().parsePathString(sections.take(fixed).joinToString(" M")).toPath()
-        val part = PathParser().parsePathString("M" + sections.drop(fixed).joinToString(" M")).toPath()
-        val strip = if (!terminal) part else Path().apply {
-            addPath(part)
-            addPath(PathParser().parsePathString(MossToolData.TERMINAL_OUTPUT).toPath())
-            addPath(part, Offset(0f, MossToolData.TERMINAL_ADVANCE))
-        }
-        frame to strip
-    }
-    val pen = remember { Stroke(width = MossIcon.STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    val layers = remember(icon) { ToolLayers(icon) }
     var visible by remember { mutableStateOf(false) }
     var ms by remember(icon) { mutableFloatStateOf(0f) }
     if (visible) LaunchedEffect(icon) {
@@ -76,18 +97,11 @@ internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
         while (true) {
             val now = withFrameNanos { it }
             if (now < due) continue
-            ms = ((now - start) / 1_000_000L % duration).toFloat()
+            ms = ((now - start) / 1_000_000L % layers.duration).toFloat()
             due = now + 33_333_333L - (now - due) % 33_333_333L
         }
     }
     Canvas(modifier.trackVisibility { visible = it }) {
-        val pose = toolPose(poses, ms)
-        scale(size.width / MossIcon.GRID, pivot = Offset.Zero) {
-            drawPath(frame, ink, style = pen)
-            clipRect(inset, inset, MossIcon.GRID - inset, MossIcon.GRID - inset) {
-                val y = if (terminal) pose.y % MossToolData.TERMINAL_ADVANCE else pose.y
-                translate(pose.x, y) { drawPath(moving, ink, style = pen) }
-            }
-        }
+        layers.draw(this, ink, ms)
     }
 }

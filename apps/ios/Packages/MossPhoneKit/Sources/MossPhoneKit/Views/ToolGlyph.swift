@@ -36,12 +36,14 @@ struct ToolPose: Sendable {
     }
 }
 
-private struct ToolLayers {
+struct ToolLayers {
+    private let isTerminal: Bool
     let frame: Path
     let moving: Path
     let poses: [ToolPose]
 
     init(_ icon: MossIcon, fixed: Int, poses: [ToolPose]) throws {
+        isTerminal = icon == .terminal
         let sections = icon.pathData.components(separatedBy: " M")
         frame = try SVGPath.path(sections.prefix(fixed).joined(separator: " M"))
         let part = try SVGPath.path("M" + sections.dropFirst(fixed).joined(separator: " M"))
@@ -52,6 +54,27 @@ private struct ToolLayers {
         }
         moving = strip
         self.poses = poses
+    }
+
+    @MainActor
+    func mark(side: CGFloat, at ms: Double) -> some View {
+        let pose = ToolPose.sample(self.poses, at: ms)
+        return Canvas { context, size in
+            let scale = size.width / MossIcon.gridSize
+            context.scaleBy(x: scale, y: scale)
+            let pen = StrokeStyle(lineWidth: MossIcon.stroke, lineCap: .round, lineJoin: .round)
+            context.stroke(self.frame, with: .foreground, style: pen)
+            if isTerminal {
+                let bounds = CGRect(x: 0, y: 0, width: MossIcon.gridSize, height: MossIcon.gridSize)
+                let inset = MossToolData.terminalInset
+                context.clip(to: Path(bounds.insetBy(dx: inset, dy: inset)))
+            }
+            // Settle on the original path once the next prompt has arrived.
+            let y = isTerminal ? pose.y.truncatingRemainder(dividingBy: Double(MossToolData.terminalAdvance)) : pose.y
+            context.translateBy(x: pose.x, y: y)
+            context.stroke(self.moving, with: .foreground, style: pen)
+        }
+        .frame(width: side, height: side)
     }
 
     static let terminal = try? ToolLayers(.terminal, fixed: MossToolData.terminalFixed, poses: MossToolData.terminal)
@@ -80,23 +103,7 @@ struct LiveToolGlyph: View {
                 let elapsed = terminal ? tick.date.timeIntervalSince(entered) : tick.date.timeIntervalSinceReferenceDate
                 let duration = terminal ? MossToolData.terminalDuration : MossToolData.pointerDuration
                 let ms = (max(0, elapsed) * 1000).truncatingRemainder(dividingBy: Double(duration))
-                let pose = ToolPose.sample(layers.poses, at: ms)
-                Canvas { context, size in
-                    let scale = size.width / MossIcon.gridSize
-                    context.scaleBy(x: scale, y: scale)
-                    let pen = StrokeStyle(lineWidth: MossIcon.stroke, lineCap: .round, lineJoin: .round)
-                    context.stroke(layers.frame, with: .foreground, style: pen)
-                    if terminal {
-                        let bounds = CGRect(x: 0, y: 0, width: MossIcon.gridSize, height: MossIcon.gridSize)
-                        let inset = MossToolData.terminalInset
-                        context.clip(to: Path(bounds.insetBy(dx: inset, dy: inset)))
-                    }
-                    // Settle on the original path once the next prompt has arrived.
-                    let y = terminal ? pose.y.truncatingRemainder(dividingBy: Double(MossToolData.terminalAdvance)) : pose.y
-                    context.translateBy(x: pose.x, y: y)
-                    context.stroke(layers.moving, with: .foreground, style: pen)
-                }
-                .frame(width: side, height: side)
+                layers.mark(side: side, at: ms)
             }
             .onAppear { entered = Date() }
             .onChange(of: icon) { _, _ in entered = Date() }
