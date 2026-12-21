@@ -22,7 +22,9 @@ beforeAll(() => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render, cleanup, fireEvent, screen } = await import("@testing-library/react");
+// Queries go through each render's own container, never `screen`: in a full-suite run the document is replaced
+// between files, and `screen` stays bound to the document it was created under.
+const { act, render, cleanup, fireEvent, within } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
 
@@ -87,26 +89,26 @@ describe("the MOSS composer", () => {
     const fake = fakeBridge();
     const r = render(view(botA));
     await settle();
-    const boxA = screen.getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement;
+    const boxA = within(r.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement;
     fireEvent.change(boxA, { target: { value: "half a thought for Kite" } });
     await settle();
     expect(fake.drafts.get("kite")).toBe("half a thought for Kite");
     r.rerender(view(botB));
     await settle();
-    const boxB = screen.getByRole("textbox", { name: "Message Juniper" }) as HTMLTextAreaElement;
+    const boxB = within(r.container).getByRole("textbox", { name: "Message Juniper" }) as HTMLTextAreaElement;
     expect(boxB.value).toBe("");
     // The document going away (a reload runs no cleanup) keeps main's per-bot drafts.
     r.unmount();
-    render(view(botA));
+    const again = render(view(botA));
     await settle();
-    expect((screen.getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement).value).toBe("half a thought for Kite");
+    expect((within(again.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement).value).toBe("half a thought for Kite");
   });
 
   test("Enter sends; Alt+Enter starts a new line instead", async () => {
     const fake = fakeBridge();
-    render(view(botA));
+    const r = render(view(botA));
     await settle();
-    const box = screen.getByRole("textbox", { name: "Message Kite" });
+    const box = within(r.container).getByRole("textbox", { name: "Message Kite" });
     fireEvent.change(box, { target: { value: "line one" } });
     fireEvent.keyDown(box, { key: "Enter", altKey: true });
     await settle();
@@ -122,22 +124,22 @@ describe("the MOSS composer", () => {
     const running: BotRow = { ...botA, mood: "thinking" };
     const r = render(view(running));
     await settle();
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message Kite" }), { key: "Escape" });
+    fireEvent.keyDown(within(r.container).getByRole("textbox", { name: "Message Kite" }), { key: "Escape" });
     await settle();
     expect(fake.stopped).toEqual(["kite"]);
     r.unmount();
-    render(view(botA));
+    const idle = render(view(botA));
     await settle();
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message Kite" }), { key: "Escape" });
+    fireEvent.keyDown(within(idle.container).getByRole("textbox", { name: "Message Kite" }), { key: "Escape" });
     await settle();
     expect(fake.stopped).toEqual(["kite"]);
   });
 
   test("files pasted into the box attach like dropped ones; pasted text alone attaches nothing", async () => {
     const fake = fakeBridge();
-    render(view(botA));
+    const r = render(view(botA));
     await settle();
-    const box = screen.getByRole("textbox", { name: "Message Kite" });
+    const box = within(r.container).getByRole("textbox", { name: "Message Kite" });
     fireEvent.paste(box, { clipboardData: { files: [], types: ["text/plain"], getData: () => "words" } });
     await settle();
     expect(fake.dropped).toEqual([]);
@@ -145,19 +147,20 @@ describe("the MOSS composer", () => {
     fireEvent.paste(box, { clipboardData: { files: [file], types: ["Files"], getData: () => "" } });
     await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
     expect(fake.dropped).toEqual([[file]]);
-    expect(screen.getByRole("button", { name: "Remove notes.txt" })).toBeTruthy();
+    expect(within(r.container).getByRole("button", { name: "Remove notes.txt" })).toBeTruthy();
   });
 
   test("the microphone stands where Send stands while there is nothing to send", async () => {
     fakeBridge();
-    render(view(botA));
+    const r = render(view(botA));
     await settle();
-    expect(screen.getByRole("button", { name: "Hold to talk" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Kite" }), { target: { value: "hi" } });
+    const q = within(r.container);
+    expect(q.getByRole("button", { name: "Hold to talk" })).toBeTruthy();
+    expect(q.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(q.getByRole("textbox", { name: "Message Kite" }), { target: { value: "hi" } });
     await settle();
-    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Hold to talk" })).toBeNull();
+    expect(q.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(q.queryByRole("button", { name: "Hold to talk" })).toBeNull();
   });
 
   test("the field grows to the same bound as MOSS Code's, and the box keeps the same width cap", () => {
