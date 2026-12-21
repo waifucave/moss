@@ -1,3 +1,4 @@
+import { replyExamples, replyFence } from "./reply-examples";
 // Pictures of MOSS Code for a product review: the app from source, headless and OFFSCREEN, over a real engine on a throwaway home,
 // driven by scripts/acceptance/ui-probe.ts (which starts the engine, the fake model provider and the app, then calls `run` here).
 // A picture is a render, never a check: a scene that cannot be reached is skipped with one line saying why, and the run goes on.
@@ -556,7 +557,7 @@ export async function run(ctx: Ctx): Promise<void> {
       "```",
     ].join("\n"),
   };
-  table.push(sizes, budget);
+  table.push(sizes, budget, ...replyExamples.map(({ phrase, title, program }) => ({ phrase, title, reply: replyFence(program) })));
 
   // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
   const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n", slowHoldMs: 15 * 60_000 });
@@ -798,6 +799,17 @@ export async function run(ctx: Ctx): Promise<void> {
       await shootReadme(cdp, "readme-openui-selected-" + scheme, async () => {
         await cdp.evaluate(options.session, "document.querySelector('.cl-conv-ui__form').scrollIntoView({block:'nearest'})");
       }, scheme);
+    }
+    for (const example of replyExamples) {
+      const session = await start(web, example.phrase);
+      await turnEnded(session, 1);
+      await openSession(session);
+      const region = await until(example.title, 30_000, () => docWith(cdp, ".cl-conv-ui__card"));
+      for (const scheme of ["light", "dark"] as const) {
+        await shootReadme(cdp, "readme-openui-" + example.key + "-" + scheme, async () => {
+          await cdp.evaluate(region.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+        }, scheme);
+      }
     }
     say(`README pictures (${shots.length}): ${shots.join(" ")}`);
     relay.stop();
