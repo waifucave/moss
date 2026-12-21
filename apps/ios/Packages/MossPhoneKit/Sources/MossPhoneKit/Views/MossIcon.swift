@@ -982,6 +982,20 @@ public enum MossIcon: String, CaseIterable, Sendable {
     case stepForward = "step-forward"
     case trackKeyframes = "track-keyframes"
     case voiceOver = "voice-over"
+    case partlyCloudy = "partly-cloudy"
+    case rain = "rain"
+    case snowflake = "snowflake"
+    case wind = "wind"
+    case thermometer = "thermometer"
+    case candlestick = "candlestick"
+    case exchange = "exchange"
+    case bank = "bank"
+    case paymentCard = "payment-card"
+    case parcel = "parcel"
+    case ticket = "ticket"
+    case scoreboard = "scoreboard"
+    case calendarCheck = "calendar-check"
+    case shoppingBag = "shopping-bag"
 
     static let gridSize: CGFloat = 24
     static let stroke: CGFloat = 1.5
@@ -1968,6 +1982,20 @@ public enum MossIcon: String, CaseIterable, Sendable {
         case .stepForward: return "M4.3 4.45 L15.6 12 L4.3 19.55 Z M19.7 4.25 V19.75"
         case .trackKeyframes: return "M3.4 4.05 H20.6 M3.4 19.95 H20.6 M3.4 12 H7.45 M16.55 12 H20.6 M12 7.55 L16.45 12 L12 16.45 L7.55 12 Z"
         case .voiceOver: return "M7.6 5.85 Q7.6 3.45 10.25 3.45 Q12.9 3.45 12.9 5.85 V10.85 Q12.9 13.25 10.25 13.25 Q7.6 13.25 7.6 10.85 Z M3.65 10.8 C3.65 18.85 16.85 18.85 16.85 10.8 M10.25 17 V20.5 M7.25 20.5 H13.25 M16.5 6 H20.75 M18.65 3.85 V8.15"
+        case .partlyCloudy: return "M7.1 20.25 C2.65 20.25 1.95 14 6 13.25 C6.25 8.15 13.55 7.3 14.8 12.9 C19.65 13.15 19.65 20.25 14.6 20.25 Z M10.55 9.15 C11.85 5.3 17.45 6.05 17.45 10 M13.5 3.25 V4.05 M18.9 5.15 L18.3 5.75 M20.7 10.1 H19.85"
+        case .rain: return "M7.15 14 C2.95 14 2.15 8.65 6.1 7.5 C7.15 1.85 15.75 1.3 17.55 7.5 C21.95 8.1 21.65 14 17 14 Z M7.95 17.1 L6.5 19.55 M12.55 17.1 L10.6 20.55 M17.05 17.1 L15.6 19.55"
+        case .snowflake: return "M12 3.3 V20.7 M4.1 7.45 L19.9 16.55 M4.1 16.55 L19.9 7.45 M9.6 4.65 L12 6.65 L14.4 4.65 M9.6 19.35 L12 17.35 L14.4 19.35 M4 10.1 L7.35 9.35 L6.55 6.2 M20 13.9 L16.65 14.65 L17.45 17.8 M4 13.9 L7.35 14.65 L6.55 17.8 M20 10.1 L16.65 9.35 L17.45 6.2"
+        case .wind: return "M3.55 8.55 H10 C14.15 8.55 13.75 3.5 10.6 3.5 Q9.05 3.5 8.35 4.75 M5.9 12.2 H17.65 C21.6 12.2 21.3 6.95 18.3 6.95 Q16.9 6.95 16.2 8 M3.55 15.9 H12.85 C16.75 15.9 16.65 20.5 13.45 20.5 Q12.05 20.5 11.4 19.45"
+        case .thermometer: return "M5.75 11.85 V6 C5.75 2.35 11.35 2.35 11.35 6 V11.85 C15.4 14.85 13.6 20.6 8.55 20.6 C3.5 20.6 1.7 14.85 5.75 11.85 Z M8.55 9.55 V16.45 M17.95 3.5 A2.45 2.45 0 1 1 17.95 8.4 A2.45 2.45 0 1 1 17.95 3.5 Z"
+        case .candlestick: return "M5.2 6.75 H8.35 Q9.7 6.75 9.7 8.1 V13.55 Q9.7 14.9 8.35 14.9 H5.2 Q3.85 14.9 3.85 13.55 V8.1 Q3.85 6.75 5.2 6.75 Z M6.8 3.45 V6.75 M6.8 14.9 V18.65 M15.65 10.05 H18.8 Q20.15 10.05 20.15 11.4 V15.95 Q20.15 17.3 18.8 17.3 H15.65 Q14.3 17.3 14.3 15.95 V11.4 Q14.3 10.05 15.65 10.05 Z M17.2 5.55 V10.05 M17.2 17.3 V20.55"
+        case .exchange: return "M3.6 10.05 Q3.6 6.65 7.35 6.65 H20.4 M16.85 3.4 L20.4 6.65 L16.85 9.9 M20.4 13.95 Q20.4 17.35 16.65 17.35 H3.6 M7.15 14.1 L3.6 17.35 L7.15 20.6"
+        case .bank: return "M3.5 8.5 L10.95 3.8 Q12 3.1 13.05 3.8 L20.5 8.5 H3.5 Z M6.15 11.9 V17 M12 11.9 V17 M17.85 11.9 V17 M3.5 20.35 H20.5"
+        case .paymentCard: return "M7 4.15 H17 Q20.55 4.15 20.55 7.7 V16.3 Q20.55 19.85 17 19.85 H7 Q3.45 19.85 3.45 16.3 V7.7 Q3.45 4.15 7 4.15 Z M3.45 9.15 H20.55 M7.65 15.1 H11.25"
+        case .parcel: return "M5.9 4.2 Q6.5 3.5 7.55 3.5 H16.45 Q17.5 3.5 18.1 4.2 L20.35 8 Q20.65 8.65 20.65 9.25 V17.6 Q20.65 20.55 17.7 20.55 H6.3 Q3.35 20.55 3.35 17.6 V9.25 Q3.35 8.65 3.65 8 Z M3.5 8.65 H20.5 M12 3.5 V12.4 M7.3 16.3 H10.1"
+        case .ticket: return "M6.3 4 H17.7 Q20.55 4 20.55 6.8 V9 C16.95 9.55 16.95 14.45 20.55 15 V17.2 Q20.55 20 17.7 20 H6.3 Q3.45 20 3.45 17.2 V15 C7.05 14.45 7.05 9.55 3.45 9 V6.8 Q3.45 4 6.3 4 Z M13.6 4 V6.25 M13.6 10.9 V13.1 M13.6 17.75 V20"
+        case .scoreboard: return "M6.1 5.4 H17.9 Q20.65 5.4 20.65 8.15 V17.85 Q20.65 20.6 17.9 20.6 H6.1 Q3.35 20.6 3.35 17.85 V8.15 Q3.35 5.4 6.1 5.4 Z M7.2 3.25 V5.4 M16.8 3.25 V5.4 M11.25 13 H12.75 M6.25 11.3 L7.8 10 V15.8 M14.7 11.55 C14.7 9.3 17.95 9.3 17.95 11.55 V14.4 C17.95 16.65 14.7 16.65 14.7 14.4 Z"
+        case .calendarCheck: return "M7.65 5.1 H16.35 Q20.55 5.1 20.55 9.3 V16.45 Q20.55 20.65 16.35 20.65 H7.65 Q3.45 20.65 3.45 16.45 V9.3 Q3.45 5.1 7.65 5.1 Z M8.05 3.2 V7.05 M15.95 3.2 V7.05 M8.45 14.1 L10.85 16.45 L15.8 11.45"
+        case .shoppingBag: return "M6.75 8.15 H17.25 Q19.4 8.15 19.6 10.35 L20.35 17.2 Q20.7 20.65 17.05 20.65 H6.95 Q3.3 20.65 3.65 17.2 L4.4 10.35 Q4.6 8.15 6.75 8.15 Z M8.3 11.15 V7.2 C8.3 1.95 15.7 1.95 15.7 7.2 V11.15"
         }
     }
 }

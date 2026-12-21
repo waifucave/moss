@@ -121,6 +121,7 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Stroke and path", names: ["cap-butt", "cap-round", "cap-square", "join-miter", "join-round", "join-bevel", "stroke-inset", "stroke-centre", "stroke-outset", "dash-exact", "dash-corners", "route-straight", "route-elbow", "route-curve"] },
   { title: "Type and masks", names: ["marquee-oval", "marquee-box", "marquee-column", "marquee-row", "magnetic-lasso", "object-select", "background-erase", "type-mask", "type-mask-vertical", "ligature", "all-caps", "small-caps", "paragraph-left", "paragraph-right"] },
   { title: "Keyframes", names: ["key-linear", "key-auto", "key-continuous", "key-hold", "key-bezier", "key-previous", "key-next", "key-ease", "key-ease-in", "key-ease-out", "play-range", "step-forward", "track-keyframes", "voice-over"] },
+  { title: "Live data", names: ["partly-cloudy", "rain", "snowflake", "wind", "thermometer", "candlestick", "exchange", "bank", "payment-card", "parcel", "ticket", "scoreboard", "calendar-check", "shopping-bag"] },
 ];
 const labels: Partial<Record<MossIconName, string>> = {
   json: "JSON", pdf: "PDF", vr: "VR", wifi: "Wi-Fi", "wifi-off": "Wi-Fi off", "uv-map": "UV map",
