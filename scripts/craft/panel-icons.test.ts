@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
+import built from "../../vendor/craft/icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { exportPanels, panelControls, panelNames, type Panel } from "./panel-icons";
 
@@ -10,6 +11,15 @@ const counts = {
   wordcraft: 377, deckcraft: 245, vectorcraft: 116, pdfcraft: 91,
   lightcraft: 86, filmcraft: 102, effectcraft: 104,
 } satisfies Record<Panel, number>;
+
+test("Paste is the ordinary kit drawing in each editor, independent of its slot in the ribbon", () => {
+  expect(panelControls("wordcraft").get("paste")).toBe("paste");
+  expect(panelControls("deckcraft").get("Paste")).toBe("paste");
+  expect(panelControls("pdfcraft").get("clipboard-paste")).toBe("paste");
+  expect(built.gridcraft.Paste).toBe("paste");
+  expect(art.paths.paste).not.toBe(art.paths.copy);
+  expect(art.paths.paste).not.toBe(art.paths.clipboard);
+});
 
 test("the seven panel downloads have a drawing for each of the recorded command and tool names", () => {
   const dir = mkdtempSync(join(tmpdir(), "moss-panel-art-"));
