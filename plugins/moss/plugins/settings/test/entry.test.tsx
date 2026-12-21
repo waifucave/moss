@@ -45,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -53,10 +53,14 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   relaySetFails = false;
   const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
-    "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
-      { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
-      ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
-    ] }], botsRun: extra.botsRun }),
+    "settings.list": async () => {
+      if (extra.holdList) await extra.holdList;
+      return { computers: [{ computer: "Studio", self: true, entries: [
+        { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
+        ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
+        ...(extra.holdList ? [{ id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] }] : []),
+      ] }], botsRun: extra.botsRun };
+    },
     "settings.set": ({ value }) => ({ applied: true, entry: { value } }),
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
@@ -417,6 +421,22 @@ describe("settings on the runtime", () => {
     fireEvent.click(within(chooser).getByRole("radio", { name: /Deutsch/ }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
+  });
+
+  test("the first settings list leaves the extension tab under the pointer", async () => {
+    let answer!: () => void;
+    const holdList = new Promise<void>(resolve => { answer = resolve; });
+    await mount({}, { component: () => <p>Tarot settings</p>, holdList });
+    const target = screen.getByRole("tab", { name: "Tarot" });
+    const before = screen.getAllByRole("tab").indexOf(target);
+    fireEvent.click(screen.getByRole("tab", { name: "Tool type" }));
+    expect(screen.getByText("Reading the tool type…")).toBeTruthy();
+    await act(async () => { answer(); await settle(); });
+    expect(screen.getByRole("radiogroup", { name: "Tool type" })).toBeTruthy();
+    expect(screen.getAllByRole("tab")[before]).toBe(target);
+    fireEvent.click(target);
+    await act(() => settle());
+    expect(screen.getByText("Tarot settings")).toBeTruthy();
   });
 
   test("phone rows arriving from the environment follow the desktop notification switches", async () => {
