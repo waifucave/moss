@@ -80,10 +80,12 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
           ...(session?.root !== undefined ? { root: session.root } : {}),
         };
         known.current = true;
-        // The look goes with the open, so the workbench's first frame is MOSS's.
-        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current, look: look.current.settings }, { timeoutMs: OPEN_TIMEOUT_MS });
-        lookGiven.current = JSON.stringify(look.current.settings);
+        // A theme or width change may land while the server is opening. Remember
+        // exactly what we sent so the ready effect can forward any newer look.
+        const openingLook = look.current.settings;
+        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current, look: openingLook }, { timeoutMs: OPEN_TIMEOUT_MS });
         if (live) {
+          lookGiven.current = JSON.stringify(openingLook);
           framed.current = answer.kind === "ready" ? answer.src : undefined;
           setView(answer);
         }

@@ -670,13 +670,15 @@ async function codeTextOf(ctx: ExampleCtx, e: EditorSpec, rect: Rect): Promise<R
 
 /** Check the pseudo-elements in the running workbench. A selected theme alone won't
  * catch an invalid font or a file type that silently fell back to the editor default. */
-async function workbenchIcons(ctx: ExampleCtx) {
+async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme) {
   let why = "the workbench has no visible controls";
   const found = await until("MOSS Editor icon fonts on screen", 20_000, async () => {
     for (const d of await ctx.cdp.documents()) {
       if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(d.url)) continue;
       const result = await ctx.cdp.evaluate(d.session, `(() => {
-        if (!document.querySelector('.monaco-workbench')) return '';
+        const workbench = document.querySelector('.monaco-workbench');
+        if (!workbench) return '';
+        const theme = workbench.classList.contains('vs-dark') ? 'dark' : workbench.classList.contains('vs') ? 'light' : 'loading';
         const shown = selector => [...document.querySelectorAll(selector)].filter(n => n.getBoundingClientRect().width > 0);
         const themed = (n, family) => {
           const s = getComputedStyle(n, '::before');
@@ -686,12 +688,12 @@ async function workbenchIcons(ctx: ExampleCtx) {
         const fonts = [...document.fonts].filter(f => f.family.includes('moss-controls') && f.status === 'loaded');
         const controls = shown('.codicon').filter(n => themed(n, 'pi-moss-controls')).length;
         const files = shown('.show-file-icons .file-icon');
-        return JSON.stringify({ fonts: fonts.length, controls, files: files.length, themedFiles: files.filter(n => themed(n, 'moss-controls')).length });
+        return JSON.stringify({ theme, fonts: fonts.length, controls, files: files.length, themedFiles: files.filter(n => themed(n, 'moss-controls')).length });
       })()`).catch(() => undefined);
       if (typeof result !== "string" || !result) continue;
       const facts = JSON.parse(result);
       why = result;
-      if (facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles) return d.session;
+      if (facts.theme === scheme && facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles) return d.session;
     }
     return undefined;
   }).catch(() => undefined);
@@ -708,9 +710,9 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       await setScheme(ctx, scheme, panel?.plugin);
       const plugin = panel?.plugin;
       if (panel?.ready === "vscode") {
-        const icons = await workbenchIcons(ctx);
+        const icons = await workbenchIcons(ctx, scheme);
         say(`${name} MOSS editor icons ${icons.why}`);
-        if (!icons.found) into.problems.push(`${name}: missing MOSS Editor icon font, ${icons.why}`);
+        if (!icons.found) into.problems.push(`${name}: MOSS Editor didn't show the ${scheme} icons, ${icons.why}`);
         else if (width === "column" && scheme === "light") {
           const { editorInkCheck } = await import("./editor-icon-ink");
           const ink = await ctx.cdp.evaluate(icons.found, editorInkCheck())
@@ -800,6 +802,9 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const whole = regionStats(png, bodyOf(rect), scale, code);
         const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
+        if (panel?.ready === "vscode" && appearanceProblem(name, scheme, whole.lightness)) {
+          into.problems.push(`${name}: the workbench behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
+        }
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
       }
       if (panel?.key === "design" && size !== undefined) {
