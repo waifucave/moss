@@ -200,7 +200,7 @@ import { FAKE_INDEX_URL, publishIndexVersion, publishNpm } from "./plugin-world"
 import { CAPABILITIES } from "../../packages/plugin-sdk/src/catalogs/capabilities";
 import { OUTSIDE_FOLDER, OUTSIDE_TOOL, outsideWrong, writeOutside, type ProbeAnswer } from "./outside-step";
 import { TIME_SCALE, scaled } from "./time-scale";
-import { pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
+import { islandAnswerAccepted, pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
@@ -2258,22 +2258,24 @@ async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.
     await sleep(300);
     if ((await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) !== "yes") { say(`${card.kind} card press: the island page's ready mark went back to no before the click (attempt ${attempt + 1}): waiting for it again`); continue; }
     const clickedAt = readLog(appLog).length;
-    // The button's frame can be drawn again between the ready read and the press (the debugging protocol then says its session is gone,
-    // as in cards-step.ts and example-steps.ts): its page is found again by the ready mark and the press made on the new one.
+    // A successful press can close the frame before CDP acknowledges the
+    // mouse release. Read the same verdict even if the session disappeared.
+    let detached = false;
     try {
       await cdp.click(s, btn.x, btn.y);
     } catch (err) {
-      if (attempt >= 3 || !/Session with given id not found/.test(String((err as Error).message))) throw err;
-      say(`${card.kind} card press: the island page's session was gone at the click (attempt ${attempt + 1}): finding the page again`);
-      continue;
+      if (!/Session with given id not found/.test(String((err as Error).message))) throw err;
+      detached = true;
     }
     verdict = await until(`the app's answer for the ${card.kind} card pressed on the island`, 8_000, () => {
-      const text = readLog(appLog).slice(from);
-      if (text.includes(`sealed: answer accepted for ${card.id}`)) return "accepted";
+      const text = readLog(appLog).slice(clickedAt);
+      if (islandAnswerAccepted(text, card.id)) return "accepted";
       const refused = /sealed: (?:core refused answer|answer held back|answer refused)[^\n]*/.exec(text)?.[0];
       if (refused !== undefined) return refused;
-      return pressTurnedDownAsEarly(readLog(appLog).slice(clickedAt)) ? "again" : undefined;
+      return pressTurnedDownAsEarly(text) ? "again" : undefined;
     }, 200).catch(() => undefined);
+    // Only look for a replacement frame if the app never received the press.
+    if (detached && verdict === undefined && !readLog(appLog).slice(clickedAt).includes(`sealed: press on ${card.id} `)) continue;
     if (verdict !== "again") break;
     say(`${card.kind} card press: the island page turned the press down as too early (attempt ${attempt + 1}): pressing again`);
     verdict = undefined;

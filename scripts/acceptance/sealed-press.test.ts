@@ -1,6 +1,6 @@
 // The run's own reading of a sealed press (sealed-press.ts): the ready mark waited for, and the page's "press again" words.
 import { describe, expect, test } from "bun:test";
-import { pressTurnedDownAsEarly, waitSealedReady, type ReadyRead } from "./sealed-press";
+import { islandAnswerAccepted, pressTurnedDownAsEarly, waitSealedReady, type ReadyRead } from "./sealed-press";
 
 /** A clock the reads advance: each read takes `step` ms. */
 function clock(step = 100) {
@@ -50,4 +50,12 @@ describe("a press the page turned down as too early", () => {
     expect(pressTurnedDownAsEarly("2026-11-20T21:02:26.181Z sealed: press on card_x button:approve in moss/island#island: fresh report covered after 120 ms\n")).toBe(false);
     expect(pressTurnedDownAsEarly("")).toBe(false);
   });
+});
+
+test("a disappearing island frame counts only with the exact card's answer", () => {
+  const press = "[moss-app] sealed: press on card_x button:approve in moss/island#island: fresh report uncovered after 101 ms\n";
+  expect(islandAnswerAccepted(press, "card_x")).toBe(false);
+  const closed = press + "[moss-app] sealed: answer accepted for card_xy\r\n[moss-app] surface: island bounds 40x24";
+  expect(islandAnswerAccepted(closed, "card_x")).toBe(false);
+  expect(islandAnswerAccepted(closed, "card_xy")).toBe(true);
 });
