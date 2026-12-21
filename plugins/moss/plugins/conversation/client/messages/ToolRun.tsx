@@ -3,7 +3,7 @@ import { useId, useRef, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { clip, firstLine, hostOf } from "../format";
-import { IconChevron, IconFileText, IconGlobe, IconPencil, IconSparkles, IconTerminal, IconWrench } from "../icons";
+import { IconChevron, IconFileText, IconGlobe, IconPencil, IconSparkles, IconTerminal, IconTools } from "../icons";
 import { StatusGlyph } from "../parts";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
@@ -58,7 +58,7 @@ function kindIcon(kind: string): { name: string; glyph: ReactNode } {
   if (kind === "websearch" || kind === "webfetch" || kind === "browser") return { name: "web", glyph: <IconGlobe /> };
   if (kind === "agent" || kind === "task") return { name: "agent", glyph: <IconSparkles /> };
   if (kind === "read" || /(^|-)(read|note|notes|file|files)(-|$)/.test(kind)) return { name: "file", glyph: <IconFileText /> };
-  return { name: "tool", glyph: <IconWrench /> };
+  return { name: "tool", glyph: <IconTools /> };
 }
 
 /** A one-call run's result in a few words, for a theme that shows the run as a card (`.cl-conv-tools__meta`): its

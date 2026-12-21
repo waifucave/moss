@@ -1,4 +1,4 @@
-import { MossIcon, mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
+import { MossIcon, type MossIconName } from "../../../../../packages/plugin-sdk/src/ui/icons";
 import type { Story } from "./story";
 
 // Keep the large drawings free of boxes. The second pass puts the same silhouettes side by side at the
@@ -7,8 +7,11 @@ const sizes = [12, 14, 15, 16, 17, 18, 20, 24, 26, 28];
 const muted = "var(--moss-color-text-muted)";
 const rule = "1px solid var(--moss-color-hairline)";
 
+// The initial object study stays available for comparing visual weight as the set grows.
+const objects = ["folder", "microphone", "file", "terminal", "bell", "search", "chat", "account", "branch", "shield", "controls", "globe", "sidebar", "browser", "list", "tools"] as const satisfies readonly MossIconName[];
+
 function Sheet() {
-  const columns = Math.ceil(mossIconNames.length / Math.ceil(mossIconNames.length / 7));
+  const columns = 8;
   return (
     <div data-icon-sheet="objects" style={{ fontFamily: "var(--moss-font-sans)", color: "var(--moss-color-text)", background: "var(--moss-color-surface)", padding: "24px 28px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 16, borderBottom: rule }}>
@@ -16,7 +19,7 @@ function Sheet() {
         <span style={{ fontSize: 12, color: muted }}>48 px</span>
       </div>
       <div data-icon-masters="" style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, rowGap: 22, padding: "24px 0" }}>
-        {mossIconNames.map(name => (
+        {objects.map(name => (
           <div key={name} style={{ display: "grid", justifyItems: "center", gap: 8 }}>
             <MossIcon name={name} size={48} />
             <span style={{ fontSize: 12, textTransform: "capitalize", color: muted }}>{name}</span>
@@ -25,9 +28,9 @@ function Sheet() {
       </div>
       <div style={{ borderTop: rule, paddingTop: 12 }}>
         {sizes.map(size => (
-          <div key={size} style={{ display: "grid", gridTemplateColumns: `40px repeat(${mossIconNames.length}, 1fr)`, alignItems: "center", justifyItems: "center", height: 36 }}>
+          <div key={size} style={{ display: "grid", gridTemplateColumns: `40px repeat(${objects.length}, 1fr)`, alignItems: "center", justifyItems: "center", height: 36 }}>
             <span style={{ justifySelf: "start", fontSize: 12, fontVariantNumeric: "tabular-nums", color: muted }}>{size} px</span>
-            {mossIconNames.map(name => <MossIcon key={name} name={name} size={size} />)}
+            {objects.map(name => <MossIcon key={name} name={name} size={size} />)}
           </div>
         ))}
       </div>
@@ -35,6 +38,85 @@ function Sheet() {
   );
 }
 
-export const iconSheet: Story = {
-  id: "icons/objects", title: "MOSS icons", width: 744, subject: "[data-icon-sheet]", render: () => <Sheet />,
-};
+const sizesInUse = [8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64];
+const cellWidths = sizesInUse.map(size => Math.max(34 + size % 2, size + 16));
+const rowWidth = 160 + cellWidths.reduce((n, width) => n + width, 0) + 48;
+const gridTemplateColumns = `160px ${cellWidths.map(width => width + "px").join(" ")}`;
+const row = { display: "grid", gridTemplateColumns, alignItems: "center", justifyItems: "center" } as const;
+const letters = { color: "var(--moss-color-text)", background: "var(--moss-color-surface)", fontFamily: "var(--moss-font-sans)", padding: 24 };
+export const families: { title: string; names: MossIconName[] }[] = [
+  { title: "Essentials", names: ["sidebar", list", browser", tools", search", plus", minus", close", check", more", gear", controls", filter", filter-lines"] },
+  { title: "Navigation", names: ["arrow-up", arrow-right", arrow-down", arrow-left", chevron-up", chevron-right", chevron-down", chevron-left", chevrons-left", chevrons-vertical", open", expand", collapse", focus"] },
+  { title: "Workspace", names: ["window", menu-bar", tab", panel", show-panel", split", grid", canvas", home", layers", pin", unpin", pinboard", preview"] },
+  { title: "Actions", names: ["undo", redo", reply", send", copy", clipboard", paste", paperclip", share", share-nodes", save", save-as", print", edit"] },
+  { title: "Flow", names: ["sort", shuffle", refresh", sync", restore", reset", spinner", history", route", link", link-add", search-off", zoom-in", zoom-out"] },
+  { title: "Indicators", names: ["dot", circle", square", check-square", check-circle", plus-circle", minus-circle", up-circle", down-circle", dismiss", stop-circle", slash-circle", eye", eye-off"] },
+  { title: "Access", names: ["shield-plain", shield", shield-alert", lock", unlock", key", hand", power", alert", warning", help", info", question", timeout"] },
+  { title: "Conversations", names: ["chat", chats", agent", account", smile", people", people-add", bell", calendar", clock", bookmark", tag", flag", language"] },
+  { title: "Folders", names: ["folder", folder-open", folder-add", folder-help", archive", trash", file", file-text", file-image", file-diff", file-code", zip", pdf", file-add"] },
+  { title: "Code", names: ["terminal", prompt", code", branch", merge", pull-request", commit", database", chip", bug", flask", speed", wrench", plugin"] },
+  { title: "Devices", names: ["monitor", laptop", phone", devices", server", keyboard", hide-keyboard", pointer", plug", cloud", wifi", wifi-off", scan", cloud-off"] },
+  { title: "Playback", names: ["play", pause", stop", skip", film", video", microphone", waveform", volume", mute", music", motion", camera", microphone-off"] },
+  { title: "Creative", names: ["image", photos", palette", brush", pencil", vector", design", character", mochi", shapes", cube", sheet", slides", notebook"] },
+  { title: "Text", names: ["type", text-cursor", bold", italic", underline", strikethrough", text-color", fill-color", align-left", align-center", align-right", justify", wrap-text", quote"] },
+  { title: "Cells", names: ["merge-cells", borders", insert-row", delete-row", insert-column", delete-column", chart", trend", book", download", upload", row", column", sum"] },
+  { title: "Favorites", names: ["globe", compass", moon", sun", spark", bolt", zap-off", brain", rocket", leaf", flame", star", heart", location"] },
+];
+const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
+
+// One overview for choosing a name, followed by proof pages with a column for each real control size.
+// The browser captures the actual vector at every size and prints both the CSS and device pixel versions.
+function Overview() {
+  return (
+    <div data-icon-sheet="all" style={letters}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderBottom: rule, paddingBottom: 16 }}>
+        <strong style={{ fontSize: 20 }}>MOSS icons</strong>
+        <span style={{ fontSize: 13, color: muted }}>{families.flatMap(group => group.names).length} drawings · 32 and 18 px</span>
+      </div>
+      {families.map(({ title, names }) => (
+        <div key={title} style={{ display: "grid", gridTemplateColumns: "120px repeat(14, 92px)", alignItems: "center", borderBottom: rule, minHeight: 62 }}>
+          <strong style={{ fontSize: 13, fontWeight: 600 }}>{title}</strong>
+          {names.map(name => (
+            <div key={name} style={{ textAlign: "center", minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <span data-icon-masters="" style={{ display: "flex" }}><MossIcon name={name} size={32} /></span>
+                <MossIcon name={name} size={18} />
+              </div>
+              <div style={{ marginTop: 4, color: muted, fontSize: 10, lineHeight: "12px", overflowWrap: "anywhere" }}>{label(name)}</div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Proof({ names, title }: { names: readonly MossIconName[]; title: string }) {
+  return (
+    <div data-icon-sheet="sizes" style={letters}>
+      <div style={{ ...row, paddingBottom: 16, fontSize: 12, color: muted }}>
+        <strong style={{ justifySelf: "start", fontSize: 16, color: "var(--moss-color-text)" }}>{title}</strong>
+        {sizesInUse.map(size => <span key={size}>{size}</span>)}
+      </div>
+      {names.map(name => (
+        <div key={name} style={{ ...row, height: 70, borderTop: rule }}>
+          <span style={{ justifySelf: "start", fontSize: 13 }}>{label(name)}</span>
+          {sizesInUse.map(size => (
+            <span key={size} style={{ display: "flex" }} data-icon-masters={size === 48 ? "" : undefined}>
+              <MossIcon name={name} size={size} />
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export const iconSheets: Story[] = [
+  { id: "icons/objects", title: "MOSS icons", width: 744, subject: "[data-icon-sheet]", render: () => <Sheet /> },
+  { id: "icons/all", title: "All MOSS icons", width: 1456, subject: "[data-icon-sheet]", render: () => <Overview /> },
+  ...families.map(({ title, names }, i) => ({
+    id: `icons/sizes-${String(i + 1).padStart(2, "0")}`, title: `MOSS icons at control sizes · ${title}`,
+    width: rowWidth, subject: "[data-icon-sheet]", render: () => <Proof names={names} title={title} />,
+  })),
+];

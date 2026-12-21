@@ -7,6 +7,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildGallery } from "../gallery/build";
+import { families } from "../gallery/icon-sheet";
+import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
 import { CATALOG_SNAPSHOT } from "../gallery/catalog";
 import { M2_SCREENS, screenStories } from "../gallery/screens";
 import { shellStories } from "../gallery/stories";
@@ -111,6 +113,15 @@ describe("the gallery", () => {
     const shown = [...root!.querySelectorAll("[data-story]")].map((s) => s.getAttribute("data-story"));
     expect(shown).toEqual(all.map((s) => s.id));
     expect(new Set(shown).size).toBe(shown.length);
+  });
+
+  test("the overview and size proofs include each kit drawing exactly once", () => {
+    const expected = [...mossIconNames].sort();
+    expect(families.flatMap(family => family.names).sort()).toEqual(expected);
+    for (const sheet of ["all", "sizes"]) {
+      const actual = [...root!.querySelectorAll(`[data-icon-sheet="${sheet}"] [data-icon-masters] svg`)];
+      expect(actual.map(el => el.getAttribute("data-moss-icon")).sort()).toEqual(expected);
+    }
   });
 
   test("no story failed, and nothing logged an error", () => {

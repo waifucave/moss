@@ -11,7 +11,7 @@ export interface PlumeThrow {
   kind: { tool: ToolGlyph } | { site: string };
 }
 
-export type ToolGlyph = "terminal" | "doc" | "pencil" | "search" | "globe" | "people" | "checklist" | "box" | "sparkle";
+export type ToolGlyph = "terminal" | "doc" | "pencil" | "search" | "globe" | "people" | "checklist" | "box" | "sparkle" | "tools";
 
 /** A tool's glyph on its disc, from the tool's name (the Swift reference's `workingToolSymbol`). */
 export function toolGlyph(rawName: string): ToolGlyph {
@@ -20,7 +20,7 @@ export function toolGlyph(rawName: string): ToolGlyph {
     const [, , tool] = name.split("__");
     if (tool === "webfetch" || tool === "browser") return "globe";
     if (tool === "websearch") return "search";
-    return "box";
+    return "tools";
   }
   switch (name) {
     case "bash":
@@ -49,7 +49,7 @@ export function toolGlyph(rawName: string): ToolGlyph {
     case "routine":
       return "checklist";
     default:
-      return "sparkle";
+      return "tools";
   }
 }
 

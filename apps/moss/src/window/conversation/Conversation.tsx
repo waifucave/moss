@@ -274,7 +274,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
             </button>
           ) : null}
           <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
+            <MossIcon name="panel" size={17} />
           </button>
         </div>
       </header>}
@@ -709,25 +709,25 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           {images.map((i) => (
             <span key={i.id} className="file-chip">
               {i.name}
-              <button type="button" aria-label={`Remove ${i.name}`} onClick={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }}>×</button>
+              <button type="button" aria-label={`Remove ${i.name}`} onClick={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }}><MossIcon name="close" size={12} /></button>
             </span>
           ))}
           {files.map((f) => (
             <span key={f.id} className="file-chip" data-attached-file>
               {f.name}
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }}>×</button>
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }}><MossIcon name="close" size={12} /></button>
             </span>
           ))}
         </div>
       ) : null}
       <div className="composer__box">
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          <MossIcon name="plus" size={17} />
         </button>
         <textarea autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} aria-label={`Message ${props.bot.name}`} />
         {turnLive ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>
+            <MossIcon name="stop" size={17} selected />
           </button>
         ) : null}
         {/* One round black button at the right: the mic while there is nothing to send, Send once there is (a held mic stays). */}
@@ -743,7 +743,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
         <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
+          <MossIcon name="arrow-up" size={16} />
         </button>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { iconElement } from "../icons/art";
 // Both desktop roots use this before plugin frames exist. Keep it independent of React and the engine.
 import { materialSVG, type Material } from "../faces/materials";
 import * as face from "../faces/living-bots";
@@ -126,8 +127,9 @@ export function connectionScreen(host: HTMLElement, app: Product, phase: Phase, 
       if (primary) b.className = "day-primary";
       b.onclick = run;
       body.append(b);
+      return b;
     };
-    button("Switch environment", () => actions.settings(true));
+    button("Switch environment", () => actions.settings(true)).append(iconElement("chevron-right", 16));
     button("Try again", actions.retry, true);
     button("Open Settings", () => actions.settings(false));
   }

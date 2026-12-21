@@ -38,7 +38,7 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
                   {[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter((x) => x !== undefined && x !== "").join(" · ")}
                 </p>
                 <button type="button" className="notices__x" aria-label={NOTICE_WORDS.dismiss} title={NOTICE_WORDS.dismiss} data-notice-dismiss onClick={() => void bridge().noticesDismiss(n.id)}>
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                  <MossIcon name="close" size={12} />
                 </button>
               </li>
             ))}

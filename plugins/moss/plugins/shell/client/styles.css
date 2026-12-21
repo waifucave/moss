@@ -1757,8 +1757,7 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-quiet { justify-self:start; background:none; }
 .cl-first-project .day-model .day-options { overflow:auto; max-height:160px; }
 .cl-first-project .day-model .day-options button { width:100%; }
-.cl-first-project .day-model button[aria-pressed=true]::after { content:"✓"; }
-.cl-first-project .day-summary::after { content:"⌄"; }
+.cl-first-project .day-model button > svg { flex: none; align-self: center; }
 
 /* The roster stays above the conversation. Leave room for the canvas switch at the right. */
 .cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {

@@ -9,7 +9,6 @@
 // go to the ends. A listing that loops back on itself (a link to a folder above) draws each folder
 // once. Names and the file's lines show hidden characters (bidi controls, zero-width ones) as marks.
 import { MossIcon, Spot, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { useDropWhole } from "./drop-whole";
 import { visiblePaths } from "./filter";
@@ -19,8 +18,7 @@ import type { FileEntry, FilesPanelProps, FilesTitleProps, OpenEntry } from "./t
 
 const Icon = ({ kind, open }: { kind: "dir" | "file"; open?: boolean }) => {
   if (kind === "file") return <MossIcon name="file" className="cl-files-icon" size={14} />;
-  const Glyph = open ? ChevronDown : ChevronRight;
-  return <Glyph className="cl-files-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />;
+  return <MossIcon name={open ? "chevron-down" : "chevron-right"} className="cl-files-icon" size={14} />;
 };
 
 /** The last part of a path, either separator. */

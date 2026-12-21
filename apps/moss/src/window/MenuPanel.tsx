@@ -96,7 +96,7 @@ export function MenuPanel({ preview }: { preview?: string }) {
         onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{b.unread || view.cards.some(c => c.bot === b.id) ? " •" : ""}</button>)}</div>}
       <div className="menu-field">
         {prefs.tip && !prefs.unavailable && <div className="menu-tip">
-          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}>×</button>
+          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
           <div><strong>Toggle with {keys(prefs.shortcut).map(k => <kbd key={k}>{k}</kbd>)}</strong>
           <div>Change the shortcut in <button onClick={() => api.menuAction?.({ open: "settings" })}>Settings</button></div></div>
         </div>}

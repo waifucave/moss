@@ -1,38 +1,30 @@
-// Decorative. The control or text beside each icon carries the label.
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { ArrowLeft, PanelTop, Terminal, Archive, Brain, Check, Cpu, FileText, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, Smile, Wrench, X, type LucideIcon } from "lucide-react";
 import type { SettingsSection } from "./types";
 
-function icon(Glyph: LucideIcon, size = 16) {
-  const Icon = () => <Glyph className="cl-settings-icon" size={size} strokeWidth={2} aria-hidden="true" focusable="false" />;
-  Icon.displayName = `Icon(${Glyph.displayName ?? "lucide"})`;
-  return Icon;
-}
-
-export const SECTION_ICONS: Record<SettingsSection, () => ReturnType<ReturnType<typeof icon>>> = {
+export const SECTION_ICONS: Record<SettingsSection, ReturnType<typeof iconComponent>> = {
   account: iconComponent("account", 16, "cl-settings-icon"),
-  keys: icon(KeyRound),
-  devices: icon(MonitorSmartphone),
-  appearance: icon(Palette),
+  keys: iconComponent("key", 16, "cl-settings-icon"),
+  devices: iconComponent("devices", 16, "cl-settings-icon"),
+  appearance: iconComponent("palette", 16, "cl-settings-icon"),
   notifications: iconComponent("bell", 16, "cl-settings-icon"),
-  plugins: icon(Puzzle),
-  tools: icon(Wrench),
+  plugins: iconComponent("plugin", 16, "cl-settings-icon"),
+  tools: iconComponent("tools", 16, "cl-settings-icon"),
   levels: iconComponent("shield", 16, "cl-settings-icon"),
 };
-export const IconBack = icon(ArrowLeft);
-export const IconMenuBar = icon(PanelTop);
-export const IconToolType = icon(Terminal);
-export const IconClose = icon(X, 18);
+export const IconBack = iconComponent("arrow-left", 16, "cl-settings-icon");
+export const IconMenuBar = iconComponent("menu-bar", 16, "cl-settings-icon");
+export const IconToolType = iconComponent("tools", 16, "cl-settings-icon");
+export const IconClose = iconComponent("close", 18, "cl-settings-icon");
 export const IconSearch = iconComponent("search", 16, "cl-settings-icon");
-export const IconCheck = icon(Check);
-export const IconPlugin = icon(Puzzle);
+export const IconCheck = iconComponent("check", 16, "cl-settings-icon");
+export const IconPlugin = iconComponent("plugin", 16, "cl-settings-icon");
 
 /** The tabs of a bot's own panel in MOSS, drawn as Settings' are: its face, model, visual answers, instructions, memory, and archive or delete. */
 export const BOT_TAB_ICONS = {
-  face: icon(Smile),
-  model: icon(Cpu),
-  "visual-answers": icon(LayoutGrid),
-  instructions: icon(FileText),
-  memory: icon(Brain),
-  archive: icon(Archive),
+  face: iconComponent("smile", 16, "cl-settings-icon"),
+  model: iconComponent("chip", 16, "cl-settings-icon"),
+  "visual-answers": iconComponent("grid", 16, "cl-settings-icon"),
+  instructions: iconComponent("file-text", 16, "cl-settings-icon"),
+  memory: iconComponent("brain", 16, "cl-settings-icon"),
+  archive: iconComponent("archive", 16, "cl-settings-icon"),
 } as const;

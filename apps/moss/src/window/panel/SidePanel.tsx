@@ -182,7 +182,7 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
           </button>
         ) : null}
         <button type="button" className="icon-button" aria-label="Close the side panel" title="Close" onClick={props.onClose}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          <MossIcon name="close" size={17} />
         </button>
       </header>
       <PanelHost kind="bot" views={views} front={model.front} row={null}

@@ -22,7 +22,7 @@
 .day-connect h1 { font:650 25px/1.1 system-ui,sans-serif; letter-spacing:-.9px; margin:4px 0 12px; }
 .day-connect p { color:var(--dawn-sub); margin:0 0 8px; }
 .day-connect button,.day-guide .day-choice { display:block; width:100%; min-height:46px; border:0; border-radius:14px; font:550 15px system-ui; color:inherit; background:var(--dawn-soft); padding:10px 15px; text-align:start; }
-.day-connect button:first-of-type::after { content:"›"; float:right; color:var(--dawn-gold); }
+.day-connect button:first-of-type svg { float:right; color:var(--dawn-gold); }
 .day-connect button.day-primary,.day-guide button.day-primary { color:var(--dawn-bg); background:var(--dawn-ink); margin-top:12px; text-align:center; }
 .day-connect button:last-child { background:transparent; color:var(--dawn-sub); text-align:center; }
 .day-connect button:hover,.day-guide button:hover { opacity:.84; }
@@ -128,8 +128,7 @@
   background:var(--dawn-soft); border:0; border-radius:14px; color:inherit; font:inherit;
   text-align:start; min-height:48px; padding:13px 15px; gap:10px; overflow-wrap:anywhere;
 }
-.day-summary::after { content:"⌄"; }
-.day-summary[aria-expanded=true]::after { content:"⌃"; }
+.day-model button > svg { flex:none; align-self:center; }
 .day-guide .day-summary .muted,.day-providers small { color:var(--dawn-sub); }
 .day-guide .day-quiet { justify-self:start; border:none; background:none; color:var(--dawn-sub); font:550 14px/1.35 system-ui; padding:8px 4px; }
 .day-guide .day-quiet:hover { color:var(--dawn-ink); }
@@ -140,7 +139,7 @@
 .day-guide .day-options h3 { margin:8px 12px 4px; color:var(--dawn-sub); font:600 12px system-ui; }
 .day-guide .day-options button { display:flex; justify-content:space-between; gap:10px; width:100%; padding:10px 12px; text-align:start; background:none; color:inherit; font:inherit; border:0; border-radius:10px; overflow-wrap:anywhere; }
 .day-guide .day-options button:hover,.day-guide .day-options button[aria-pressed=true] { background:var(--dawn-bg); }
-.day-guide .day-options button[aria-pressed=true]::after { content:"✓"; color:var(--dawn-gold); }
+.day-guide .day-options button[aria-pressed=true] > svg { color:var(--dawn-gold); }
 .day-guide .moss-page__body > .moss-page__list:has(.day-providers) { flex:none; overflow:visible; }
 @media(max-width:680px) {
   .day-guide { --guide-height:min(520px,calc(78dvh - 74px)); }

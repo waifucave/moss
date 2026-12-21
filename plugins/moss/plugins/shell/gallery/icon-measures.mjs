@@ -17,7 +17,8 @@ export function measureIcons(sheet) {
     const line = parseFloat(pen);
     const side = svg.viewBox.baseVal.width;
     const name = svg.dataset.mossIcon;
-    if (!width || !height || Math.min(x, y, side - x - width, side - y - height) < line / 2) {
+    // A minus has a zero-height centreline. Its visible height is exactly the pen width.
+    if ((!width && !height) || !line || Math.min(x, y, side - x - width, side - y - height) < line / 2) {
       throw new Error(`Empty or clipped icon: ${name}`);
     }
     // For object silhouettes, keep the difference between the two spans under one unit of the grid.
@@ -34,6 +35,7 @@ export function measureIcons(sheet) {
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     let ink = 0;
     for (let i = 3; i < pixels.length; i += 4) ink += pixels[i];
+    if (ink === 0) throw new Error(`No painted pixels: ${name}`);
     return `${name}  ${(width + line).toFixed(2)} x ${(height + line).toFixed(2)}  stroke ${line}  ink ${(400 * ink / (255 * pixels.length)).toFixed(1)}%`;
   });
 }

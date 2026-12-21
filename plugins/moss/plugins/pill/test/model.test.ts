@@ -154,8 +154,8 @@ describe("the plume (the Swift reference's PropulsionPlume and WorkingAnimationM
     expect(toolGlyph("TodoWrite")).toBe("checklist");
     expect(toolGlyph("mcp__github__webfetch")).toBe("globe");
     expect(toolGlyph("mcp__github__websearch")).toBe("search");
-    expect(toolGlyph("mcp__github__issues")).toBe("box");
-    expect(toolGlyph("Somethingnew")).toBe("sparkle");
+    expect(toolGlyph("mcp__github__issues")).toBe("tools");
+    expect(toolGlyph("Somethingnew")).toBe("tools");
   });
 
   test("a seed makes the same plume every time", () => {

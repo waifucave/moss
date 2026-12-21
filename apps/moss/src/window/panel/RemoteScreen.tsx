@@ -3,6 +3,7 @@
 // the shared viewer's (H.264 through WebCodecs, or still pictures on a slow relay, which the panel says); the person's pointer, wheel,
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
@@ -123,7 +124,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
       <header className="panel__head">
         <h2>{name}'s screen</h2>
         <button type="button" className="icon-button" aria-label="Close the screen panel" title="Close" onClick={props.onClose}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          <MossIcon name="close" size={17} />
         </button>
       </header>
       <section className="screen ma2-screen" aria-label={`${name}'s screen`}>

@@ -74,7 +74,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       const list = el("ul", { class: "moss-notices__list" });
       for (const r of rows) {
         const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
-        const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, "×");
+        const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, iconElement("close", 12));
         x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
         list.append(el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x));
       }
