@@ -3201,14 +3201,9 @@ jobs:
         env:
           WM_PROBE: "1"
         run: |
-          # Separate WinFsp and SQLite from the checkout and compiler I/O.
-          # Use the installed app's NTFS volume, outside the user's Temp
-          # (the leased accounts cannot traverse that folder).
-          $system = [IO.DriveInfo]::new($env:SystemDrive)
-          $work = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:RUNNER_TEMP))
-          Write-Host "Pair volume $($system.Name) $($system.DriveFormat), job temp $($work.Name) $($work.DriveFormat)"
-          if ($system.DriveFormat -ne 'NTFS') { throw 'Expected an NTFS system volume for the Windows pair' }
-          "MOSS_ACCEPT_PAIR_TEMP=$($system.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # Source engines share the work drive with their checkout. Keep
+          # their long-lived databases off the sandbox profile reset volume.
+          Write-Host "Source pair volume $env:RUNNER_TEMP"
           . native/mount/ci/windows/lib.ps1
           $ErrorActionPreference = 'Stop'
           $inst = Install-WinFsp ''

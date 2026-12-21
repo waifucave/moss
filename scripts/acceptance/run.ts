@@ -437,7 +437,7 @@ function whereOf(err: RpcError): string {
 // (agents/manager.ts botChildPolicy): a user home under /tmp is held by it, so the agent could write nowhere and never started. A
 // real user's home is not under /tmp, so the run's world is under the runner's own temp folder there (`RUNNER_TEMP`), not /tmp.
 // A Windows pool account cannot traverse the runner user's own Temp. The
-// computers jobs supply the system volume root, so their fresh, randomly
+// packaged computers job supplies the system volume root, so their fresh, randomly
 // named home and WinFsp junctions live on NTFS alongside the installed app.
 // Keep the checkout, compiler outputs and archived results on the work drive.
 const runnerTemp = (process.platform === "linux" || process.platform === "win32") ? process.env.RUNNER_TEMP : undefined;

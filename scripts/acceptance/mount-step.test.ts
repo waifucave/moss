@@ -45,11 +45,9 @@ test("the packaged Windows pair uses the staged release sidecar without a second
   expect(setup).toBeGreaterThan(setupBuild);
   expect(unit).toBeGreaterThan(setup);
   expect(commands.join("\n")).not.toMatch(/\bcargo build\b/);
-  for (const id of ["computers-windows", "computers-windows-packaged"]) {
-    const steps = jobs[id]!.steps.map(step => step.run ?? "");
-    const volume = steps.findIndex(c => c.includes("MOSS_ACCEPT_PAIR_TEMP=") && c.includes("DriveFormat -ne 'NTFS'"));
-    expect(volume).toBeGreaterThanOrEqual(0);
-    expect(steps.findIndex(c => c.includes("bun scripts/ci/acceptance-unit.ts computers"))).toBeGreaterThan(volume);
-  }
+  const volume = commands.findIndex(c => c.includes("MOSS_ACCEPT_PAIR_TEMP=") && c.includes("DriveFormat -ne 'NTFS'"));
+  expect(volume).toBeGreaterThanOrEqual(0);
+  expect(unit).toBeGreaterThan(volume);
+  expect(jobs["computers-windows"]!.steps.some(step => step.run?.includes("MOSS_ACCEPT_PAIR_TEMP="))).toBe(false);
   expect(readFileSync(join(root, "scripts/ci/stage-packaged-windows.ts"), "utf8")).toContain("LINK_BUILD, root, linkBuildEnv(");
 });
