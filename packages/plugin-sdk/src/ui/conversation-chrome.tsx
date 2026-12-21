@@ -11,7 +11,8 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
     "--cl-bar-cover": weight === "thin" ? "97%" : "var(--cl-control-weight)",
     "--cl-bar-softness": weight === "thin" ? "20px" : "38px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
-    "--cl-input-softness": weight === "thin" ? "20px" : "26px",
+    // The 16px pane blur and 34px input blur together give about 38px.
+    "--cl-input-softness": weight === "thin" ? "20px" : "34px",
     "--cl-input-contrast": weight === "thin" ? ".905" : ".78",
   } as CSSProperties;
 }
@@ -40,12 +41,12 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     let observed: Element | null = null;
     let previous = "";
     const clearBox = () => {
-      for (const key of ["dock-measured", "edge-left", "edge-right", "edge-top", "box-radius", "box-width", "log-right"]) {
+      for (const key of ["dock-measured", "edge-left", "edge-right", "edge-top", "box-width"]) {
         pane.style.removeProperty("--cl-" + key);
       }
     };
-    // One measurement for the transcript and its blurred lower edge. Keep
-    // the scrollport full width (including its scrollbar and hit area).
+    // Match the reading column to the input. The scrollport and the
+    // blur behind it use the whole width of the conversation pane.
     const measure = () => {
       const log = pane.querySelector(viewport);
       if (observed !== log) {
@@ -55,17 +56,14 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       }
       const box = dock.querySelector('[data-moss-material="composer"]');
       const input = box?.getBoundingClientRect();
-      const radius = box ? getComputedStyle(box).borderTopLeftRadius : "0px";
       const bounds = dock.getBoundingClientRect();
       const area = pane.getBoundingClientRect();
       const left = input ? input.left - area.left : 0;
       const right = input ? area.right - input.right : 0;
-      const scrollbar = log instanceof HTMLElement ? log.offsetWidth - log.clientWidth : 0;
-      const geometry = [bounds.height, input?.width, input?.height, radius, input ? input.top - bounds.top : 0, left, right, scrollbar].join("/");
+      const geometry = [bounds.height, input?.width, input?.height, input ? input.top - bounds.top : 0, left, right].join("/");
       if (geometry !== previous) {
         previous = geometry;
-        // The log extends to the bottom of the dock. The input and the
-        // area below it get separate paint with the same horizontal bounds.
+        // Attachments, menus and extra lines can all move the input.
         pane.style.setProperty("--cl-dock-height", (input ? bounds.height : 0) + "px");
         pane.style.setProperty("--cl-input-bottom", (input ? input.bottom - bounds.top : 0) + "px");
         if (input) {
@@ -73,9 +71,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
           pane.style.setProperty("--cl-edge-left", left + "px");
           pane.style.setProperty("--cl-edge-right", right + "px");
           pane.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
-          pane.style.setProperty("--cl-box-radius", radius);
           pane.style.setProperty("--cl-box-width", input.width + "px");
-          pane.style.setProperty("--cl-log-right", Math.max(0, right - scrollbar) + "px");
         } else clearBox();
         onResize?.();
       }

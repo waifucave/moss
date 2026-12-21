@@ -68,59 +68,51 @@
 .cl-conversation-edge:has(~ [data-dock-clear]),
 .cl-conversation-footer:has(+ [data-dock-clear]) { visibility: hidden; }
 @container style(--cl-edge-display: block) {
-  /* Each underlay has zero net height. Hidden layers have zero margins
-     as well, so they don't change the room measured for a waiting card. */
+  /* The first pass spans the pane. Only add the remaining tint inside
+     the rounded field and in the fade below it: 50% + (1 - 50%) × 70%
+     gives the same 85% as the title. No second coat in the side gutters. */
+  .cl-conversation-edge, .cl-conversation-footer, [data-moss-material="composer"] {
+    --cl-base-alpha: .5;
+    --cl-extra-weight: calc((var(--cl-control-weight, 85%) - 100% * var(--cl-base-alpha)) / (1 - var(--cl-base-alpha)));
+  }
+  /* Zero net height lets the transcript run all the way to the window
+     bottom without moving the editor, including when its height changes. */
   .cl-conversation-edge, .cl-conversation-footer {
     display: block;
     pointer-events: none;
     position: relative;
     flex: none;
-    margin-left: var(--cl-edge-left, 0px);
-    margin-right: var(--cl-edge-right, 0px);
-    --cl-footer-size: calc(var(--cl-underlap, 0px) - var(--cl-input-bottom, 0px));
+    align-self: stretch;
     z-index: 0;
   }
   .cl-conversation-edge {
-    /* A continuous first pass avoids an exposed seam at the input rim. */
     height: calc(var(--cl-underlap, 0px) - var(--cl-edge-top, 0px));
     margin-block: var(--cl-edge-top, 0px) calc(0px - var(--cl-underlap, 0px));
-    border-radius: var(--cl-box-radius) var(--cl-box-radius) 0 0;
-    backdrop-filter: blur(9px);
+    backdrop-filter: blur(16px);
+    background-color: color-mix(in srgb, var(--cl-glass-plane) calc(100% * var(--cl-base-alpha)), transparent);
   }
-  /* Keep the message visible into the upper curves. Fill only the two
-     cutouts where the rounded input ends and the footer begins. */
-  .cl-conversation-edge::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 var(--cl-footer-size);
-    height: var(--cl-box-radius);
-    --r: var(--cl-box-radius);
-    --cutout: transparent calc(var(--r) - 1px), var(--cl-glass-plane) var(--r);
-    background:
-      radial-gradient(circle at right top, var(--cutout)) left bottom,
-      radial-gradient(circle at left top, var(--cutout)) right bottom;
-    background-repeat: no-repeat;
-    background-size: var(--r) var(--r);
-  }
-  /* Continue the frost from the lower rim to the bottom of the window,
-     fading into the conversation plane. Use a smaller kernel in a short
-     gutter so the blur has actual content to sample at the boundary. */
+  /* Fade the entire lower edge into the same plane. No contrast shift
+     across the empty margins on either side of the footer controls. */
   .cl-conversation-footer {
+    --cl-footer-size: calc(var(--cl-underlap, 0px) - var(--cl-input-bottom, 0px));
     height: var(--cl-footer-size);
     margin-block: var(--cl-input-bottom, 0px) calc(0px - var(--cl-underlap, 0px));
-    backdrop-filter: blur(clamp(5px, var(--cl-footer-size) / 3, 16px)) contrast(var(--cl-input-contrast, .78)) saturate(var(--cl-input-colour, 1.2));
+    backdrop-filter: blur(clamp(5px, var(--cl-footer-size) / 3, 16px)) saturate(var(--cl-input-colour, 1.2));
     background: linear-gradient(
-      color-mix(in srgb, var(--cl-glass-plane) var(--cl-control-weight, 85%), transparent),
+      color-mix(in srgb, var(--cl-glass-plane) var(--cl-extra-weight), transparent),
       var(--cl-glass-plane)
     );
   }
   [data-dock-clear] [data-moss-material="composer"] {
-    /* Only plain ground under the control. Keep the same tone and rim. */
+    /* With the base hidden, the input supplies the entire tint. */
+    --cl-base-alpha: 0;
     --cl-input-softness: 4px;
   }
   [data-moss-material="composer"] {
-    --cl-material-filter: blur(var(--cl-input-softness, 26px)) contrast(var(--cl-input-contrast, .78)) saturate(var(--cl-input-colour, 1.2));
-    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 85%), transparent);
+    /* Keep the same neutral lift with or without the first pass. */
+    --cl-extra-contrast: calc(1 - (1 - var(--cl-input-contrast, .78)) * (1 - var(--cl-base-alpha)));
+    --cl-material-filter: blur(var(--cl-input-softness, 34px)) contrast(var(--cl-extra-contrast)) saturate(var(--cl-input-colour, 1.2));
+    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-extra-weight), transparent);
   }
 }
 

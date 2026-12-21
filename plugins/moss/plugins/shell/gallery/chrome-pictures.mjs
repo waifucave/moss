@@ -105,6 +105,28 @@ export async function chromePictures(browser, site, out, shard) {
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForTimeout(300);
     await log.evaluate(el => { el.scrollTop = 850; });
+    // Scroll at the former gutter with real wheel events in both directions.
+    // A clipped, disabled or merely transparent scrollbar must fail here.
+    const pane = await log.boundingBox();
+    await page.mouse.move(pane.x + pane.width - 6, pane.y + pane.height / 2);
+    const positions = [];
+    for (const delta of [120, -120]) {
+      const start = await log.evaluate(el => el.scrollTop);
+      await page.mouse.wheel(0, delta);
+      await page.waitForFunction(({ start, delta }) => {
+        const el = document.querySelector(".messages, .cl-conv__viewport");
+        return (el.scrollTop - start) / delta > .9;
+      }, { start, delta });
+      positions.push(await log.evaluate(el => {
+        const style = getComputedStyle(el);
+        if (style.scrollbarWidth !== "none" || el.offsetWidth !== el.clientWidth || style.overflowY !== "auto") {
+          throw new Error("Expected a scrolling transcript without a scrollbar or reserved gutter");
+        }
+        return el.scrollTop;
+      }));
+    }
+    await page.mouse.move(1, 1);
+    console.log(`CHROME_WHEEL ${name} 850 -> ${positions.join(" -> ")} no scrollbar or gutter`);
     mkdirSync(join(out, theme), { recursive: true });
     const capture = async (file, source = page, clip) => {
       const bytes = Buffer.isBuffer(source) ? source : await source.screenshot({ path: join(out, theme, file), clip, animations: "disabled", caret: "hide" });

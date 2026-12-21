@@ -562,8 +562,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   --cl-edge-display: block;
 }
 .conversation[data-floating] > .messages {
+  scrollbar-width: none;
   padding-left: var(--cl-edge-left, 18px);
-  padding-right: var(--cl-log-right, 18px);
+  padding-right: var(--cl-edge-right, 18px);
   margin-bottom: calc(0px - var(--cl-underlap));
   padding-bottom: calc(28px + var(--cl-underlap));
   scroll-padding-block: var(--under) var(--cl-underlap);
