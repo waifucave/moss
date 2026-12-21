@@ -16,7 +16,7 @@ import { COLOUR_NAMES } from "./palette";
 export const FENCE_TAG = "openui-lang";
 
 /** A prop a `$variable` can bind both ways (OpenUI's `reactive`, from lang-core's own marker). */
-function bindable<T extends z.ZodType>(schema: T): T {
+export function bindable<T extends z.ZodType>(schema: T): T {
   markReactive(schema);
   return schema;
 }
@@ -277,7 +277,7 @@ export const Form = defineComponent({
 // ─── Layout ─────────────────────────────────────────────────────────────────
 
 /** What a card or a stack may hold. */
-const BLOCKS = [
+export const BLOCKS = [
   CardHeader.ref,
   TextContent.ref,
   Callout.ref,
@@ -393,9 +393,9 @@ total = Stat("Total", @Round($price * (1 + $tip / 100), 2))`,
 /** The text a bot's instructions carry when its "visual answers" switch is on: OpenUI's own prompt generation
  *  (`generateSystemPrompt`) over this catalogue, with MOSS's preamble, rules and examples. `$variables`, `@Set` and the
  *  built-in functions are on (sums, a calculator); tools and edit mode are off. Options override MOSS's. */
-export function visualAnswersPrompt(options: SystemPromptOptions = {}): string {
+export function visualAnswersPrompt(options: SystemPromptOptions = {}, source: typeof catalog = catalog): string {
   return generateSystemPrompt({
-    library: catalog.toSpec(),
+    library: source.toSpec(),
     promptOptions: {
       preamble: PREAMBLE,
       additionalRules: RULES,

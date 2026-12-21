@@ -83,7 +83,7 @@ export function messageFor(label: string, form: FormApi | undefined): string {
 }
 
 /** Registers a field with its form (if any), under the label its FormControl gives it. */
-function useField(name: string, read: () => string) {
+export function useField(name: string, read: () => string) {
   const form = useContext(FormContext);
   const label = useContext(FieldLabel);
   const reader = useRef(read);
@@ -93,7 +93,7 @@ function useField(name: string, read: () => string) {
 }
 
 /** The id and accessible name an input gets: its FormControl's label, else its placeholder or name. */
-function useNaming(name: string, placeholder?: string): { id: string; "aria-label"?: string } {
+export function useNaming(name: string, placeholder?: string): { id: string; "aria-label"?: string } {
   const label = useContext(FieldLabel);
   const own = useId();
   return label ? { id: label.id } : { id: own, "aria-label": placeholder || name };
@@ -304,7 +304,7 @@ const FormControl: Renderer = ({ props, renderNode }) => {
   const id = useId();
   const label = words(props.label);
   const input = isElement(props.input) ? props.input : undefined;
-  const grouped = input?.typeName === "RadioGroup" || input?.typeName === "CheckBoxGroup";
+  const grouped = input?.typeName === "Segments" || input?.typeName === "RadioGroup" || input?.typeName === "CheckBoxGroup";
   const naming = useMemo(() => ({ label, id }), [label, id]);
   return (
     <div className="cl-conv-ui__field">
