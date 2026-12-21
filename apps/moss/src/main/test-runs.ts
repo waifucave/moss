@@ -180,7 +180,7 @@ const LONG_MODEL_CHECK = `(async () => {
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
-  jump?: "end" | "busy" | "answer";
+  history?: "end" | "busy" | "answer";
   /** Page script run once the scene has loaded (a press on Edit, a folder opened), then a beat for it to draw. */
   run?: string;
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
@@ -618,9 +618,9 @@ export const SCENES: readonly Scene[] = [
   { name: "status-asking", go: { bot: "kite", panel: false, strip: false, calm: false }, run: turnMotion("Kite", "asking") },
   { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working") },
   { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnMotion("Ada", "working") },
-  { name: "status-return-end", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "end" },
-  { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "busy" },
-  { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "answer" },
+  { name: "status-return-end", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "end" },
+  { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "busy" },
+  { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
@@ -929,25 +929,29 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               console.error("Pairing moved the conversation header");
             }
           }
-          if (scene.jump) {
+          if (scene.history) {
             // The fake engine sends a real activity change or reply after we leave the end.
             const top = await win.webContents.executeJavaScript(`(() => {
               const m = document.querySelector(".messages");
               m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2);
               return m.scrollTop;
             })()`) as number;
-            if (!top || !await until(() => win.webContents.executeJavaScript('!!document.querySelector("[data-jump]")'), 5_000))
-              { scriptFailed = true; console.error("No return control in the scrolled conversation", scene.name); }
-            writeFileSync(join(o.dir, TURN_FILE), `${scene.jump} ${theme} ${size.name}`);
+            const reading = await until(() => win.webContents.executeJavaScript(`(() => {
+              const m = document.querySelector(".messages");
+              return m.scrollTop > 0 && !m.hasAttribute("data-at-end") && !document.querySelector("[data-jump]");
+            })()`), 5_000);
+            if (!top || !reading) { scriptFailed = true; console.error("Expected history without a return control", scene.name); }
+            const answers = await win.webContents.executeJavaScript('document.querySelectorAll(".messages [data-bubble=bot]").length') as number;
+            writeFileSync(join(o.dir, TURN_FILE), `${scene.history} ${theme} ${size.name}`);
             const ready = await until(() => win.webContents.executeJavaScript(`(() => {
-              const b = document.querySelector('[data-jump="${scene.jump}"]');
-              if (!b || !b.querySelector("svg")) return false;
-              if ("${scene.jump}" === "answer") return b.textContent === "Answer";
-              return !!b.querySelector("[data-turn-dots]") === ("${scene.jump}" === "busy");
+              if (document.querySelector("[data-jump]")) return false;
+              const mood = document.querySelector(".conversation__who canvas")?.dataset.mood;
+              if ("${scene.history}" === "answer") return mood === "done" && document.querySelectorAll(".messages [data-bubble=bot]").length > ${answers};
+              return mood === ("${scene.history}" === "busy" ? "thinking" : "idle");
             })()`), 5_000);
             await sleep(350);
             const stayed = await win.webContents.executeJavaScript(`Math.abs(document.querySelector(".messages").scrollTop - ${top}) <= 1`);
-            if (!ready || !stayed) { scriptFailed = true; console.error("Return state mismatch", scene.name, { ready, stayed, top }); }
+            if (!ready || !stayed) { scriptFailed = true; console.error("History moved or the activity did not arrive", scene.name, { ready, stayed, top }); }
           }
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
           if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
@@ -1105,12 +1109,16 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               if (!uncovered || !accepted) scriptFailed = true;
             } else { scriptFailed = true; console.error("No dummy device action found"); }
           }
-          if (scene.jump) {
-            if (!await pressOn("[data-jump]") || !await win.webContents.executeJavaScript(`(() => {
+          if (scene.history) {
+            await win.webContents.executeJavaScript(`(() => {
               const m = document.querySelector(".messages");
-              return !document.querySelector("[data-jump]") && m.scrollHeight - m.clientHeight - m.scrollTop <= 1;
-            })()`)) { scriptFailed = true; console.error("The return button did not reach the end in " + scene.name); }
-            if (scene.jump === "answer") writeFileSync(join(o.dir, TURN_FILE), `reset ${theme} ${size.name}`);
+              m.scrollTop = m.scrollHeight;
+            })()`);
+            if (!await until(() => win.webContents.executeJavaScript(`(() => {
+              const m = document.querySelector(".messages");
+              return !document.querySelector("[data-jump]") && m.hasAttribute("data-at-end") && m.scrollHeight - m.clientHeight - m.scrollTop <= 1;
+            })()`), 5_000)) { scriptFailed = true; console.error("Did not reach the end in " + scene.name); }
+            if (scene.history === "answer") writeFileSync(join(o.dir, TURN_FILE), `reset ${theme} ${size.name}`);
           }
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})${approvalReport}`);
           if (held !== undefined && scene.pointer !== undefined) {

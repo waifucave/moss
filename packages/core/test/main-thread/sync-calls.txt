@@ -533,7 +533,6 @@ computers/copy-room.ts | statfsSync | 1 | NOT YET JUDGED (LS)
 computers/environment-kind.ts | existsSync | 1 | kept sync: default exists check for installedAppsKind, called synchronously at node start and app connect against local app records under MOSS home
 computers/fenced-executor.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | lstatSync | 4 | NOT YET JUDGED (LS)
-computers/fenced-executor.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | rmSync | 2 | NOT YET JUDGED (LS)
@@ -953,12 +952,12 @@ fence/win-fenced.ts | existsSync | 6 | TO FIX (LS)
 fence/win-fenced.ts | ffi CloseHandle | 1 | TO FIX (LS)
 fence/win-fenced.ts | ffi CreateFileW | 1 | TO FIX (LS)
 fence/win-fenced.ts | lstatSync | 16 | TO FIX (LS)
-fence/win-fenced.ts | mkdirSync | 11 | TO FIX (LS)
+fence/win-fenced.ts | mkdirSync | 8 | TO FIX (LS)
 fence/win-fenced.ts | readFileSync | 5 | only MOSS's own files under its home (run folder, journal, roots record, logs, stores), never a live folder (roots record, journal, install marker, pool state)
 fence/win-fenced.ts | readdirSync | 3 | TO FIX (LS)
 fence/win-fenced.ts | realpathSync | 1 | TO FIX (LS)
 fence/win-fenced.ts | renameSync | 2 | TO FIX (LS)
-fence/win-fenced.ts | rmSync | 8 | TO FIX (LS)
+fence/win-fenced.ts | rmSync | 7 | TO FIX (LS)
 fence/win-fenced.ts | statSync | 3 | TO FIX (LS)
 fence/win-fenced.ts | writeFileSync | 3 | only MOSS's own files under its home (run folder, journal, roots record, logs, stores), never a live folder (command script, roots record, journal)
 fence/win-first-run.ts | appendFileSync | 1 | NOT YET JUDGED (LS)
@@ -1219,7 +1218,7 @@ mount/scratch-entry.ts | closeSync | 1 | TO FIX (LS)
 mount/scratch-entry.ts | fstatSync | 1 | TO FIX (LS)
 mount/scratch-entry.ts | mkdirSync | 1 | TO FIX (LS)
 mount/scratch-entry.ts | openSync | 1 | TO FIX (LS)
-mount/windows-mounts.ts | existsSync | 3 | the mount helper's program files and WinFsp's install folders (the third added on lane-int, mount, 546-549), never a live folder
+mount/windows-mounts.ts | existsSync | 2 | the synchronous status lookup of the helper and WinFsp only; commands use asynchronous reads
 mount/windows-mounts.ts | spawnSync | 1 | reg query for WinFsp's folder (5 s cap, named), never a live folder
 mount/winfsp-setup.ts | existsSync | 4 | lane-int's (mount, 546-549): WinFsp's install folders and its pinned installer beside moss-core, on the engine's main thread at the install prompt (the engine reaches it now); MOSS's own program files, never a live folder
 mount/winfsp-setup.ts | readFileSync | 2 | lane-int's (mount, 546-549): the pinned WinFsp installer read whole for its SHA-256 at the install prompt, on the engine's main thread (the engine reaches it now); MOSS's own program file, never a live folder

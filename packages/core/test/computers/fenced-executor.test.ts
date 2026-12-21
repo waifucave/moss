@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
+import { observeNamedSteps } from "../../src/loop-watch";
 import { SystemClock } from "../../src/clock/system-clock";
 import { FakePluginRegistry } from "../../src/contracts/fakes/plugin-registry";
 import { BASH_DEFAULT_TIMEOUT_MS, BASH_MAX_TIMEOUT_MS, EXECUTOR_CALLERS, fencedExecutor, fencedPath, peerFolderParent } from "../../src/computers/fenced-executor";
@@ -78,7 +79,13 @@ describe("fencedExecutor over a spawner", () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }));
     const peerRoots: string[] = [];
     const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: shared, mossHome: moss, os: "macos", peerSpawner: (root) => { peerRoots.push(root); return s; } });
-    await exec.run("Bash", { command: "true" }, ctx({ as: PEER }));
+    const steps: string[] = [];
+    const stop = observeNamedSteps(name => steps.push(name));
+    try { await exec.run("Bash", { command: "true" }, ctx({ as: PEER })); }
+    finally { stop(); }
+    expect(steps.filter(name => name.startsWith("peer command:"))).toEqual([
+      "peer command: check temp parent", "peer command: create temp folder", "peer command: remove temp folder",
+    ]);
     expect(s.runs[0]!.env.TMPDIR).toBe(peerRoots[0]);
     expect(peerRoots[0]!.startsWith(join(peerFolderParent(shared, moss), "peer-"))).toBe(true);
     expect(existsSync(peerRoots[0]!)).toBe(false);

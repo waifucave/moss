@@ -18,6 +18,7 @@
 //
 // Hooks for the other lanes: `spawn` is where lane C's fence wraps the process (it needs UDP and its pipes, nothing
 // else; `spawnSidecar` is the plain spawn to wrap), and `binary` is the signed one lane M ships beside the core.
+import { blocking } from "../loop-watch";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { type Bytes, concat, fromBase64, fromUtf8, own, toHex, utf8 } from "../identity/bytes";
 import { publicKeyFromBase64 } from "../identity/keys";
@@ -121,8 +122,13 @@ export function pipeWriter(stdin: { write(b: Uint8Array): number | Promise<numbe
   };
   return (b) => {
     try {
-      quiet(stdin.write(b));
-      quiet(stdin.flush());
+      if (process.platform === "win32") {
+        quiet(blocking("link: write to sidecar pipe", () => stdin.write(b)));
+        quiet(blocking("link: flush sidecar pipe", () => stdin.flush()));
+      } else {
+        quiet(stdin.write(b));
+        quiet(stdin.flush());
+      }
     } catch {
       // gone
     }

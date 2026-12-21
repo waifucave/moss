@@ -271,8 +271,16 @@ describe("MOSS's window", () => {
       await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
     };
     fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-end")).toBe(true);
+    expect(log.hasAttribute("data-at-start")).toBe(false);
+    top = 0;
+    fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-start")).toBe(true);
+    expect(log.hasAttribute("data-at-end")).toBe(false);
     top = 800;
     fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-start")).toBe(false);
+    expect(log.hasAttribute("data-at-end")).toBe(false);
     // No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
     expect(r.container.querySelector("[data-jump]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(current("thinking")); });
@@ -281,6 +289,7 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-jump]")).toBeNull();
     await send("u1", "user");
     expect(top).toBe(1500);
+    expect(log.hasAttribute("data-at-end")).toBe(true);
     r.unmount();
   });
 
@@ -440,6 +449,19 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("the open conversation appears when the engine starts serving it without switching bots", async () => {
+    const r = await draw(view(), { waiting: true });
+    try {
+      expect(r.container.textContent).toContain("Waiting for the engine");
+      window.moss!.conversation = async () => ({ bot: "juniper", hasMore: false, messages: [
+        { id: "first", from: "bot", text: "The first page arrived", at: Date.now() },
+      ] });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+      expect(r.container.textContent).toContain("The first page arrived");
+      expect(r.container.textContent).not.toContain("Waiting for the engine");
+    } finally { r.unmount(); }
+  });
+
   test("a failed turn shows Try again while it is the last thing; one press asks for it once, and an older failure offers none", async () => {
     retried = [];
     const failed = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };
@@ -471,6 +493,20 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
     r.unmount();
+  });
+
+  test("the hidden dock edge contributes no negative margins to the card strip", async () => {
+    const { measureRoom } = await import("../src/window/cards/CardFrame");
+    const column = document.createElement("main");
+    const strip = document.createElement("section");
+    const edge = document.createElement("div");
+    edge.style.cssText = "display:none;margin-top:-8px;margin-bottom:-72px";
+    Object.defineProperty(column, "clientHeight", { value: 820 });
+    column.append(strip, edge);
+    document.body.append(column);
+    try {
+      expect(measureRoom(strip)).toBe(700);
+    } finally { column.remove(); }
   });
 
   test("the strip folds by the frames' real heights: a card that does not fit what is left of the room folds to its line, with no frame in the page; the press gives that card its frame and folds the other", async () => {

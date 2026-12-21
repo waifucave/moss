@@ -132,6 +132,9 @@ describe("the COM edit and the reap task, as the reviewers asked", () => {
     };
     expect([...(await reapAllConfirmed(deps, ["moss-sb-a-1", "moss-sb-a-2"], 2_000))].sort()).toEqual(["moss-sb-a-1", "moss-sb-a-2"]);
     expect(runs).toBe(1);
+    files.clear();
+    const asyncReads = { ...deps, readFile: async (path: string) => deps.readFile(path) };
+    expect([...(await reapAllConfirmed(asyncReads, ["moss-sb-a-1"], 2_000))]).toEqual(["moss-sb-a-1"]);
     const silent = { ...deps, exec: async () => { runs++; return { code: 0 }; } };
     files.clear();
     expect((await reapAllConfirmed(silent, ["moss-sb-a-1"], 300)).size).toBe(0); // timed out: nothing confirmed

@@ -43,23 +43,23 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     expect(dirname(WORKER_FILE)).toBe(join(CLI_DIR, "src"));
   });
 
-  test("both compile scripts pre-bundle each worker graph ALONE, then pass src/main.ts AND both worker files as entrypoints", () => {
+  test("both compile scripts pre-bundle each worker graph ALONE, then pass src/main.ts and all worker files as entrypoints", () => {
     for (const name of ["compile", "compile:core"]) {
       const steps = manifest.scripts[name]!.split("&&").map((s) => s.trim().split(/\s+/));
-      expect([name, steps.length]).toEqual([name, 8]);
-      const [prebundle, prebundleFd, , , , prebundleSupervisor, prebundleKeys, compile] = steps as [string[], string[], string[], string[], string[], string[], string[], string[]];
-      // Steps 1, 2 and 6: each worker's graph, bundled on its own — never beside src/main.ts.
-      for (const [step, source, bundle] of [[prebundle, WORKER_SOURCE_REL, WORKER_BUNDLE_REL], [prebundleFd, "src/fd-receiver-worker.source.ts", ".build/fd-receiver-worker.bundle.js"], [prebundleSupervisor, "src/linux-supervisor-worker.source.ts", ".build/linux-supervisor-worker.bundle.js"], [prebundleKeys, "src/project-keys-worker.source.ts", ".build/project-keys-worker.bundle.js"]] as const) {
+      expect([name, steps.length]).toEqual([name, 9]);
+      const [prebundle, prebundleFd, , , , prebundleSupervisor, prebundleKeys, prebundleProfile, compile] = steps as [string[], string[], string[], string[], string[], string[], string[], string[], string[]];
+      // Steps 1, 2, 6, 7 and 8: each worker's graph, bundled on its own — never beside src/main.ts.
+      for (const [step, source, bundle] of [[prebundle, WORKER_SOURCE_REL, WORKER_BUNDLE_REL], [prebundleFd, "src/fd-receiver-worker.source.ts", ".build/fd-receiver-worker.bundle.js"], [prebundleSupervisor, "src/linux-supervisor-worker.source.ts", ".build/linux-supervisor-worker.bundle.js"], [prebundleKeys, "src/project-keys-worker.source.ts", ".build/project-keys-worker.bundle.js"], [prebundleProfile, "src/win-profile-worker.source.ts", ".build/win-profile-worker.bundle.js"]] as const) {
         expect([name, step.slice(0, 2), step.filter((t) => t.startsWith("src/"))]).toEqual([name, ["bun", "build"], [source]]);
         expect([name, step.includes("--compile")]).toEqual([name, false]);
         expect([name, step[step.indexOf("--target") + 1], step[step.indexOf("--outfile") + 1]]).toEqual([name, "bun", bundle]);
       }
-      // Step 7: the compile, whose extra entrypoints are the plain-path Worker files (steps 3 and 4, the plugin host's
+      // Step 9: the compile, whose extra entrypoints are the plain-path Worker files (steps 3 and 4, the plugin host's
       // bundles, and step 5, the client builder's, are pinned below).
       expect([name, compile.slice(0, 4), compile.filter((t) => t.startsWith("src/"))]).toEqual([
         name,
         ["bun", "build", "--compile", "--no-macros"],
-        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts", "src/project-keys-worker.ts", "src/sync-clock-preload.ts"],
+        ["src/main.ts", `src/${basename(COMPILED_EMBEDDED_WORKER_ENTRY)}`, `src/${basename(COMPILED_FD_RECEIVER_WORKER_ENTRY)}`, "src/linux-supervisor-worker.ts", "src/project-keys-worker.ts", "src/win-profile-worker.ts", "src/sync-clock-preload.ts"],
       ]);
     }
   });
@@ -139,6 +139,13 @@ describe("compile:core carries the embedded Worker entry (WS-23)", () => {
     const file = join(CLI_DIR, "src", basename(COMPILED_PROJECT_KEYS_WORKER_ENTRY));
     expect(existsSync(file)).toBe(true);
     expect([...readFileSync(file, "utf8").matchAll(/^import\s+"([^"]+)";$/gm)].map((m) => m[1])).toEqual(["../.build/project-keys-worker.bundle.js"]);
+  });
+
+  test("the Windows profile worker loads through the compiled worker probe", async () => {
+    const { COMPILED_PROFILE_WORKER_ENTRY } = await import("../../core/src/fence/win-profile");
+    const { PROBED_WORKER_ENTRIES } = await import("../src/worker-entry-probe");
+    expect(PROBED_WORKER_ENTRIES).toContain(COMPILED_PROFILE_WORKER_ENTRY);
+    expect(readFileSync(join(CLI_DIR, "src", basename(COMPILED_PROFILE_WORKER_ENTRY)), "utf8")).toContain('import "../.build/win-profile-worker.bundle.js"');
   });
 
   test("both compile scripts pin the compile's root to src/, so an embedded file elsewhere can't rename the Worker entries", () => {

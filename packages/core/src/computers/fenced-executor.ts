@@ -17,7 +17,9 @@
 // right before each: no other peer command can then swap it for a link between the service's check and the spawn (a
 // temp-only one can't write its parent, and one granted a folder elsewhere can't reach it).
 import { createHash } from "node:crypto";
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { blocking, during } from "../loop-watch";
 import { join, win32 } from "node:path";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
@@ -240,8 +242,10 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
         if (ctx.as.kind === "peer") {
           if (o.peerSpawner === undefined || o.temp === undefined) return { output: { error: "refused: this environment runs no commands for other environments" }, isError: true };
           const parent = peerFolderParent(o.temp, o.mossHome);
-          mkdirNoLinks(parent);
-          peerRoot = mkdtempSync(join(parent, "peer-"));
+          blocking("peer command: check temp parent", () => mkdirNoLinks(parent));
+          // Windows can spend seconds creating even an empty directory on
+          // a busy volume. Await creation before handing the root to the fence.
+          peerRoot = await during("peer command: create temp folder", () => mkdtemp(join(parent, "peer-")));
           // The look's held-link targets, handed to this command's draw as a value, once: the draw reads no link.
           const heldLinks = wants === undefined ? undefined : await prepareLook(wants, ctx.level);
           ready = wants === undefined ? undefined : prepare(wants, ctx.level, heldLinks);
@@ -260,7 +264,13 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
         // A spawner that throws ran nothing we can vouch for: refused, with the reason.
         return { output: { error: `this environment's fenced process failed to start: ${e instanceof Error ? e.message : String(e)}` }, isError: true };
       } finally {
-        if (peerRoot !== undefined) removePeerRoot(peerRoot, o.log);
+        if (peerRoot !== undefined) {
+          const root = peerRoot;
+          // Finish cleanup before returning the command's result. Keep the
+          // existing no-link recovery for a folder left closed to its owner.
+          try { await during("peer command: remove temp folder", () => rm(root, { recursive: true, force: true })); }
+          catch { blocking("peer command: recover temp folder", () => removePeerRoot(root, o.log)); }
+        }
       }
       // The sandbox's own word on the run's end (what it moved aside, a folder it couldn't fully check) joins the note,
       // never the command's output: a command can't print it, and its output can't push it out.

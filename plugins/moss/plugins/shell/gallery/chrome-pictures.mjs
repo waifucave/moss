@@ -9,12 +9,11 @@ import { ownsPosition } from "./shard.mjs";
 const baseline = `
   .conversation, .cl-bot-tab {
     --cl-underlap: 0px !important; --cl-edge-display: none !important;
-    --cl-jump-height: auto !important; --cl-control-blur: none !important; --cl-control-cover: 100% !important;
+    --cl-control-blur: none !important; --cl-control-cover: 100% !important;
   }
   .conversation[data-floating] > .messages { padding-inline: 22px }
   .conversation[data-floating] > .composer { max-width: none }
-  .conversation[data-floating] > .conversation__return { height:auto !important; bottom:auto !important; padding:4px 0 !important }
-  .conversation .composer__box, .conversation .jump-end { background:var(--surface) !important; backdrop-filter:none !important }
+  .conversation .composer__box { background:var(--surface) !important; backdrop-filter:none !important }
   .conversation__head, .cl-window__bar { background:var(--bar-tint,var(--moss-plugin-moss-bar-tint)) !important;
     box-shadow:none !important; backdrop-filter:blur(24px) saturate(1.6) !important }
 `;
@@ -112,8 +111,7 @@ export async function chromePictures(browser, site, out, shard) {
     await page.goto(pathToFileURL(join(site, `chrome-${app}.html`)).href);
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
-      const edge = document.querySelector(".cl-conversation-edge");
-      return log && log.scrollHeight > 3200 && edge && edge.offsetHeight > 36;
+      return log && log.scrollHeight > 3200 && document.querySelector(".cl-conversation-edge");
     });
     await page.evaluate(async () => { await document.fonts.ready; });
     const log = page.locator(".messages, .cl-conv__viewport").first();
@@ -177,14 +175,16 @@ export async function chromePictures(browser, site, out, shard) {
     const geometry = await page.evaluate(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const input = document.querySelector(".composer__box, .cl-composer__box");
-      if (document.querySelector(".jump-end, .cl-conv__jump, #moss-dev-copy-line")) throw new Error("Unexpected jump control or dev strip");
+      if (document.querySelector('.jump-end, .cl-conv__jump, #moss-dev-copy-line, .cl-agent-tab[data-place="main"] .cl-agent-tab__status')) {
+        throw new Error("The main conversation has a jump control, dev strip or composer status line");
+      }
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
       const bubble = rect(document.querySelector("[data-crossing]"));
       const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
-      if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
+      if (document.querySelector(".cl-conversation-edge").offsetHeight <= 36 || !edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
         under: rect(log).bottom - rect(input).bottom };
     });
