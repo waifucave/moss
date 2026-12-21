@@ -478,15 +478,17 @@ function sweep(dir: string): number {
       changed += sweep(rel);
     } else if (name.endsWith(".rs") || name.endsWith(".js") || name.endsWith(".md")) {
       const before = readFileSync(abs, "utf8");
-      if (before.includes("LightCraft")) {
-        writeFileSync(abs, before.split("LightCraft").join("Photo library"));
+      // Word-boundary only: identifiers like LightCraftApp are code, not names a person reads.
+      const after = before.replace(/(?<![A-Za-z0-9_])LightCraft(?![A-Za-z0-9_])/g, "Photo library");
+      if (after !== before) {
+        writeFileSync(abs, after);
         changed += 1;
       }
     }
   }
   return changed;
 }
-console.log(`[light-diff] name sweep renamed files: ${sweep("crates") + sweep("apps") + sweep("docs")}`);
+console.log(`[light-diff] name sweep renamed files: ${sweep("crates") + sweep("apps/lightcraft-web") + sweep("docs")}`);
 for (const name of readdirSync(join(root, "crates/ui-egui/locales")).sort()) {
   if (!name.endsWith(".json")) continue;
   const file = join(root, "crates/ui-egui/locales", name);
