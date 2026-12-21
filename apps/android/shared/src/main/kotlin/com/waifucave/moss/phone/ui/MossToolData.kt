@@ -3,7 +3,7 @@ package com.waifucave.moss.phone.ui
 
 internal object MossToolData {
     val local = setOf("moss", "builtin", "core")
-    val passthrough = setOf("office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor")
+    val passthrough = setOf("office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor", "officeoffice", "creativecreative", "mochimakereditor")
     fun server(name: String): MossIcon? = when (name) {
         "computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright" -> MossIcon.ComputerUse
         "lsp", "terminal", "shell", "filesystem" -> MossIcon.Terminal
@@ -11,12 +11,12 @@ internal object MossToolData {
         "voice", "fishaudio" -> MossIcon.Voice
         "canvas", "workflow" -> MossIcon.Workflow
         "triggerschedule", "triggerwebhook" -> MossIcon.Routine
-        "scene" -> MossIcon.Cube
+        "scene", "scenescene", "scenefiles", "scenefilesscenefiles" -> MossIcon.Cube
         "mochimaker" -> MossIcon.Mochi
         "character" -> MossIcon.Character
-        "media", "filmcraft" -> MossIcon.Video
+        "media", "filmcraft", "mediamedia" -> MossIcon.Video
         "figcraft" -> MossIcon.Design
-        "preview" -> MossIcon.Preview
+        "preview", "previewpreview" -> MossIcon.Preview
         "wordcraft" -> MossIcon.FileText
         "gridcraft" -> MossIcon.Sheet
         "deckcraft" -> MossIcon.Slides

@@ -1,6 +1,6 @@
 {
   "local": ["moss","builtin","core"],
-  "passthrough": ["office","alpha","alphastage","environments","computers","sessions","creative","editor"],
+  "passthrough": ["office","alpha","alphastage","environments","computers","sessions","creative","editor","officeoffice","creativecreative","mochimakereditor"],
   "servers": {
     "computer-use": ["computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright"],
     "terminal": ["lsp", "terminal", "shell", "filesystem"],
@@ -8,12 +8,12 @@
     "voice": ["voice", "fishaudio"],
     "workflow": ["canvas", "workflow"],
     "routine": ["triggerschedule", "triggerwebhook"],
-    "cube": ["scene"],
+    "cube": ["scene", "scenescene", "scenefiles", "scenefilesscenefiles"],
     "mochi": ["mochimaker"],
     "character": ["character"],
-    "video": ["media", "filmcraft"],
+    "video": ["media", "filmcraft", "mediamedia"],
     "design": ["figcraft"],
-    "preview": ["preview"],
+    "preview": ["preview", "previewpreview"],
     "file-text": ["wordcraft"],
     "sheet": ["gridcraft"],
     "slides": ["deckcraft"],
