@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildGallery } from "../gallery/build";
-import { families } from "../gallery/icon-sheet";
+import { families, panelSheets } from "../gallery/icon-sheet";
 import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
 import { CATALOG_SNAPSHOT } from "../gallery/catalog";
 import { M2_SCREENS, screenStories } from "../gallery/screens";
@@ -126,6 +126,20 @@ describe("the gallery", () => {
     expect(sizes.map(el => Number(el.getAttribute("width")))).toEqual([
       8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64,
     ]);
+  });
+
+  test("the editor, 3D and browser references pair each drawing at button and inline size", () => {
+    expect(panelSheets.map(p => p.title)).toEqual([
+      "Design", "Sheets", "Documents", "Slides", "Vector", "PDF", "Photo library", "Video", "Motion", "3D", "Browser",
+    ]);
+    for (const { id, names } of panelSheets) {
+      expect(new Set(names).size).toBe(names.length);
+      const sheet = root!.querySelector(`[data-panel-icons="${id}"]`)!;
+      for (const width of [24, 16]) {
+        const row = [...sheet.querySelectorAll(`svg[width="${width}"]`)];
+        expect(row.map(e => e.getAttribute("data-moss-icon"))).toEqual(names);
+      }
+    }
   });
 
   test("no story failed, and nothing logged an error", () => {

@@ -2,6 +2,8 @@ import { MossIcon, type MossIconName } from "../../../../../packages/plugin-sdk/
 import { ToolIcon } from "../../../../../packages/plugin-sdk/src/ui/icons/ToolIcon";
 import { toolIcon } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import type { Story } from "./story";
+import builds from "../../../../../vendor/craft/icons.json" with { type: "json" };
+import downloads from "../../../../../vendor/craft/panel-icons.json" with { type: "json" };
 
 // Keep the large drawings free of boxes. The second pass puts the same silhouettes side by side at the
 // sizes used by the desktop controls, the mobile controls and the session picker.
@@ -206,6 +208,68 @@ function ToolSets() {
   );
 }
 
+// Panel references are an inventory of available artwork. A separate picture of the running
+// editor shows which version of its toolbar is installed.
+const kit = families.flatMap(f => f.names);
+function controlNames(names: readonly string[], priority: readonly MossIconName[] = []) {
+  const wanted = new Set([...priority, ...names]);
+  const all = [...new Set([...priority, ...kit.filter(name => wanted.has(name))])];
+  if (all.length !== wanted.size) throw new Error("Missing MOSS panel drawing");
+  return all;
+}
+
+function built(editor: keyof typeof builds) {
+  const commands: Record<string, string | Record<string, string>> = builds[editor];
+  return Object.values(commands).flatMap(v => typeof v === "string" ? [v] : Object.values(v));
+}
+const rowsOf = (...titles: string[]) => families.filter(f => titles.includes(f.title)).flatMap(f => f.names);
+
+const guides = {
+  wordcraft: ["file-text", "Documents", "Writing", "Typography", "Review"],
+  deckcraft: ["slides", "Slides", "Presenting"],
+  vectorcraft: ["vector", "Drawing", "Vector tools", "Illustration", "Selection", "Distortion", "Symbol tools"],
+  pdfcraft: ["pdf", "PDF", "Review"],
+  lightcraft: ["photos", "Photos", "Photo library", "Filters"],
+  filmcraft: ["video", "Timeline", "Clip editing", "Video"],
+  effectcraft: ["motion", "Motion", "Layer tools"],
+} satisfies Record<keyof typeof downloads, [MossIconName, ...string[]]>;
+
+export const panelSheets = [
+  { id: "design", title: "Design", mark: "design", names: controlNames(built("figcraft"), ["move", "frame", "vector", "pen-path", "type", "image", "component", "layers", "tools", "chat"]) },
+  { id: "sheets", title: "Sheets", mark: "sheet", names: controlNames(built("gridcraft"), ["save", "undo", "redo", "bold", "italic", "underline", "text-color", "fill-color", "align-left", "align-center", "align-right", "wrap-text"]) },
+  ...(Object.keys(guides) as (keyof typeof guides)[]).map(id => {
+    const [mark, ...first] = guides[id];
+    const panel = downloads[id];
+    const priority = rowsOf(...first).filter(name => Object.hasOwn(panel.controls, name));
+    return { id, title: panel.panel, mark, names: controlNames(Object.keys(panel.controls), priority) };
+  }),
+  { id: "scene", title: "3D", mark: "cube", names: controlNames(rowsOf("3D forms", "3D editing", "3D view", "3D surfaces"),
+      ["cube", "sphere", "cylinder", "cone", "torus", "plane", "move", "rotate", "scale", "sculpt", "pose", "fit", "group", "eye", "eye-off", "close", "folder-open", "save-as", "export-file"]) },
+  { id: "browser", title: "Browser", mark: "browser", names: controlNames(rowsOf("Web", "Devices and tabs", "Browser controls"),
+      ["browser", "arrow-left", "arrow-right", "refresh", "close", "plus", "phone", "tablet", "monitor", "fit", "rotate-device", "pointer", "pencil", "square", "type", "alert", "spinner", "pause", "play", "computer-use"]) },
+] satisfies { id: string; title: string; mark: MossIconName; names: MossIconName[] }[];
+
+function PanelReference({ panel }: { panel: (typeof panelSheets)[number] }) {
+  return (
+    <div data-icon-sheet="panel" data-panel-icons={panel.id} style={letters}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, borderBottom: rule, paddingBottom: 16 }}>
+        <MossIcon name={panel.mark} size={36} />
+        <strong style={{ fontSize: 20, fontWeight: 600 }}>{panel.title}</strong>
+        <span style={{ marginLeft: "auto", fontSize: 13, color: muted }}>{panel.names.length} drawings · 24 and 16 px</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", paddingTop: 16, rowGap: 18 }}>
+        {panel.names.map(name => <div key={name} style={{ textAlign: "center", minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 9 }}>
+            <span data-icon-masters="" style={{ display: "flex" }}><MossIcon name={name} size={24} /></span>
+            <MossIcon name={name} size={16} />
+          </div>
+          <div style={{ marginTop: 5, color: muted, fontSize: 11, lineHeight: "13px", overflowWrap: "anywhere" }}>{label(name)}</div>
+        </div>)}
+      </div>
+    </div>
+  );
+}
+
 export const iconSheets: Story[] = [
   { id: "icons/objects", title: "MOSS icons", width: 744, subject: "[data-icon-sheet]", render: () => <Sheet /> },
   { id: "icons/tool-motion", title: "MOSS tool calls", width: 744, subject: "[data-icon-sheet]", render: () => <ToolSets /> },
@@ -213,5 +277,9 @@ export const iconSheets: Story[] = [
   ...families.map(({ title, names }, i) => ({
     id: `icons/sizes-${String(i + 1).padStart(2, "0")}`, title: `MOSS icons at control sizes · ${title}`,
     width: rowWidth, subject: "[data-icon-sheet]", render: () => <Proof names={names} title={title} />,
+  })),
+  ...panelSheets.map(panel => ({
+    id: `icons/panel-${panel.id}`, title: `MOSS drawings · ${panel.title}`,
+    width: 1248, subject: "[data-icon-sheet]", render: () => <PanelReference panel={panel} />,
   })),
 ];
