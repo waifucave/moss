@@ -101,6 +101,58 @@ class CoreEngineClient(
     private var core: PhoneCore? = null
     private var conn: Connection? = null
     private var reader: Job? = null
+    private var pulse: Job? = null
+    @Volatile private var inFront = false
+    private val registering = Mutex()
+
+    fun pushForeground(front: Boolean) {
+        inFront = front
+        pulse?.cancel()
+        pulse = scope.launch {
+            if (front) runCatching { PhonePush.gateway()?.token?.addOnSuccessListener { refreshPush(it) } }
+            do {
+                val current = lock.withLock { conn }
+                runCatching { current?.pushPresence(front, false) }
+                if (!front) break
+                kotlinx.coroutines.delay(10_000)
+            } while (inFront)
+        }
+    }
+
+    private suspend fun publishCurrent(token: String) {
+        val (id, current) = lock.withLock {
+            val slot = hostIndex?.activeSlot() ?: return
+            slot.id to (conn ?: return)
+        }
+        if (current.state() == LinkState.UP) PhonePush.register(ctx, id, current, token)
+    }
+
+    fun refreshPush(token: String) {
+        scope.launch {
+            registering.withLock {
+                val slots = runCatching { lock.withLock { ensureIndexLocked().slots } }.getOrNull() ?: return@launch
+                runCatching { publishCurrent(token) }
+                // Rotate a token in inactive slots without changing the environment on screen.
+                for (slot in slots) runCatching {
+                    val other = lock.withLock {
+                        if (hostIndex?.activeId == slot.id || hostIndex?.slots?.contains(slot) != true) return@runCatching
+                        openCore(slot.prefix)
+                    }
+                    try {
+                        val peer = other.pairedComputers().lastOrNull { it.app == coreApp } ?: return@runCatching
+                        val link = other.connect(peer.id, ConnectOptions(config.clientName, emptyList(), 15_000uL))
+                        try {
+                            withTimeoutOrNull(10_000) {
+                                while (link.state() != LinkState.UP) kotlinx.coroutines.delay(200)
+                                if (lock.withLock { hostIndex?.slots?.contains(slot) == true }) PhonePush.register(ctx, slot.id, link, token)
+                            }
+                        } finally { link.disconnect() }
+                    } finally { other.shutdown(); other.destroy() }
+                }
+            }
+        }
+    }
+
     private var firstUp = CompletableDeferred<Unit>()
     @Volatile private var generation: Long = 0L
 
@@ -296,11 +348,29 @@ class CoreEngineClient(
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
+                scope.launch {
+                    runCatching { lock.withLock { conn }?.pushPresence(inFront, false) }
+                    runCatching {
+                        PhonePush.gateway()?.token?.addOnSuccessListener { token ->
+                            scope.launch { registering.withLock { runCatching { publishCurrent(token) } } }
+                        }
+                    }
+                }
                 if (app == PhoneApp.moss) events.tryEmit(EngineEvent.SecretPromptsChanged)
                 scope.launch { if (gen == generation) afterUp() }
             }
             is ConnEvent.Connecting -> if (e.attempt > 0u) setState(ConnectionState.Unreachable(lastUp))
-            is ConnEvent.Down, is ConnEvent.Unpaired, is ConnEvent.Revoked -> setState(ConnectionState.Unreachable(lastUp))
+            is ConnEvent.Down, is ConnEvent.Unpaired -> setState(ConnectionState.Unreachable(lastUp))
+            is ConnEvent.Revoked -> {
+                setState(ConnectionState.Unreachable(lastUp))
+                scope.launch {
+                    lock.withLock {
+                        if (gen == generation) hostIndex?.activeSlot()?.let {
+                            runCatching { PhonePush.remove(ctx, it.id, hostIndex?.slots?.size == 1) }
+                        }
+                    }
+                }
+            }
             is ConnEvent.PendingCards -> {
                 val now = e.cards.associateBy { it.id() }
                 val gone: List<String>
@@ -668,6 +738,8 @@ class CoreEngineClient(
             removed.environmentId?.let { runCatching { outgoing.withdraw(it) } }
             val remaining = idx.slots.filter { it.id != id }
             val wasActive = idx.activeId == id
+            runCatching { PhonePush.remove(ctx, id, remaining.isEmpty()) }
+            if (wasActive) withTimeoutOrNull(2_000) { runCatching { conn?.pushPresence(false, true) } }
 
             if (!wasActive) {
                 withContext(Dispatchers.IO) { store.deletePrefix(removed.prefix) }
@@ -1083,13 +1155,27 @@ class CoreEngineClient(
     override suspend fun backends(): List<AgentBackend> = io { c().backends().mapNotNull { Typed.backend(it, treeName) } }
     override suspend fun startOptions(backend: String): BackendOptions = io { Typed.options(c().startOptions(backend, treeName)) }
     override suspend fun recentStart(): RecentStart = io { Typed.recent(c().recentStart()) }
+    override suspend fun memberActivity(session: String): String? = io {
+        c().history(session, null, 16u).items.asReversed().firstNotNullOfOrNull { item ->
+            Typed.message(item, false) { null }?.memberActivityLine
+        }
+    }
+
+    override suspend fun finishProject(session: String) = io {
+        val link = c()
+        ReadBack.afterUncertain({ link.finishProject(session) }, ::uncertain) {
+            link.sessions().firstOrNull { it.id == session && it.projectId == null && it.projectName == null }?.let { Unit }
+        }
+    }
+
     override suspend fun startSession(request: StartRequest): String = io { try {
         val c = c()
         val before = c.sessions().map { it.id }.toSet()
         val calledAt = System.currentTimeMillis()
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
+        val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null)
         ReadBack.afterUncertain(
-            { c.startSession(CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null)) },
+            { request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start) },
             ::uncertain,
         ) { ReadBack.startedSession(before, c.sessions().map(Typed::session), request, calledAt) }
             .also { synchronized(this) { sessionKinds[it] = "coding" } }
@@ -1225,6 +1311,7 @@ class CoreEngineClient(
             removeHost(activeId)
             return@io
         }
+        runCatching { PhonePush.remove(ctx, "", true) }
         // Fallback when unpaired or legacy leftovers exist: wipe the store completely.
         val open = synchronized(this) { pairings.values.toList().also { pairings.clear() } }
         for (p in open) {

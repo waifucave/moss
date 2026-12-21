@@ -98,6 +98,7 @@ export interface SettingsComputerLevel {
 }
 
 export interface SettingsValues {
+  phoneAlerts?: { id: string; title: string; help?: string; value: boolean }[];
   account: { name: string; main: string };
   appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large"; appIcon: "auto" | "1" | "2" | "3" | "4" | "5" | "6" };
   language: { id: string; name: string };
@@ -137,6 +138,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  /** MOSS uses the shared window without the coding group. */
+  app?: "moss" | "code";
   shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
   onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */

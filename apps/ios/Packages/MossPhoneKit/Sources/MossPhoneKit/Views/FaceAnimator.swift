@@ -17,11 +17,11 @@ actor FaceAnimator {
         let transform: CGAffineTransform
     }
 
-    /// Warm a drawer portrait without keeping an animation, clock or JS object alive.
-    func portrait(name: String, face: BotFaceSpec?, look: String, mood: String, dark: Bool) -> Frame? {
+    /// Warm a portrait without keeping an animation, clock or JS object alive.
+    func portrait(name: String, face: BotFaceSpec?, look: String, mood: String, dark: Bool, size: CGFloat = 40) -> Frame? {
         let key = UUID().uuidString
         defer { drop(key) }
-        return frame(key: key, look: look, name: name, face: face, mood: mood, size: 40, dark: dark, dt: 0)
+        return frame(key: key, look: look, name: name, face: face, mood: mood, size: size, dark: dark, dt: 0)
     }
 
     func drop(_ key: String) {

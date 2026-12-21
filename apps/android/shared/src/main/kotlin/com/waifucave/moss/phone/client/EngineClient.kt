@@ -98,6 +98,9 @@ interface EngineClient {
     suspend fun startOptions(backend: String): BackendOptions
     suspend fun recentStart(): RecentStart
     suspend fun startSession(request: StartRequest): String
+    suspend fun finishProject(session: String)
+    /** A project preview never attaches a session or updates the conversation's paging state. */
+    suspend fun memberActivity(session: String): String?
 
     /** The composer's rows: what this conversation or session offers through the doors a phone may call. */
     suspend fun composerOffers(session: String, kind: ConversationKind): ComposerOffers

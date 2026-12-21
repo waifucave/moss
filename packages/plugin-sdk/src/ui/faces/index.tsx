@@ -4,6 +4,7 @@
 // This entry is its own export (`@waifucave/moss-plugin-sdk/ui/faces`) so a window that draws only faces (MOSS's) takes
 // the kit and this component, not the plugin runtime.
 import { useEffect, useRef } from "react";
+import { contrastRatio } from "../../catalogs/tokens";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
 import type { Handle, Mood } from "./living-bots";
 import { faceMotion, mount } from "./ticker";
@@ -122,4 +123,21 @@ export function FaceCanvas(props: FaceCanvasProps) {
   });
   // The name is said beside the face, so the canvas is decoration for a screen reader.
   return <canvas ref={canvas} data-face={props.name} data-material-fill={f?.material ?? "flat"} {...(f?.shape !== undefined ? { "data-pin-shape": f.shape } : {})} {...(f?.color !== undefined ? { "data-pin-color": f.color } : {})} {...(f?.eyes !== undefined ? { "data-pin-eyes": f.eyes } : {})} {...(f?.seed !== undefined ? { "data-face-seed": String(f.seed) } : {})} data-mood={props.mood} aria-hidden="true" className={`face face--${props.surface ?? "list"}`} style={{ width: props.size, height: props.size }} />;
+}
+
+/** A custom face fill stays exactly as pinned. Choose the higher-contrast ink,
+ * and move only standalone text towards the readable end of each theme. */
+export function faceAccentPaint(fill: string) {
+  if (!/^#[a-f0-9]{6}$/i.test(fill)) return undefined;
+  const dark = "#000000", light = "#FFFFFF";
+  const ink = contrastRatio(fill, dark)! > contrastRatio(fill, light)! ? dark : light;
+  const readable = (paper: string, end: number) => {
+    const channels = [1, 3, 5].map(i => parseInt(fill.slice(i, i + 2), 16));
+    for (let i = 0; i <= 20; i++) {
+      const colour = "#" + channels.map(c => Math.round(c + (end - c) * i / 20).toString(16).padStart(2, "0")).join("");
+      if (contrastRatio(colour, paper)! >= 4.5) return colour;
+    }
+    return end ? light : dark;
+  };
+  return { fill, ink, light: readable("#E3E3E3", 0), dark: readable("#373737", 255) };
 }

@@ -40,13 +40,13 @@ import { MOSS_CODE_ID } from "./moss-code/backend";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
-import { realpath } from "node:fs/promises";
-import { homedir } from "node:os";
+import { realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
-import { extname, isAbsolute, join, relative } from "node:path";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
@@ -64,7 +64,7 @@ import { BridgeTokens } from "./bridge/tokens";
 import type { BridgeHandlers } from "./bridge/handlers";
 import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
-import { withVisualAnswers } from "../bots/visual-answers";
+import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
@@ -79,9 +79,10 @@ import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-lo
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { agentPolicyOf, homeReach, withHomeDenied, withSecretsDenied } from "./memory";
 import { withPersonLiterals } from "../fence/person-fence";
-import type { PersonReadRules } from "../fence/person-reads";
-import { type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord } from "./records";
-import { AgentTranscript, type AgentRecordFile } from "./transcript";
+import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
+import { OutsideHistory, type OutsideSession } from "./acp/outside";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord } from "./records";
+import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
@@ -265,7 +266,13 @@ interface AdapterAsk {
   stop?: string;
 }
 
+interface ListedSession extends OutsideSession { backend: string; pluginId: string; root: string; at: number }
+type ListingStart = Pick<Entry, "backend" | "root" | "computer" | "sandboxHeld"> & { bot?: never; id?: never; driver?: never };
+
 interface Entry {
+  importHistory?: OutsideHistory;
+  /** Routing and level during the first load, before the tab is published. */
+  opening?: SessionSpec;
   background?: AgentBackground;
   id: string;
   /** Admitted with a sandbox MOSS counts on, at a tested version (`#admit`): its commands are held by that sandbox
@@ -620,7 +627,104 @@ export class AgentManager {
     await host.finishProject(id);
   }
 
+  readonly #outside = new Map<string, ListedSession>();
+  readonly #adopting = new Map<string, Promise<string>>();
+
+  async #knownOutside(backend: AgentBackend) {
+    const known = new Map<string, string>();
+    for (const view of this.#o.host.list()) {
+      if (view.backend !== backend.id || view.computer !== this.#o.computer) continue;
+      const live = this.#entries.get(view.id)?.daemon;
+      let record = live;
+      if (!record) {
+        try {
+          const raw = await readFile(agentRecordPath(this.#o.home, view.id), "utf8");
+          const read = readAgentRecordFully(this.#o.home, view.id, () => raw);
+          if (read.kind === "ok") record = read.record;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new ContractError("failed", "Session records are unavailable.");
+        }
+      }
+      if (record?.pluginId === backend.pluginId && record.backend === backend.id && record.agentSessionId) known.set(record.agentSessionId, view.id);
+    }
+    return known;
+  }
+
+  async #outsideRoot(cwd: string): Promise<string | undefined> {
+    const userHome = this.#o.userHome ?? homedir();
+    if (!isAbsolute(cwd)) return;
+    const rel = relative(userHome, cwd);
+    if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return;
+    const root = `home/${this.#o.computer}/${rel.split(sep).join("/")}`;
+    const rules = this.#o.readRules?.();
+    if (rules?.unreadable || rules?.held.some(r => r.rule === "Read") || personReadDenied(cwd, rules, { userHome }) || secretPlaceOf(cwd, { userHome, os: hostOsOf(), cwd })) return;
+    const real = await this.#rootPathAsync(root);
+    if (real !== cwd || !(await stat(real)).isDirectory()) return;
+    return root;
+  }
+
+  async listOutside(backendId: string) {
+    const backend = this.#o.backends().find(b => b.id === backendId && b.userStartable !== false);
+    if (!backend || backend.quirks.placement !== "local" || !backend.quirks.sessions.list || !backend.quirks.sessions.load.supported ||
+        !backend.listExternal) {
+      throw new ContractError("refused", "This agent cannot list saved sessions.");
+    }
+    const sessionId = "listing_" + randomUUID();
+    const admission = await this.#admit({ backend, root: "Saved sessions on this environment", computer: this.#o.computer }, new StepTimer());
+    const dir = this.setupDir(sessionId);
+    // Discovery has no selected project. Avoid loading project configuration
+    // or granting a sandbox writer the entire user home as a workspace.
+    const root = await mkdtemp(join(tmpdir(), "moss-acp-list-"));
+    let list: OutsideSession[];
+    try {
+      list = await backend.listExternal({
+        sessionId, root, ...admission, level: this.#o.levelOf?.(this.#o.computer) ?? "read-only",
+        fence: withPersonLiterals(withSecretsDenied(withHomeDenied(agentPolicyOf(this.#o.fence.policy()), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
+      }, dir);
+    } finally {
+      await Promise.all([root, dir].map(path => rm(path, { recursive: true, force: true })));
+    }
+    const known = await this.#knownOutside(backend);
+    const folders = new Map<string, string | undefined>();
+    const rows = [];
+    for (const item of list) {
+      if (known.has(item.sessionId)) continue;
+      if (!folders.has(item.cwd)) folders.set(item.cwd, await this.#outsideRoot(item.cwd).catch(() => undefined));
+      const tree = folders.get(item.cwd);
+      if (!tree) continue;
+      const token = randomUUID();
+      this.#outside.set(token, { ...item, root: tree, backend: backend.id, pluginId: backend.pluginId, at: this.#o.clock.now() });
+      rows.push({ token, folder: tree.split("/").slice(2).join("/"), title: item.title, updatedAt: item.updatedAt });
+    }
+    while (this.#outside.size > 20000) this.#outside.delete(this.#outside.keys().next().value!);
+    return rows;
+  }
+
+  async adoptOutside(token: string, device: string): Promise<string> {
+    const item = this.#outside.get(token);
+    if (!item || this.#o.clock.now() - item.at > 15 * 60_000) throw new ContractError("refused", "Refresh the saved sessions first.");
+    const backend = this.#o.backends().find(b => b.id === item.backend && b.pluginId === item.pluginId);
+    if (!backend || backend.userStartable === false || !backend.quirks.sessions.list || !backend.quirks.sessions.load.supported) throw new ContractError("refused", "This agent is no longer available.");
+    const key = JSON.stringify([backend.pluginId, backend.id, item.sessionId]);
+    const inFlight = this.#adopting.get(key);
+    if (inFlight) return inFlight;
+    const opening = (async () => {
+      const have = (await this.#knownOutside(backend)).get(item.sessionId);
+      if (have) return have;
+      if (await this.#outsideRoot(item.cwd) !== item.root || !this.#o.host.importCodingHistory) throw new ContractError("refused", "This session's folder is no longer available.");
+      const opened = await this.#start({ caller: { kind: "user", device, clientMessageId: randomUUID() },
+        backend: item.backend, root: item.root, title: item.title, prompt: "", visual: true }, item);
+      return opened.sessionId;
+    })();
+    this.#adopting.set(key, opening);
+    try { return await opening; } finally { this.#adopting.delete(key); }
+  }
+
   async start(req: AgentRequest): Promise<{ sessionId: string; transcript: string }> {
+    return this.#start(req);
+  }
+
+  async #start(req: AgentRequest, outside?: ListedSession): Promise<{ sessionId: string; transcript: string }> {
     const folder = req.caller.kind === "project" ? this.#o.tree.resolve(req.root) : undefined;
     const computer = req.computer ?? (folder?.area === "home" ? folder.computer : this.#o.computer);
     if (req.projectName !== undefined && computer !== this.#o.computer) {
@@ -640,6 +744,9 @@ export class AgentManager {
     if (req.projectName !== undefined && (req.caller.kind !== "user" || !canOrchestrate(backend))) throw new ContractError("refused", "Choose an agent that accepts project tools.");
     if (req.caller.kind === "project" && (!projectLead(lead) || backend.userStartable === false || lead.computer !== computer)) throw new ContractError("refused", "Choose a coding agent on the project environment.");
     const rootPath = await this.#rootPathAsync(req.root);
+    if (outside && (rootPath !== outside.cwd || backend.pluginId !== outside.pluginId || backend.userStartable === false)) {
+      throw new ContractError("refused", "The agent or its folder changed.");
+    }
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
     if (req.caller.kind !== "user") {
       // The folder as the bot named it against the home as written, and where it really is against the home as it
@@ -666,7 +773,7 @@ export class AgentManager {
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
     };
     if (!openMember) transcript.writeRecord(record);
-    const entry = this.#entry(id, backend, transcript, record, daemon, rootPath);
+    const entry = this.#entry(id, backend, transcript, record, daemon, rootPath, outside ? { agentSessionId: outside.sessionId } : undefined);
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
     // its delegating session's current computer.
@@ -684,6 +791,21 @@ export class AgentManager {
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
       ...(startLevel === undefined ? {} : { level: startLevel }),
     };
+    if (outside && req.caller.kind === "user") {
+      // Load before publishing a tab. No empty session is left on a failed load.
+      const history = new OutsideHistory();
+      entry.importHistory = history;
+      entry.opening = spec;
+      try {
+        await entry.driver.loadOutside();
+        this.#o.host.open(spec, entry.driver);
+        this.#o.host.importCodingHistory!(id, req.caller.device, redactDeep(history.messages, [entry.token]));
+        return { sessionId: id, transcript: transcript.treeWirePath };
+      } catch (err) {
+        await entry.driver.stop();
+        throw err;
+      } finally { delete entry.importHistory; delete entry.opening; }
+    }
     if (openMember) {
       try {
         await openMember(spec, entry.driver, (meta) => prepareMemberFiles({ home: this.#o.home, daemon, record, meta }));
@@ -1292,7 +1414,7 @@ export class AgentManager {
    *  run here for another computer: what that computer was told). A value this release doesn't know reads as none. */
   #chosenOf(e: Entry): Level | undefined {
     if (e.bot !== undefined) return undefined;   // a bot's agent follows its bot and its computer
-    const v = e.peer === undefined ? this.#o.host.get(e.id)?.level : e.chosen;
+    const v = e.peer === undefined ? (this.#o.host.get(e.id) ?? e.opening)?.level : e.chosen;
     return v !== undefined && (LEVELS as readonly string[]).includes(v) ? (v as Level) : undefined;
   }
 
@@ -1593,8 +1715,8 @@ export class AgentManager {
   }
 
   /** Before an agent launches: an agent that isn't sandboxed, or is outside its tested versions, needs the user's OK. */
-  async #admit(e: Entry, t: StepTimer, warm = false): Promise<{ admitted: NonNullable<AcpStartSpec["admitted"]>; detected?: AgentDetection }> {
-    const asked = await this.#provideAdapter(e, warm);
+  async #admit(e: Entry | ListingStart, t: StepTimer, warm = false): Promise<{ admitted: NonNullable<AcpStartSpec["admitted"]>; detected?: AgentDetection }> {
+    const asked = e.driver ? await this.#provideAdapter(e, warm) : false;
     t.mark("provide-adapter");
     const d = await e.backend.detect();
     t.mark("detect");
@@ -1664,7 +1786,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withCodeAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -1680,6 +1802,7 @@ export class AgentManager {
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
       fence: withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
       ...(reattach ? { reattach } : {}),
+      ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
       // How this session picks its computer, as recorded for it, and where an attach is recorded (MOSS's coding agent serves the door).
@@ -1739,7 +1862,7 @@ export class AgentManager {
 
   /** The OK for an agent `#admit` doesn't let through (no admitted sandbox, or a version outside the tested ones):
    *  asked once per backend, version and computer, as a change card. Tests may skip it. */
-  async #requireOk(e: Entry, program: { version: string; path: string; sha256: string }, reason: string, sandboxed: boolean, warm = false): Promise<void> {
+  async #requireOk(e: Entry | ListingStart, program: { version: string; path: string; sha256: string }, reason: string, sandboxed: boolean, warm = false): Promise<void> {
     if (this.#o.startUnsandboxedForTests === true) return;
     const { version } = program;
     const key = { backend: e.backend.id, computer: e.computer, ...program };
@@ -1749,15 +1872,15 @@ export class AgentManager {
     if (e.bot !== undefined) return;
     if (this.#oks.has(key)) return;
     if (warm) throw warmNeedsCard(e);
-    const signal = e.driver.currentSignal();
+    const signal = e.driver?.currentSignal();
     // The agent's display name (its `agentBackends` entry's, as Settings shows it), else its id.
     const name = (e.backend as { name?: string }).name ?? e.backend.id;
     const decision = await this.#o.approvals.request({
       kind: "change",
       change: "agent-unsandboxed",
-      session: e.id,
+      ...(e.id ? { session: e.id } : {}),
       ...(e.bot === undefined ? {} : { bot: e.bot }),
-      origin: e.driver.currentOrigin() ?? "agent",
+      origin: e.driver?.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
       fields: {
@@ -2296,7 +2419,7 @@ export class AgentManager {
     if (o === undefined || e.backend.id === MOSS_CODE_ID || e.peer !== undefined) return undefined;
     const have = this.#groups.get(e.id);
     if (have !== undefined) return have;
-    const view = this.#o.host.get(e.id);
+    const view = this.#o.host.get(e.id) ?? e.opening;
     if (shellModeOf(view?.shellMode) !== "attached") return undefined;
     const kind = e.bot === undefined ? "coding" as const : "agent" as const;
     const host = this.#o.host as unknown as { update?(id: string, patch: { attachedComputer: string }): unknown };

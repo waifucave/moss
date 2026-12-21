@@ -7,15 +7,12 @@ export const changePolicy = {
   secret: (_e: Pick<SettingsEntry, "value">, v: SettingValue) => v === null,
   "tool.setPermission": (p: Params) => p.permission === "allow",
   "reads.remove": "ask",
-  "account.signOut": "ask",
-  "bot.remove": "ask",
   "secret.remove": "ask",
   "device.pair.begin": "owner",
   "device.revoke": "owner",
-  "plugin.auth.signOut": "owner",
+  "plugin.auth.signOut": "owner", // Removes the stored provider key or sign-in credential.
   "plugin.remove": "owner",
   "bot.delete": "owner",
   "session.delete": "owner",
   "home.erase": "owner",
 } as const;
-

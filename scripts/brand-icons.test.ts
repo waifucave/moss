@@ -135,9 +135,34 @@ describe("the outputs", () => {
 describe("where the mark is worn", () => {
   test("the app's packages name the release icons (electron-builder's icon keys)", () => {
     const config = Bun.YAML.parse(readFileSync(join(REPO, "apps/desktop/electron-builder.yml"), "utf8")) as Record<string, { icon?: string }>;
-    expect([config.mac!.icon, config.win!.icon, config.linux!.icon]).toEqual(["build/icon.icns", "build/icon.ico", "build/icons"]);
+    expect([config.mac!.icon, config.win!.icon, config.linux!.icon]).toEqual(["build/Icon.icon", "build/icon.ico", "build/icons"]);
     for (const p of [config.mac!.icon!, config.win!.icon!, config.linux!.icon!]) expect(existsSync(join(REPO, "apps/desktop", p))).toBe(true);
   });
+
+  for (const [folder, product] of [["moss", "MOSS"], ["desktop", "MOSSCode"]] as const) {
+    test(`${product} ships the same light, dark and monochrome artwork on macOS and iPhone`, () => {
+      const root = join(REPO, "apps", folder);
+      const config = Bun.YAML.parse(readFileSync(join(root, "electron-builder.yml"), "utf8")) as Record<string, { icon: string }>;
+      expect(config.mac!.icon).toBe("build/Icon.icon");
+      expect(config.dmg!.icon).toBe("build/icon.icns");
+      expect(existsSync(join(root, config.dmg!.icon))).toBe(true);
+      const icon = join(root, config.mac!.icon);
+      const apple = join(REPO, "apps/ios/Apps", product, "Assets.xcassets/AppIcon.appiconset");
+      const layer = JSON.parse(readFileSync(join(icon, "icon.json"), "utf8")).groups[0].layers[0];
+      const images = JSON.parse(readFileSync(join(apple, "Contents.json"), "utf8")).images;
+      const hashes = new Set<string>();
+      for (const appearance of ["light", "dark", "tinted"]) {
+        const name = `icon-${appearance}.png`;
+        expect(layer["image-name-specializations"].find((v: { appearance?: string }) => (v.appearance ?? "light") === appearance)?.value).toBe(name);
+        expect(images.find((image: { appearances?: { value: string }[] }) => (image.appearances?.[0]?.value ?? "light") === appearance)?.filename).toBe(name);
+        const data = readFileSync(join(icon, "Assets", name));
+        expect(pngSize(data)).toEqual([1024, 1024]);
+        expect(sha256(data)).toBe(sha256(readFileSync(join(apple, name))));
+        hashes.add(sha256(data));
+      }
+      expect(hashes.size).toBe(3);
+    });
+  }
 
   test("the in-app mark is the kit's single-colour path, and wears Night on light themes and Paper on dark ones", () => {
     const { paths } = markShape(readFileSync(sourcePath("mark/shards-mark-white.svg"), "utf8"));

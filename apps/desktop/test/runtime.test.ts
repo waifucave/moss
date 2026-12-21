@@ -650,6 +650,28 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.describe(frame(url, shell.shellFrame), WIN, again).context.window).toEqual({ narrow: true });
   });
 
+  test("an editor restarting its own document gives the replacement address only to its parent", () => {
+    const s = setup(composerFixture());
+    const shell = mountShell(s);
+    const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
+    const item = s.rt.resolve(shell.shellFrame, tab.mount, "composer").items[0] as { mount: string; url: string };
+    const token = new URL(item.url).searchParams.get("mount")!;
+    s.rt.serveDocument("fixture-composer", token);
+    const editor = frame(item.url, shell.shellFrame);
+    s.rt.describe(editor, WIN, token);
+    s.sent.length = 0;
+    expect(s.rt.reload(editor, item.mount)).toBeUndefined();
+    const messages = s.sent.filter(x => x.m.type === "child-reload");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.to).toBe(`${shell.shellFrame.processId}:${shell.shellFrame.routingId}`);
+    const replacement = messages[0]!.m as { child: string; url: string };
+    expect(replacement.child).toBe(item.mount);
+    const next = new URL(replacement.url).searchParams.get("mount")!;
+    expect(next).not.toBe(token);
+    expect(s.rt.serveDocument("fixture-composer", next)).toBeDefined();
+    expect(s.rt.describe(frame(replacement.url, shell.shellFrame), WIN, next).mount).toBe(item.mount);
+  });
+
   test("a frame that loads its spent address again (made again, moved, or late) gets a fresh one from its parent; nothing else can use it (window-3 step 33's \"forbidden\")", () => {
     let t = 1_000_000;
     const s = setup(composerFixture(), { now: () => t });

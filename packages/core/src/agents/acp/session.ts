@@ -3,9 +3,9 @@
 // JSON-RPC peer, reading the backend's quirks instead of its name.
 //
 // What it does that the protocol alone doesn't:
-// * **Replays are dropped** (S5 edit 8): updates that arrive between a `session/load` or `session/resume` request and
+// * **Reattach replays are dropped** (S5 edit 8): updates that arrive between a `session/load` or `session/resume` request and
 //   its response are counted in `droppedReplay`, marked `replay` on the wire tap (the transcript skips them) and never
-//   become events.
+//   become events. Only the initial adoption collects display text, separately from live events.
 // * **Permissions** go to the host's handler (the ApprovalBroker). The answer is `allow_once`, `reject_once` or
 //   `cancelled`, never an "always" (S5 edit 5): a handler that picks one is held to the matching "once" option. An
 //   MCP call's server and tool are read from the tool call's structured input where the quirks say (Cursor's
@@ -38,6 +38,7 @@ import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
+import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
 import { ownedByMoss } from "../session-options";
 import { metaToolName, subagentOf } from "../subagents";
@@ -78,6 +79,8 @@ export interface ToolCallRecord {
 }
 
 export interface OpenOptions {
+  listing?: OutsideSession[];
+  importHistory?: OutsideHistory;
   quirks: AgentQuirks;
   clock: Clock;
   process: AgentProcess;
@@ -113,6 +116,7 @@ export interface OpenOptions {
    *  own side can: the call's server and tool by its tool call id and the request's own title and kind, or undefined
    *  (moss-code, in the daemon, gives a plugin tool on its own bridge, from the runtime's real tool name). */
   mcpCallOf?: (toolCallId: string, asked: { title?: string; kind?: string }) => { server: string; tool: string } | undefined;
+  scripts?: import("../../projector/script-calls").ScriptCalls;
   /** Names each step of the start that ends (`initialize`, `session/new`, ...), for the start's timing line. */
   mark?: (step: string) => void;
 }
@@ -186,6 +190,7 @@ export class AcpAgentSession implements AgentSession {
   #level: Level | undefined;
   readonly #modeConfirmMs: number;
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
+  readonly #scripts: OpenOptions["scripts"];
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
   #readOnly = false;
@@ -197,6 +202,7 @@ export class AcpAgentSession implements AgentSession {
   #turn: Turn | undefined;
   #turnDone: Promise<unknown> | undefined;
   #replaying = false;
+  #import?: OutsideHistory;
   #stopping = false;
   #exited = false;
   #lastProgress: number;
@@ -216,6 +222,7 @@ export class AcpAgentSession implements AgentSession {
     this.#level = opts.level;
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
     this.#mcpCallOf = opts.mcpCallOf;
+    this.#scripts = opts.scripts;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
       write: (line) => this.#proc.write(line),
@@ -343,6 +350,14 @@ export class AcpAgentSession implements AgentSession {
     if (caps.protocolVersion !== undefined && caps.protocolVersion !== ACP_PROTOCOL_VERSION) {
       throw new ContractError("refused", `the agent speaks ACP version ${caps.protocolVersion}; MOSS speaks ${ACP_PROTOCOL_VERSION}`);
     }
+    if (opts.listing) {
+      const capabilities = obj(obj(init)?.agentCapabilities);
+      if (!this.#quirks.sessions.list || !caps.loadSession || !obj(obj(capabilities?.sessionCapabilities)?.list)) {
+        throw new ContractError("refused", "This agent does not offer both session listing and loading.");
+      }
+      opts.listing.push(...await listOutside(params => this.#call("session/list", params, timeoutMs)));
+      return;
+    }
     const promptMeta = this.#systemPromptMeta(opts.instructions);
     if (opts.instructions && !promptMeta) this.#preamble = opts.instructions;
     const meta = promptMeta || opts.meta ? mergeMeta(promptMeta ?? {}, opts.meta ?? {}) : undefined;
@@ -350,19 +365,22 @@ export class AcpAgentSession implements AgentSession {
     let result: unknown;
     if (opts.reattach) {
       const q = this.#quirks.sessions;
-      const honestResume = q.resume.supported && !q.resume.replays && caps.resume;
+      const honestResume = !opts.importHistory && q.resume.supported && !q.resume.replays && caps.resume;
       const load = q.load.supported && caps.loadSession;
       if (!honestResume && !load) throw new ContractError("refused", "this agent can't reattach to a session");
       this.#agentSessionId = opts.reattach.agentSessionId;
       this.reattachedWith = honestResume ? "resume" : "load";
+      this.#import = opts.importHistory;
       this.#replaying = true;
       try {
         result = await this.#call(honestResume ? "session/resume" : "session/load", { sessionId: this.#agentSessionId, ...base }, timeoutMs);
       } finally {
+        this.#import = undefined;
         this.#replaying = false;
       }
       // A later prompt is the agent's next turn; the bridge's essentials are already in its history.
-      this.#preamble = undefined;
+      opts.importHistory?.check();
+      if (!opts.importHistory) this.#preamble = undefined;
     } else {
       result = await this.#call("session/new", base, timeoutMs);
       const id = str(obj(result)?.["sessionId"]);
@@ -461,7 +479,10 @@ export class AcpAgentSession implements AgentSession {
       return await run;
     } finally {
       turn.abort.abort();
-      if (this.#turn === turn) this.#turn = undefined;
+      if (this.#turn === turn) {
+        this.#scripts?.clear();
+        this.#turn = undefined;
+      }
       if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited ? "failed" : "idle";
     }
   }
@@ -805,7 +826,8 @@ export class AcpAgentSession implements AgentSession {
 
   #onUpdate(params: unknown): void {
     if (this.#replaying) {
-      this.droppedReplay++;
+      if (this.#import) this.#import.update(params, this.#agentSessionId);
+      else this.droppedReplay++;
       return;
     }
     const update = obj(obj(params)?.["update"]);
@@ -922,6 +944,13 @@ export class AcpAgentSession implements AgentSession {
   }
 
   #emit(event: AgentEvent): void {
+    if (this.#scripts && (event.type === "tool_call" || event.type === "tool_call_update")) {
+      const action = this.#scripts.action(event.id, event.status === "completed" || event.status === "failed");
+      if (action) {
+        event.parentCallId = action.parentCallId;
+        if (event.type === "tool_call") event.title = action.name;
+      }
+    }
     this.#events.emit(event);
   }
 }

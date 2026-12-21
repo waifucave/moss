@@ -138,6 +138,15 @@ for AP in light dark; do
   shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
   shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
   shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  for part in report charts fields choices; do
+    shoot "$AP" moss "$MOSS" "catalogue-$part" -screen conversation -scenario quiet -open alpha -settingsTab "catalogue-$part"
+    shoot "$AP" code "$CODE" "catalogue-$part" -screen session -scenario quiet -open c2 -settingsTab "catalogue-$part"
+  done
+  for pin in coral custom; do
+    for part in report charts fields choices; do
+      shoot "$AP" moss "$MOSS" "reply-$pin-$part" -screen home -scenario quiet -settingsTab "reply-$pin-$part"
+    done
+  done
   # MOSS
   # Fake metadata only. No value is entered and the secure field stays unfocused.
   shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha
@@ -145,10 +154,23 @@ for AP in light dark; do
   shoot $AP moss $MOSS home -screen home
   shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE native-row -screen home -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  if [ "$AP" = light ]; then
+    shoot $AP moss $MOSS chat-spacing-largest -screen conversation -scenario seenSpacing -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
   shoot $AP moss $MOSS seen-spacing -screen conversation -scenario seenSpacing
   shoot $AP code $CODE seen-spacing -screen session -open c1 -scenario seenSpacing
   shoot $AP moss $MOSS floating-short -screen conversation -scenario quiet -open wren
   shoot $AP moss $MOSS floating-end -screen conversation -scenario quiet
+  # These fixtures live in the new Debug client only. The existing floating-middle
+  # and seen-spacing shots compare the same states on both revisions.
+  if [ "$LABEL" = after ]; then
+    for target in long card user; do
+      shoot "$AP" moss "$MOSS" "edge-$target" -screen conversation -scenario bottomEdge -scrollTo "edge-$target"
+      shoot "$AP" code "$CODE" "edge-$target" -screen session -open c2 -scenario bottomEdge -scrollTo "edge-$target"
+    done
+    shoot "$AP" moss "$MOSS" edge-keyboard -screen conversation -scenario bottomEdge -scrollTo edge-long -focus
+    shoot "$AP" code "$CODE" edge-keyboard -screen session -open c2 -scenario bottomEdge -scrollTo edge-long -focus
+  fi
   shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3
   shoot $AP moss $MOSS floating-question -screen conversation -open luna
   shoot $AP code $CODE floating-middle -screen session -scenario visualReply -open c2 -scrollTo v3
@@ -175,6 +197,11 @@ for AP in light dark; do
     fi
   fi
   shoot $AP code $CODE chat-home -screen home
+  shoot $AP code $CODE project-create -screen home -scenario projects -open create-project
+  shoot $AP code $CODE project-list -screen sessions -scenario projects
+  shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
+  shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
+  shoot $AP code $CODE project-canvas -screen canvas -scenario projects
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
   shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
@@ -215,6 +242,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
+  shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
   for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
@@ -360,20 +388,31 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
     runner="$bid.uitests.xctrunner"
     xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$SIM"       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO       -parallel-testing-enabled NO "-only-testing:${scheme}UITests/PhoneTabRowUITests/testHoldNativeSegmentForPicture"       > "$DD/row-hold-$prefix.log" 2>&1 &
     pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-      container="$(xcrun simctl get_app_container "$SIM" "$runner" data 2>/dev/null || true)"
-      if [ -n "$container" ] && [ -f "$container/tmp/moss-native-row-hold" ]; then
-        sleep 3
-        if [ -f "$container/tmp/moss-native-row-hold" ]; then
-          xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-light.png"
+    for appearance in light dark; do
+      while kill -0 "$pid" 2>/dev/null; do
+        container="$(xcrun simctl get_app_container "$SIM" "$runner" data 2>/dev/null || true)"
+        marker="$container/tmp/moss-native-row-hold-$appearance"
+        if [ -n "$container" ] && [ -f "$marker" ]; then
+          cp "$container/tmp/moss-native-rest-$appearance.png" "$OUT/$prefix-native-rest-$appearance.png" || picture_failure=1
+          sleep 1.5
+          if [ -f "$marker" ]; then
+            xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-$appearance.png" || picture_failure=1
+            sleep 2
+            if [ -f "$marker" ]; then
+              xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-held-$appearance.png" || picture_failure=1
+            fi
+          fi
+          break
         fi
-        break
+        sleep 0.5
+      done
+      if [ ! -s "$OUT/$prefix-native-hold-$appearance.png" ]; then
+        echo "IW $prefix $appearance hold not captured"
+        picture_failure=1
       fi
-      sleep 1
     done
-    wait "$pid" || echo "IW $prefix hold test failed"
+    wait "$pid" || picture_failure=1
     grep -E "Test Case|error:|Executed [0-9]+ tests" "$DD/row-hold-$prefix.log" | tail -10
-    [ -s "$OUT/$prefix-native-hold-light.png" ] || echo "IW $prefix hold not captured"
   done
 fi
 
@@ -403,6 +442,19 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
   done
   wait "$test_pid" || echo "IW keyboard motion test failed"
   grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
+fi
+
+# Inspect the actual installed primary as well as the two Appearance screens.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
+  python3 -B Scripts/test_release_icon.py "$PROD/MOSS.app" || picture_failure=1
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/AppIconPictures/testReleaseIconOnHomeScreen \
+    > "$DD/icon-home.log" 2>&1 || picture_failure=1
+  grep -E "Test Case|error:" "$DD/icon-home.log" | tail -10
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)"
+  cp "$container/tmp/moss-icon-home.png" "$OUT/moss-icon-home.png" || picture_failure=1
 fi
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

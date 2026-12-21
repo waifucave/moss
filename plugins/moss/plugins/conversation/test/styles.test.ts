@@ -10,18 +10,39 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 /** Leaf decorations that never hold a sealed frame: icons, the caret (a pseudo-element, which can hold
  *  nothing), breathing status text, a copy button's label. Overlap is the positioned check's business. */
 const LEAVES = [
+  ".cl-turns__prompt", ".cl-turns__answer",
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
 
+  ".cl-conv__jump", // A button with only an arrow and text, never a frame.
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__glyph", ".cl-conv-thinking__label", ".cl-conv-working__glyph",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
 ];
 
-/** The only out-of-flow elements, each a leaf inside its own box: a copy button's label over its button,
+/** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
 
 describe("the conversation stylesheet", () => {
+  test("visual answers use the transcript surface and align tables to the prose", () => {
+    const rules = parseCss(css).filter(r => r.context.some(c => c.startsWith("@scope (.cl-conv-ui")));
+    const props = (selector: string) => Object.fromEntries(rules.find(r => r.prelude === selector)!.declarations.map(d => [d.property, d.value]));
+    expect(props(":scope .cl-conv-ui__card")).toMatchObject({ padding: "0", border: "0", background: "none", font: "inherit" });
+    expect(props(":scope .cl-conv-ui__list, .cl-conv-ui__table").border).toBe("0");
+    expect(props(":scope .cl-conv-ui__table th").background).toBe("none");
+    expect(props(":scope .cl-conv-ui__table :is(th, td):first-child")["padding-inline-start"]).toBe("0");
+    expect(rules.some(r => r.prelude.includes("__stat") && r.declarations.some(d => d.property === "background"))).toBe(false);
+  });
+
+  test("inline choices distinguish focus, a checked value and a control waiting on the turn", () => {
+    const rules = parseCss(css);
+    const has = (selector: string, key: string, value: string) => rules.some(r =>
+      r.prelude.includes(selector) && r.declarations.some(d => d.property === key && d.value === value));
+    expect(has(".cl-conv-ui__choice:has(input:focus-visible)", "outline-style", "solid")).toBe(true);
+    expect(has(".cl-conv-ui__choice:has(:checked)", "background", "var(--cl-conv-ui-wash)")).toBe(true);
+    expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
+  });
+
   test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
     const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);
@@ -111,7 +132,7 @@ describe("the conversation stylesheet", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
 
-  test("a slider in a reply wears the apps' neutral track and thumb, never the system's native ones", () => {
+  test("a slider uses the neutral track with a bot-coloured fill and a ring on its thumb", () => {
     const rules = parseCss(css);
     const decl = (selector: string, property: string) =>
       rules.filter((r) => r.prelude.split(",").map((s) => s.trim()).includes(selector)).flatMap((r) => r.declarations).find((d) => d.property === property)?.value ?? "";
@@ -123,7 +144,11 @@ describe("the conversation stylesheet", () => {
     expect(decl(".cl-conv-ui__range::-webkit-slider-thumb", "border-radius")).toBe("var(--moss-radius-round)");
     expect(decl(".cl-conv-ui__range::-moz-range-track", "background")).toBe("var(--moss-color-hairline-raised)");
     expect(decl(".cl-conv-ui__range::-moz-range-thumb", "background")).toBe("var(--moss-color-surface)");
-    // A ticked choice still takes the text colour (a checkbox, not the slider).
+    expect(decl(".cl-conv-ui__range:enabled::-webkit-slider-runnable-track", "background")).toBe("var(--cl-conv-ui-track)");
+    expect(decl(".cl-conv-ui__range:enabled::-webkit-slider-thumb", "border-color")).toBe("var(--cl-conv-ui-accent)");
+    // The base style is neutral. The live reply scope supplies the face accent.
+    const choice = rules.filter(r => r.prelude === ".cl-conv-ui__choice input").at(-1)!;
+    expect(choice.declarations.find(d => d.property === "accent-color")?.value).toBe("var(--cl-conv-ui-accent)");
     expect(decl(".cl-conv-ui__choice input", "accent-color")).toBe("var(--moss-color-text)");
   });
 });

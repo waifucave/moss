@@ -307,7 +307,7 @@ export class McpManager {
         return;
       }
       // A project's stdio server starts in the project directory, as a session's child would start it.
-      const result = await this.probe(name, cfg, dir, { label: "project server", context: ` (${dir})` });
+      const result = await this.probe(name, cfg, dir, { label: "folder server", context: ` (${dir})` });
       if (result.tools !== undefined) tools.set(name, result.tools);
       servers.push(this.row(name, cfg, result, "project"));
     }));

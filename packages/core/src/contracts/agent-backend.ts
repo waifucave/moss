@@ -75,6 +75,8 @@ export interface AgentQuirks {
     replayKeepsToolCallIds: boolean;
     /** Cursor lists only the caller's session; Antigravity ignores the folder filter. MOSS keeps its own record. */
     listFiltersHonestly: boolean;
+    /** Opt into discovery and first-load history import over ACP. */
+    list?: boolean;
     close: boolean;
   };
   turns: {
@@ -206,8 +208,8 @@ export type AgentPermissionAnswer = { outcome: "selected"; optionId: string } | 
 export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
-  | { type: "tool_call"; id: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
-  | { type: "tool_call_update"; id: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
+  | { type: "tool_call"; id: string; parentCallId?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
+  | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
@@ -252,6 +254,13 @@ export interface AgentSession {
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
 
+export interface OutsideSession {
+  sessionId: string;
+  cwd: string;
+  title: string;
+  updatedAt?: number;
+}
+
 export interface AgentBackend {
   /** Its `agentBackends` entry's id. */
   readonly id: string;
@@ -260,6 +269,12 @@ export interface AgentBackend {
   readonly userStartable?: boolean;
   readonly quirks: AgentQuirks;
   detect(): Promise<AgentDetection>;
+  /** A discovery process gets neither a session bridge nor a prompt. */
+  listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {
+    admitted: { path: string; version?: string; sha256?: string };
+    detected?: AgentDetection;
+    level: import("@waifucave/moss-protocol").Level;
+  }, setupDir: string): Promise<OutsideSession[]>;
   start(spec: AgentStartSpec): Promise<AgentSession>;
 }
 

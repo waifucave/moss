@@ -18,8 +18,13 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { props?: Partial<SidebarEntryProps>; list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
-  const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { outside?: boolean; props?: Partial<SidebarEntryProps>; list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
+  const core = fakeCore({ ...(opts.outside ? {
+    "agent.backends": () => ({ backends: [{ id: "opencode", name: "OpenCode", outsideSessions: true, computers: [{ computer: "Studio", installed: true }] }] }),
+    "agent.listOutside": () => ({ sessions: [{ title: "Budget", token: "row1", folder: "projects/moss", updatedAt: 1760000000000 },
+      { title: "Review", token: "row2", folder: "work/studio" }] }),
+    "agent.adoptOutside": () => ({ session: "adopted" }),
+  } : {}), "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return opts.watch ? opts.watch(l) : () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
@@ -352,4 +357,20 @@ test("named projects group their lead and members across folders beside independ
   expect(group.textContent).not.toContain("The panels");
   fireEvent.click(screen.getByText("Main agent"));
   expect(routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+});
+
+test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {
+  const { core, routes } = await mount(undefined, { outside: true });
+  expect(core.calls.some(c => c.method === "agent.listOutside")).toBe(false);
+  await act(async () => { fireEvent.click(screen.getByText("Find OpenCode sessions")); await settle(); });
+  expect(screen.getAllByText("Started outside MOSS")).toHaveLength(2);
+  const external = screen.getByText("Budget");
+  const folder = external.closest(".cl-sidebar__project")!;
+  expect(folder.textContent).toContain("The panels");
+  expect(folder.textContent).toContain("OpenCode");
+  expect(screen.getByText("Review").closest(".cl-sidebar__project")?.textContent).toContain("studio");
+  await act(async () => { fireEvent.click(external); await settle(); });
+  expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "adopted" } });
+  expect(screen.queryByText("Budget")).toBeNull();
+  expect(core.calls.find(c => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
 });

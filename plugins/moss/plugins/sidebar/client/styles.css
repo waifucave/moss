@@ -313,6 +313,12 @@
   gap: 2px;
 }
 
+/* A folder's sessions sit one step in from the folder's name (the owner, 2026-12-20: "add some indentation to the sessions in
+   the folder"); the row's highlight still spans the full width. */
+.cl-sidebar__sessions .cl-sidebar__row {
+  padding-left: 24px;
+}
+
 .cl-sidebar__agent {
   display: flex;
   align-items: center;
@@ -328,6 +334,84 @@
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
   padding-left: 30px;
+}
+
+/* A session row: its name, and under it the agent and environment, closed until the pointer rests on the row (or the
+   keyboard is on it). */
+.cl-sidebar__names {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cl-sidebar__where {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  transition: grid-template-rows 160ms ease;
+}
+
+.cl-sidebar__where > * {
+  min-height: 0;
+}
+
+.cl-sidebar__row:hover .cl-sidebar__where,
+.cl-sidebar__row:focus-visible .cl-sidebar__where {
+  grid-template-rows: 1fr;
+  transition-delay: 450ms;
+}
+
+/* The state: nothing at rest; a dot while it works, the attention colour when it waits on the person, a hollow
+   danger ring when it stalled or failed. */
+.cl-sidebar__state {
+  display: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__state[data-mood="thinking"],
+.cl-sidebar__state[data-mood="working"],
+.cl-sidebar__state[data-status] {
+  display: block;
+}
+
+.cl-sidebar__state[data-status="needs-you"] {
+  background: var(--moss-color-attention);
+}
+
+/* A session that is running shows a small turning ring instead of the dot (the owner, 2026-12-21: running sessions get the
+   ring on their rows). A session that needs the person or has failed keeps its mark below. */
+.cl-sidebar__state[data-mood="thinking"]:not([data-status]),
+.cl-sidebar__state[data-mood="working"]:not([data-status]) {
+  width: 12px;
+  height: 12px;
+  border: 1.6px solid color-mix(in srgb, var(--moss-color-text-muted) 28%, transparent);
+  border-top-color: var(--moss-color-text-muted);
+  background: transparent;
+  animation: cl-sidebar-turn 0.9s linear infinite;
+}
+
+@keyframes cl-sidebar-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-sidebar__state[data-mood="thinking"]:not([data-status]),
+  .cl-sidebar__state[data-mood="working"]:not([data-status]) {
+    animation: none;
+  }
+}
+
+.cl-sidebar__state[data-status]:not([data-status="needs-you"]) {
+  border: 1.5px solid var(--moss-color-danger);
+  background: transparent;
 }
 
 .cl-sidebar__dot {
@@ -571,7 +655,29 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cl-sidebar__where {
+    transition: none;
+  }
+
   .cl-sidebar * {
     transition: none;
   }
+}
+
+.cl-sidebar__outside-label {
+  display: block;
+  padding: 6px 10px 3px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+.cl-sidebar__row.cl-sidebar__outside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  height: auto;
+  text-align: left;
+}
+.cl-sidebar__outside small {
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
 }

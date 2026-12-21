@@ -1,9 +1,8 @@
-// The canvas on the runtime (spec revision 20, §9.5): MOSS Code's start page (`main` keyed `start`) and the control in a
-// session tab's corner (`session.corner`) that switches to it with that session's block in view. Everything the page
-// asks of MOSS goes through the part's own door:
+// MOSS Code's start page. The fixed canvas tab passes the session to bring into view.
+// Everything the page asks of MOSS goes through the part's own door:
 // * the sessions and their links (`session.list`, `session_changed`, `session_link`: source.ts);
 // * a block's composer sends the person's own words (`useUserSend`, inside their press);
-// * "Open tab" and the corner move the window (`navigate`, which every `main` and `session.corner` entry gets);
+// * "Open tab" returns to the session through the shell (navigate);
 // * "Open in MOSS" asks the engine to open the bot's conversation in MOSS (`app.openIn`, on the person's press);
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
@@ -31,7 +30,7 @@ export interface CanvasStartProps {
   firstChoice?: { model?: string; effort?: string };
   clearFirstChoice?: () => void;
   route?: string;
-  /** `session`: the block to bring into view (the corner's switch). */
+  /** `session`: the block to bring into view (the fixed canvas tab). */
   params?: { session?: string };
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
@@ -186,36 +185,5 @@ export function CanvasBar({ props }: { props: CanvasBarProps }) {
         </svg>
       </button>
     </div>
-  );
-}
-
-export interface CanvasCornerProps {
-  session: string;
-  kind: string;
-  navigate?: (route: ShellRoute) => void;
-}
-
-/** The switch in a session tab's corner: to the canvas, with this session's block in view. "Open tab" on the block comes
- *  back. */
-export function CanvasCorner({ props }: { props: CanvasCornerProps }) {
-  const api = usePluginApi();
-  return (
-    <button
-      type="button"
-      className="cv-corner"
-      title={S.corner}
-      aria-label={S.corner}
-      onClick={() => {
-        if (props.navigate !== undefined) props.navigate({ route: "start", params: { session: props.session } });
-        else void api.shell?.go?.({ page: "start" });
-      }}
-    >
-      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect width="7" height="5" x="2" y="4" rx="1.5" />
-        <rect width="7" height="5" x="15" y="4" rx="1.5" />
-        <rect width="7" height="5" x="15" y="15" rx="1.5" />
-        <path d="M9 6.5h6M18.5 9v6" />
-      </svg>
-    </button>
   );
 }

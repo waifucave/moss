@@ -357,9 +357,10 @@ describe("Settings", () => {
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-out]") !== null);
     expect(r.container.textContent).toContain("Signed in · Sam");
-    // The tabs MOSS has, in MOSS Code's words and order; no bot is listed.
+    expect([...r.container.querySelectorAll(".cl-settings__group")].map(el => el.textContent))
+      .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level", "Archived bots"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Appearance", "Notifications", "Approval level", "Archived bots", "Devices"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-settings=devices]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -600,6 +601,72 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("pairing from a bot stays in its transcript through cancellation, expiry and the host check", async () => {
+    const { App } = await import("../src/window/App");
+    const { e, engine, bridge } = await setup();
+    bridge.pendingShow = async () => ({ bot: "fern" });
+    const r = render(h(App));
+    const find = (selector: string) => r.container.querySelector(selector);
+    try {
+      await until(() => !!find(".messages [data-bubble=bot]"));
+      const header = find(".conversation__head");
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find(".messages [data-chat-pair] [data-pair-qr]"));
+      expect(find(".banner [data-pairing]")).toBeNull();
+      expect(find(".conversation__head") === header).toBe(true);
+      expect(find("[data-chat-pair]")?.previousElementSibling?.classList.contains("bubble-row--bot")).toBe(true);
+      expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
+      await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-pair-ended]")?.textContent).toBe("Pairing cancelled.");
+      expect(find("[data-pair-qr]")).toBeNull();
+      await until(() => callsOf(e, "device.pair.cancel").length === 1);
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find("[data-pair-qr]"));
+      e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "expired" });
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-pair-ended]")?.textContent).toBe("Pairing expired.");
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find("[data-pair-qr]"));
+      e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "words", peerName: "Pixel" });
+      await until(() => !!find(".messages [data-pair-checking]"));
+      expect(find("[data-pair-qr]")).toBeNull();
+      expect(callsOf(e, "device.pair.confirm").length).toBe(0);
+      e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "done" });
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-pair-ended]")?.textContent).toBe("Paired with Pixel");
+      expect(find(".conversation__head") === header).toBe(true);
+    } finally { r.unmount(); }
+  });
+
+  test("one chat pairing slot replaces the QR with its sealed card and then the outcome", async () => {
+    const { App } = await import("../src/window/App");
+    const { e, engine, bridge } = await setup();
+    bridge.pendingShow = async () => ({ bot: "fern" });
+    e.router.report({ connId: 1, program: "moss" }, { windows: [{ window: "main", visible: true, focused: true, showing: { kind: "bot", id: "fern" } }] });
+    const r = render(h(App));
+    const find = (selector: string) => r.container.querySelector(selector);
+    try {
+      await until(() => !!find("[data-bot-row=fern][aria-current=true]"));
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find("[data-chat-pair] [data-pair-qr]"));
+      const slot = find("[data-chat-pair]");
+      e.previewPair("words");
+      await until(() => !!find("[data-chat-pair] [data-device-confirmation]"));
+      expect(find("[data-chat-pair]") === slot).toBe(true);
+      expect(r.container.querySelectorAll("[data-device-confirmation]").length).toBe(1);
+      expect(find("[data-pairing]")).toBeNull();
+      expect(find("[data-pair-qr]")).toBeNull();
+      expect(find("[data-pair-cancel]")).toBeNull();
+      expect(callsOf(e, "card.answer").length).toBe(0);
+      e.previewPair("done");
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-chat-pair]") === slot).toBe(true);
+      expect(find("[data-device-confirmation]")).toBeNull();
+      expect(find("[data-pair-ended]")?.textContent).toBe("Paired with Pixel");
+    } finally { r.unmount(); }
+  });
+
   test("pairing a device in Settings: a code shown here with its picture and expiry, the engine's step (never its four words), the end; removing a device is the engine's card too", async () => {
     const { e, engine } = await setup();
     // The page as App draws it: the view's pairing and devices revision follow the engine's steps.
@@ -718,6 +785,16 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("the Face tab saves capsule eyes and shows them selected", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await until(() => r.container.querySelector("[data-eyes=capsule]") !== null);
+    await click(r.container.querySelector("[data-eyes=capsule]"));
+    await until(() => r.container.querySelector("[data-eyes=capsule][aria-checked=true]") !== null);
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { eyes: "capsule" } } });
+    r.unmount();
+  });
+
   test("the Face tab changes material on the same bot", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
@@ -738,7 +815,8 @@ describe("Settings", () => {
     expect((page.querySelector("input[aria-label=\"The bot's name\"]") as HTMLInputElement).value).toBe("Juniper");
     expect(page.querySelectorAll("[data-shape]").length).toBe(10);
     expect(page.querySelectorAll("[data-color]").length).toBe(10);
-    expect(page.querySelectorAll("[data-eyes]").length).toBe(4);
+    expect(page.querySelectorAll("[data-eyes]").length).toBe(5);
+    expect(page.querySelector("[data-eyes=capsule]")?.getAttribute("aria-label")).toBe("Capsule");
     expect(page.querySelectorAll("[data-temper]").length).toBe(4);
     // Each row its real options, one of them selected: no "From the name", no line restating the traits.
     for (const group of ["Shape", "Colour", "Eyes", "Temper"]) expect([group, page.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`).length]).toEqual([group, 1]);

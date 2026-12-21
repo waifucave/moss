@@ -19,3 +19,6 @@ export const IDLE_WORK_FILE = ".idle-work";
 
 /** The fake engine changes Maple's turn after the reader scrolls up. */
 export const TURN_FILE = ".conversation-turn";
+
+/** The fake engine holds the scan step until the comparison scene. */
+export const PAIR_SCAN_FILE = ".pair-scan";

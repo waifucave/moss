@@ -60,6 +60,12 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
+    Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
+    code("project-list", FakeLaunch.of(Screen.search, Scenario.projects)),
+    code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
+    code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
+    Picture("code-project-canvas", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "Canvas"),
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
@@ -250,7 +256,12 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
+) + replyPrograms.keys.flatMap { page ->
+    listOf(moss("catalogue-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+        code("catalogue-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
+} + listOf("coral", "custom").flatMap { pin ->
+    replyPrograms.keys.map { page -> moss("reply-$pin-$page", FakeLaunch.of(scenario = Scenario.quiet)) }
+} + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
     val name = "daybreak-${phase.name.lowercase()}"
     listOf(moss(name, launch), code(name, launch))
@@ -299,6 +310,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         }
                         return@Themed
                     }
+                    if (picture.name.startsWith("moss-reply-") && picture.name.substringAfterLast('-') in replyPrograms) {
+                        MossTheme(dark) { CompositionLocalProvider(LocalStill provides true) { ReplyGallery(picture.name) } }
+                        return@Themed
+                    }
                     if (materials != null) {
                         val mood = BotMood.valueOf(picture.name.removePrefix("moss-materials-").substringBefore("-"))
                         MossTheme(dark) {
@@ -328,6 +343,21 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if ("-catalogue-" in picture.name) {
+                                val page = picture.name.substringAfterLast('-')
+                                val question = when (page) {
+                                    "report" -> "Can you put together a weekend by the coast?"
+                                    "charts" -> "How does the weather look this weekend?"
+                                    "choices" -> "What can I change about the booking?"
+                                    else -> "What details do you need for the hotel?"
+                                }
+                                val session = if (picture.code) "c2" else "s_alpha"
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation(session, listOf(
+                                    ChatMessage("$session#1", MessageRole.user, question, now - 90000),
+                                    ChatMessage("$session#2", if (picture.code) MessageRole.agent else MessageRole.bot,
+                                        "```openui-lang\n${replyPrograms.getValue(page)}\n```", now - 60000)))
+                            }
                             if (picture.name == "moss-77-private-entry") {
                                 fake.setConversation("s_alpha", listOf(ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
                                 fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "Calendar access key", "Read upcoming events for the morning brief.", false)))
@@ -378,6 +408,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "finish-project" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Finish project").performClick()
+                }
                 "show-changes", "show-files", "show-patch" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText(if (it == "show-files") "Files" else "Changes").performClick()
@@ -393,7 +427,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

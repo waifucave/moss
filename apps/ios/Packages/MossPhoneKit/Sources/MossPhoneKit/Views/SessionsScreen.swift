@@ -8,8 +8,9 @@ struct SessionListRow: View {
 
     var body: some View {
         let state: SessionBadge = waiting ? .needsYou : session.badge
+        let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? "Untitled")
         HStack(spacing: 8) {
-            Text(session.title ?? "Untitled").font(.body).fadesWhenLong(alwaysFade: true)
+            Text(title).font(.body).fadesWhenLong(alwaysFade: true)
             Spacer(minLength: 0)
             Group {
                 switch state {
@@ -27,7 +28,7 @@ struct SessionListRow: View {
         // 180 px to the title, 156 px between baselines at 3×.
         .padding(.leading, grouped ? 36 : 0).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([session.title ?? "Untitled", state.rawValue, session.computer,
+        .accessibilityLabel([title, state.rawValue, session.computer,
                              AgentLook.of(session.backend).name, session.model ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
     }

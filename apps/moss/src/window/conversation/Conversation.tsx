@@ -1,7 +1,7 @@
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
 // the bot's on the left, a card per attached file, the cards the router placed in this conversation, and the composer
-// ("Message <bot>") with attach and the microphone. The header has the bot's face, its name, its mood in words and the
+// ("Message <bot>") with attach and the microphone. The header has the bot's face, its name and the
 // button that opens the side panel.
 //
 // What the person typed, and every note, is plain text drawn as React text nodes (line breaks kept by CSS). The bot's reply is
@@ -12,18 +12,20 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
-import { colourName, type ColourName } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
+import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
+import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
-import { ACTIVE_FPS, Face, faceMotion, MoodWords } from "../faces/Face";
+import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
+import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
@@ -34,7 +36,14 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+// Keep full blur only where there is transcript content behind the glass.
+// CSS changes only at an edge, without scheduling a React render per scroll.
+function updateGlass(el: HTMLDivElement) {
+  el.toggleAttribute("data-at-start", el.scrollTop <= 0);
+  el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
+}
+
+export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -43,7 +52,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   // A scroll event records the reader's position before a later render changes scrollHeight.
   const following = useRef(true);
   const lastTop = useRef(0);
-  const [jump, setJump] = useState<"end" | "answer" | undefined>(undefined);
+  const [, setJump] = useState<"end" | "answer" | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
@@ -55,12 +64,9 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
     }
+    if (el) updateGlass(el);
   }, []);
-  const jumpToEnd = () => {
-    following.current = true;
-    setJump(undefined);
-    followEnd();
-  };
+  const dock = useConversationDock(!props.compact, followEnd);
   useLayoutEffect(() => {
     following.current = true;
     setJump(undefined);
@@ -163,6 +169,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   const onScroll = (): void => {
     const el = scroller.current;
     if (!el) return;
+    updateGlass(el);
     // A card can grow between a programmatic scroll and its event. Only an
     // actual move up leaves the end, not content growing under a stationary reader.
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
@@ -210,7 +217,6 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
   const phrase = replied === runKey ? undefined : bot.mood === "asking" ? MOOD_WORDS.asking : statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}), ...(bot.detail !== undefined ? { detail: bot.detail } : {}), ...(bot.title !== undefined ? { title: bot.title } : {}) });
   const showing = phrase !== undefined;
-  const busy = showing && (bot.mood === "thinking" || bot.mood === "working");
   useLayoutEffect(followEnd, [showing, followEnd]);
   const cardIds = props.cards.map((c) => c.id).join(",");
   useLayoutEffect(() => {
@@ -219,7 +225,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
     // height never sends a growth event, so follow the rendered box as it mounts too.
     const follow = followEnd;
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : undefined;
-    scroller.current?.querySelectorAll(":scope > [data-card]").forEach((card) => observer?.observe(card));
+    scroller.current?.querySelectorAll(":scope > [data-card], :scope > [data-chat-pair]").forEach((card) => observer?.observe(card));
     const off = bridge().onCardHeight((id) => {
       if (cardIds.split(",").includes(id)) requestAnimationFrame(follow);
     });
@@ -231,53 +237,73 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
     props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
   }, [messages, state, props.onFiles]);
   const all = withoutAnsweredCards(messages);
-  const shown = props.compact ? all.slice(-6) : all;
+  // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
+  // An answer lights the menu bar dot; the panel's own button opens the conversation.
+  const shown = props.compact ? [] : all;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
-  // colour the face shows). A colour pinned as a hex is none of the ten names, so its cards stay neutral.
+  // colour the face shows), including a custom pin.
   const face = props.bot.face;
-  const accent = useMemo<ColourName | undefined>(() => colourName(makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]).colorName), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper]);
+  const appearance = useMemo(() => makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
+  const accent = faceAccent(appearance);
+  const pairing = props.compact ? undefined : props.pairing;
+  // The host's comparison is the next stage of this turn, not an additional
+  // request. Keep the same transcript slot and let CardFrame own every action.
+  const comparison = pairing && !pairing.ended ? props.cards.find(card => card.own) : undefined;
+  useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
+  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
+  if (pairing) {
+    // Keep the result with the turn that requested it as later turns arrive.
+    const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
+    timeline.splice(next < 0 ? timeline.length : next, 0,
+      <section key={`pair-${id}-${pairing.startedAt}`} data-chat-pair
+        className={comparison ? "chat-pair" : "chat-pair cl-conv-question"}
+        data-state={comparison ? "comparison" : pairing.ended ? "ended" : "pending"}
+        style={{ "--pair-accent": appearance.color } as CSSProperties}>
+        {comparison ? <CardFrame key={comparison.id} card={comparison} /> : <PairDevice pairing={pairing} chat />}
+      </section>);
+  }
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
+  // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
+  const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
-    <main className="conversation" data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
+    <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       {!props.compact && <header className="conversation__head">
-        <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={36} surface="header" />
         <div className="conversation__who">
-          <h1>{props.bot.name}</h1>
-          {bot.mood !== "thinking" && bot.mood !== "working" && <MoodWords mood={bot.mood} />}
+          <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
+          <div className="conversation__capsule">
+            <h1 title={bot.name}>{bot.name}</h1>
+          </div>
         </div>
-        {props.onSettings !== undefined ? (
-          <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+        <div className="conversation__actions">
+          {props.onSettings !== undefined ? (
+            <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+            </button>
+          ) : null}
+          <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
           </button>
-        ) : null}
-        <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
-        </button>
+        </div>
       </header>}
       {props.strip}
-      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length}>
+      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
         {state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
+        {timeline}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
-        {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
+        {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}>•••</div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
-      {jump && !props.compact && <div className="conversation__return">
-        <button type="button" className="jump-end" data-jump={busy ? "busy" : jump} onClick={jumpToEnd}
-          aria-label={busy ? "Jump to latest activity" : jump === "answer" ? "Jump to answer" : "Jump to latest message"}>
-          {busy ? <TurnDots /> : jump === "answer" ? "Answer" : null}
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" /></svg>
-        </button>
-      </div>}
-      <Composer compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      {!props.compact && <ConversationEdge />}
+      {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
+      <Composer dock={dock} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -385,7 +411,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 });
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ColourName; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
@@ -513,7 +539,8 @@ function TurnDots() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = ink;
         for (let i = 0; i < 3; i++) {
-          const phase = (tick + 12 - i * 2) % 12;
+          // One wave per second, independent of the shared paint rate.
+          const phase = ((tick % ACTIVE_FPS) * 12 / ACTIVE_FPS + 12 - i * 2) % 12;
           const rise = calm() || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
           ctx.beginPath();
           ctx.arc(9 + 22 * i, 23 - rise, 6.5, 0, 2 * Math.PI);
@@ -596,7 +623,7 @@ export function kindOf(name: string): string {
   return ext.toUpperCase();
 }
 
-function Composer(props: { compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   useEffect(() => {
@@ -685,7 +712,7 @@ function Composer(props: { compact?: boolean; bot: BotRow; waitsOnCard: boolean;
     void bridge().dropAttachments(dropped).then(take);
   };
   return (
-    <div className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">

@@ -1,0 +1,229 @@
+// One app and appearance per gallery leg. Both weights use the same mounted conversation,
+// scroll offset and clock. The comparison is local to these pages, never a production switch.
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { ownsPosition } from "./shard.mjs";
+
+const baseline = `
+  .conversation, .cl-bot-tab {
+    --cl-underlap: 0px !important; --cl-edge-display: none !important;
+    --cl-jump-height: auto !important; --cl-control-blur: none !important; --cl-control-cover: 100% !important;
+  }
+  .conversation[data-floating] > .messages { padding-inline: 22px }
+  .conversation[data-floating] > .composer { max-width: none }
+  .conversation[data-floating] > .conversation__return { height:auto !important; bottom:auto !important; padding:4px 0 !important }
+  .conversation .composer__box, .conversation .jump-end { background:var(--surface) !important; backdrop-filter:none !important }
+  .conversation__head, .cl-window__bar { background:var(--bar-tint,var(--moss-plugin-moss-bar-tint)) !important;
+    box-shadow:none !important; backdrop-filter:blur(24px) saturate(1.6) !important }
+`;
+
+// Same cumulative process CPU delta as MOSS's test-runs.ts, accessed through the browser
+// session here. GPU process CPU is not physical GPU utilization on the software runner.
+async function measure(page, session, name) {
+  const gpu = async () => {
+    const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+    const rows = processInfo.filter(p => p.type.toLowerCase() === "gpu");
+    return rows.length ? rows.reduce((sum, p) => sum + p.cpuTime, 0) : null;
+  };
+  const start = await gpu();
+  const elapsed = await page.evaluate(async () => {
+    const log = document.querySelector(".messages, .cl-conv__viewport");
+    const frames = [];
+    let last = await new Promise(requestAnimationFrame);
+    const first = last;
+    while (last - first < 5000) {
+      const now = await new Promise(requestAnimationFrame);
+      log.scrollTop = 850 + (now - first) * 0.39;
+      frames.push(now - last);
+      last = now;
+    }
+    frames.sort((a, b) => a - b);
+    return { ms: last - first, fps: frames.length * 1000 / (last - first), p95: frames[Math.floor(frames.length * .95)], max: frames.at(-1) };
+  });
+  const end = await gpu();
+  const cpu = start === null || end === null ? "unavailable" : ((end - start) * 100000 / elapsed.ms).toFixed(1) + "%";
+  console.log(`CHROME_SCROLL ${name} GPU-process CPU=${cpu} fps=${elapsed.fps.toFixed(1)} p95=${elapsed.p95.toFixed(1)}ms max=${elapsed.max.toFixed(1)}ms`);
+}
+
+// Invert text-sized stripes behind the portrait. Compare the same pixels
+// across both shots: the face's own box and the name's capsule. Nothing is
+// drawn around them (the owner, 2026-12-21), so the space between is not measured.
+async function checkPortrait(page, theme) {
+  const clip = await page.evaluate(() => {
+    const bar = document.querySelector(".conversation__head").getBoundingClientRect();
+    const capsule = document.querySelector(".conversation__capsule");
+    const name = capsule.getBoundingClientRect();
+    const pane = document.querySelector(".conversation");
+    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(capsule), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
+      if (style.backdropFilter !== "none" || style.filter !== "none") throw new Error("Unexpected portrait blur");
+    }
+    const face = pane.querySelector(".conversation__who canvas").getBoundingClientRect();
+    // The face's middle (its round edge lets the page show at the corners) and the capsule's inside.
+    return [
+      // The canvas is larger than the drawn body (room for its motion): its middle third is always the body.
+      { x: Math.round(face.left + face.width / 3), y: Math.round(Math.max(face.top + face.height / 3, bar.bottom + 1)), width: Math.round(face.width / 3), height: Math.round(face.top + face.height * 2 / 3 - Math.max(face.top + face.height / 3, bar.bottom + 1)) },
+      { x: Math.round(name.left + 8), y: Math.round(name.top + 3), width: Math.round(name.width - 16), height: Math.round(name.height - 6) },
+    ].filter((c) => c.width > 0 && c.height > 0);
+  });
+  if (clip.length !== 2) throw new Error("The portrait or its name has no area to measure");
+  const style = await page.addStyleTag({ content: `
+    .messages > * { visibility: hidden }
+    .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
+  ` });
+  const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
+  const firsts = await shot();
+  await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
+  const seconds = await shot();
+  await style.evaluate(el => el.remove());
+  let worst = 0;
+  for (let k = 0; k < clip.length; k++) {
+    const first = firsts[k], second = seconds[k];
+    const trace = await page.evaluate(async images => {
+    const pixels = await Promise.all(images.map(async data => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, img.width, img.height).data;
+    }));
+    return pixels[0].reduce((max, value, i) => Math.max(max, Math.abs(value - pixels[1][i])), 0);
+    }, [first, second]);
+    worst = Math.max(worst, trace);
+  }
+  console.log(`CHROME_PORTRAIT ${theme} maximum stripe trace ${worst}/255`);
+  if (worst > 8) throw new Error(`${theme}: text shows through the portrait (${worst}/255)`);
+}
+
+export async function chromePictures(browser, site, out, shard) {
+  const session = await browser.newBrowserCDPSession();
+  for (const [i, name] of ["bot-light", "code-light", "bot-dark", "code-dark"].entries()) {
+    if (!ownsPosition(shard, i)) continue;
+    const [app, theme] = name.split("-");
+    const page = await browser.newPage({ viewport: { width: 1360, height: 844 }, deviceScaleFactor: 2,
+      colorScheme: theme, locale: "en-US", timezoneId: "UTC", reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.goto(pathToFileURL(join(site, `chrome-${app}.html`)).href);
+    await page.waitForFunction(() => {
+      const log = document.querySelector(".messages, .cl-conv__viewport");
+      const edge = document.querySelector(".cl-conversation-edge");
+      return log && log.scrollHeight > 3200 && edge && edge.offsetHeight > 36;
+    });
+    await page.evaluate(async () => { await document.fonts.ready; });
+    const log = page.locator(".messages, .cl-conv__viewport").first();
+    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(300);
+    await log.evaluate(el => { el.scrollTop = 850; });
+    mkdirSync(join(out, theme), { recursive: true });
+    const capture = async file => {
+      const png = await page.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
+      console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+      const data = png.toString("base64");
+      for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
+      console.log(`@@END chrome ${theme}_${file}`);
+    };
+    if (app === "bot") {
+      await log.evaluate(el => { el.scrollTop = 0; });
+      await page.waitForFunction(() => document.querySelector(".messages").scrollTop === 0);
+      await capture("chrome--bot-top.png");
+      await page.evaluate(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const bar = rect(".conversation__head");
+        const face = rect(".conversation__who canvas");
+        const name = rect(".conversation__capsule");
+        if (!document.querySelector('.conversation__who canvas[data-mood="done"]') ||
+            document.querySelector(".conversation__capsule").textContent !== "Fern") {
+          throw new Error("The finished bot must show its mood on the face and only its name in the capsule");
+        }
+        const first = rect(".messages > :first-child");
+        const centre = r => r.left + r.width / 2;
+        if (bar.height !== 45 || face.width <= 36 || Math.abs(centre(face) - centre(bar)) > 1 ||
+            Math.abs(face.top + face.height / 2 - bar.bottom) > 1 || Math.abs(centre(name) - centre(bar)) > 1 ||
+            name.top <= bar.bottom || name.bottom >= first.top || document.querySelector(".conversation__who [data-mood-words]")) {
+          throw new Error("The portrait, name and first message must clear one another at the top");
+        }
+      });
+      await log.evaluate(el => { el.scrollTop = 850; });
+    }
+    const old = await page.addStyleTag({ content: baseline });
+    await page.waitForTimeout(300);
+    await measure(page, session, name + " before (previous CSS)");
+    await old.evaluate(el => el.remove());
+    await log.evaluate(el => { el.scrollTop = 850; });
+    await page.waitForTimeout(300);
+    await measure(page, session, name + " after");
+    // Centre an actual message on the input lip at either font size.
+    await log.evaluate(el => {
+      el.scrollTop = 1620;
+      const lip = document.querySelector(".composer__box, .cl-composer__box").getBoundingClientRect().top;
+      const rows = [...el.querySelectorAll(".bubble--bot, .cl-conv-user__bubble")];
+      const row = rows.find(node => node.getBoundingClientRect().top > lip - 240);
+      if (!row) throw new Error("Missing message near the composer");
+      const box = row.getBoundingClientRect();
+      el.scrollTop += box.top + box.height / 2 - lip;
+      row.dataset.crossing = "";
+    });
+    for (const weight of ["thin", "ultra-thin"]) {
+      await page.evaluate(value => document.dispatchEvent(new CustomEvent("bar-weight", { detail: value })), weight);
+      await page.waitForTimeout(400);
+      await capture(`chrome--${app}-${weight}.png`);
+    }
+    const geometry = await page.evaluate(() => {
+      const log = document.querySelector(".messages, .cl-conv__viewport");
+      const input = document.querySelector(".composer__box, .cl-composer__box");
+      if (document.querySelector(".jump-end, .cl-conv__jump, #moss-dev-copy-line")) throw new Error("Unexpected jump control or dev strip");
+      const top = document.querySelector(".conversation__head, .cl-window__bar");
+      const rect = el => el.getBoundingClientRect();
+      const bubble = rect(document.querySelector("[data-crossing]"));
+      const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
+      if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
+      if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
+      if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
+      return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
+        under: rect(log).bottom - rect(input).bottom };
+    });
+    console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
+    if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
+    if (app === "bot") {
+      // Done keeps animating even with reduced motion. Hold one live frame
+      // for the pixel comparison only, so the stripes are the only change.
+      const pauseFaces = paused => page.evaluate(value => {
+        document.documentElement.toggleAttribute("data-moss-paused", value);
+        document.dispatchEvent(new Event("moss:visibilitychange"));
+      }, paused);
+      await pauseFaces(true);
+      try {
+        await checkPortrait(page, theme);
+      } finally {
+        await pauseFaces(false);
+      }
+    }
+    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForFunction(() => {
+      const log = document.querySelector(".messages, .cl-conv__viewport");
+      return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+    });
+    await page.emulateMedia({ contrast: "more" });
+    await page.waitForTimeout(350);
+    const solid = await page.evaluate(() => {
+      const header = document.querySelector(".conversation__head, .cl-window__bar");
+      const editor = document.querySelector(".composer__box, .cl-composer__box");
+      const capsule = document.querySelector(".conversation__capsule");
+      return (!capsule || (getComputedStyle(capsule).backdropFilter === "none" &&
+          getComputedStyle(header.parentElement, "::after").backdropFilter === "none")) &&
+        getComputedStyle(header).backdropFilter === "none" &&
+        getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null).backdropFilter === "none" &&
+        document.querySelector(".cl-conversation-edge").offsetHeight === 0;
+    });
+    if (!solid) throw new Error(`${name}: increased contrast still has a backdrop`);
+    if (errors.length) throw new Error(`${name}: ${errors.join(", ")}`);
+    await page.close();
+  }
+  await session.detach();
+}

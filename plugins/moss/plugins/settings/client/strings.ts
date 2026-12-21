@@ -4,6 +4,8 @@ import type { PluginState, SettingsSection } from "./types";
 export const S = {
   title: "Settings",
   close: "Close settings",
+  backToApp: "Back to app",
+  groups: { account: "Account", app: "App", privacy: "Data & privacy", integrations: "Integrations", coding: "Coding", extensions: "Plugin settings" },
   search: "Find a setting",
   sections: "Sections",
   section: {
@@ -64,7 +66,7 @@ export const S = {
   deleteAccountButton: "Delete account…",
   eraseEverything: "Erase everything",
   eraseEverythingDetail: "Deletes everything MOSS keeps on this environment, keys too.",
-  eraseEverythingHelp: "Every conversation, bot, memory, setting, plugin and log. The apps and your projects stay. MOSS asks you on its own card first, then quits and erases.",
+  eraseEverythingHelp: "Every conversation, bot, memory, setting, plugin and log. The apps and your own folders stay. MOSS asks you on its own card first, then quits and erases.",
   eraseEverythingButton: "Erase everything…",
   deletionFailed: "MOSS didn't take the ask. Try again.",
   // Keys and sign-ins: the connected ones first, the rest by a search or "Add a provider".

@@ -1,3 +1,4 @@
+import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples";
 // The renders for the owner's approval: MOSS's window drawn offscreen against the fake engine, scene by scene (a
 // conversation with an attachment and a card, the side panel with a live picture and routines, the strip with another
 // bot's card, the Plugins page, Settings), light and dark, at a usual and a narrow size, as PNGs.
@@ -14,7 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -45,23 +46,55 @@ if (built.status !== 0) {
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
+const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
+const meals = [
+  "Can you plan three quick dinners for two? I have about $40 for groceries.",
+  [
+    "You can make all three in under 30 minutes. I’d use the fresh herbs twice and save the curry for Friday.",
+    "",
+    "```openui-lang",
+    'root = Card([title, amounts, meals, buttons])',
+    'title = CardHeader("Three weeknight dinners", "Two servings each")',
+    'amounts = Stack([Stat("Groceries", "$34"), Stat("Left over", "$6")], "row")',
+    'meals = Table(["Day", "Dinner", "Time"], [["Wed", "Lemon basil pasta", "20 min"], ["Thu", "Tomato and basil flatbreads", "15 min"], ["Fri", "Coconut chickpea curry", "25 min"]])',
+    'buttons = Buttons([Button("Make a shopping list", null, "primary"), Button("Swap a meal")])',
+    "```",
+  ].join("\n"),
+];
 const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: process.env.MOSS_RENDER_SCENES === "menu-bar" ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: visual || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   // Two more working faces, reading a file and a site.
-  running: {
+  running: visual ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
 });
+// Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
+if (visual) {
+  await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+}
+if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
+  await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
+}
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet = "default";
 let turnMarker = "";
 const cardSetWatch = setInterval(() => {
+  if (process.env.MOSS_RENDER_SCENES === "pair-one") {
+    const file = join(resolve(out), PAIR_SCAN_FILE);
+    let stage = "";
+    try { stage = readFileSync(file, "utf8"); } catch { /* No transition requested. */ }
+    if (stage === "words" || stage === "done") {
+      rmSync(file, { force: true });
+      engine.previewPair(stage);
+    }
+  }
   let marker = "";
   try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
   if (marker && marker !== turnMarker) {
@@ -96,7 +129,10 @@ if (readme) {
   engine.say("cobalt", { type: "question_resolved", callId: "call_render_answered", answers: { "Should I retry the sync with the backup drive plugged in?": "Yes, retry" }, by: "user", toBot: true });
   engine.say("cobalt", { type: "user_message", answersQuestion: "call_render_answered", text: "My answer to your question \"Should I retry the sync with the backup drive plugged in?\": chose \"Yes, retry\"", clientName: "MOSS" });
   engine.say("cobalt", { type: "assistant_message", text: "Thanks. Retrying the sync now; I'll tell you when it's done." });
-  if (process.env.MOSS_RENDER_SCENES !== "menu-bar") {
+  if (process.env.MOSS_RENDER_SCENES?.startsWith("pair-")) {
+    engine.say("fern", { type: "user_message", text: "Can you help me pair my phone?", clientName: "MOSS" });
+    engine.say("fern", { type: "assistant_message", text: "Scan the code below. Then compare the four words on both devices." });
+  } else if (!process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar")) {
     ask("fern", "call_render_withdrawn", [{ question: "Which folder should the summary go in?", header: "Folder", multiSelect: false, options: [{ label: "Meetings", description: "The meetings folder." }, { label: "Notes", description: "The notes folder." }] }]);
     engine.say("fern", { type: "question_resolved", callId: "call_render_withdrawn", answers: {}, by: "aborted" });
   }
@@ -109,6 +145,32 @@ if (readme) {
   // Two cards open at once in one conversation (Juniper).
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+}
+if (visual) {
+  await engine.bots.edit("fern", { face: { shape: "tile", color: "mint", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "idle", name: "Fern", since: Date.now() });
+  for (const { bot, phrase, program } of replyExamples) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: "coral", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: replyFence(program) });
+  }
+  engine.setTalk("fern", []);
+  engine.say("fern", { type: "user_message", text: "Help me plan a morning walk before work.", clientName: "MOSS" });
+  engine.say("fern", { type: "assistant_message", text: [
+    "I can fit a loop along the river into your morning. What pace feels right?",
+    "",
+    "```openui-lang",
+    '$pace = "easy"',
+    '$minutes = 30',
+    'root = Card([plan])',
+    'plan = Form("Morning walk", [pace, minutes, extras], Buttons([Button("Plan my route", null, "primary"), Button("Suggest another walk")]))',
+    'pace = FormControl("Pace", RadioGroup("pace", [Option("easy", "Easy"), Option("brisk", "Brisk")], $pace))',
+    'minutes = FormControl("Minutes", Slider("minutes", 10, 60, 5, $minutes))',
+    'extras = FormControl("Along the way", CheckBoxGroup("extras", [Option("coffee", "Coffee stop"), Option("park", "Park")]))',
+    "```",
+  ].join("\n") });
 }
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };
 delete env.MOSS_PROFILE;

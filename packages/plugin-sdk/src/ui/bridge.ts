@@ -200,6 +200,8 @@ export type LayerMessage =
   | { type: "core-page"; page: "welcome" | "plugins" | "key" | null }
   /** The core root only: the engine's notices changed (an add, a seen, a dismiss): the small notices pill reads them again. */
   | { type: "core-notices" }
+  /** Root only. Even a corner overlay can invalidate visibility of a sealed frame. */
+  | { type: "core-notices-placement"; floating: boolean }
   /** The core root only: a key's origin or a sign-in changed (key sync): the setup guide's rows read again. */
   | { type: "core-keys" }
   /** The core root only: a card waits in this window (or the old home's copy does): the core's page steps aside, kept as
@@ -364,7 +366,7 @@ export interface LayerBridge {
   holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
   release(mounts: readonly string[]): void;
-  /** A fresh single-use URL for a child frame whose layer stopped. */
+  /** A fresh URL for a stopped child. For the calling frame itself only its parent gets the URL. */
   reload(child: string): Promise<string | undefined>;
   /** A child frame far from the screen a while goes to sleep; `wake` brings it back with a fresh single-use URL. */
   /** Answers whether it did (`false`: a frame holding unsaved work is not put to sleep); a bridge that answers nothing sleeps it. */

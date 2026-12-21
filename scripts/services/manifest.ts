@@ -41,6 +41,7 @@ export const ENV_NAMES: readonly EnvName[] = [
   { name: "MOSS_APNS_TOPIC_MOSS", kind: "var", required: true },
   { name: "MOSS_APNS_TOPIC_CODE", kind: "var", required: true },
   { name: "MOSS_APNS_PRIVATE_KEY", kind: "secret", required: true },
+  { name: "MOSS_FCM_SERVICE_ACCOUNT", kind: "secret", required: false },
   { name: "MOSS_VAPID_SUBJECT", kind: "var", required: false },
   { name: "MOSS_VAPID_PUBLIC_KEY", kind: "var", required: true, generate: "vapid" },
   { name: "MOSS_VAPID_PRIVATE_KEY", kind: "secret", required: true, generate: "vapid" },
@@ -157,7 +158,7 @@ export const SERVICES: readonly ServiceSpec[] = [
     group: "default",
     after: ["accounts"],
     why: "binds to the accounts Worker for its keys",
-    secrets: [secret("APNS_PRIVATE_KEY", "MOSS_APNS_PRIVATE_KEY"), secret("VAPID_PRIVATE_KEY", "MOSS_VAPID_PRIVATE_KEY")],
+    secrets: [secret("APNS_PRIVATE_KEY", "MOSS_APNS_PRIVATE_KEY"), secret("FCM_SERVICE_ACCOUNT", "MOSS_FCM_SERVICE_ACCOUNT", false), secret("VAPID_PRIVATE_KEY", "MOSS_VAPID_PRIVATE_KEY")],
     vars: (s) => ({
       ACCOUNT_ISSUER: s.issuer,
       ACCOUNT_JWKS_URL: s.jwksUrl,

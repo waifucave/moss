@@ -42,6 +42,7 @@ export interface GlossaryItem {
 }
 
 export interface GlossaryDeps {
+  modelName?(name: string): string;
   /** The session's tools, loaded or on-demand: `name`, its description and schema. */
   tools(): readonly { name: string; description?: string; inputSchema?: unknown }[];
   /** The plugin registry, for skills, agent definitions, plugins and points; the session's own scope applies. */
@@ -263,7 +264,8 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
     // children's are theirs, under their own ids).
     const own = servers.filter((sv) => sv.plugin === p.id);
     const instructions = own.filter((sv) => sv.instructions !== undefined && sv.instructions.trim() !== "").map((sv) => `${own.length > 1 ? `[${sv.server}]\n` : ""}${sv.instructions!.trim()}`);
-    const tools = own.flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, line: (t.description ?? "").split("\n")[0]!.trim().slice(0, 200) })));
+    const modelName = deps.modelName ?? ((name: string) => name);
+    const tools = own.flatMap((sv) => sv.tools.map((t) => ({ name: modelName(`mcp__${sv.server}__${t.name}`), line: (t.description ?? "").split("\n")[0]!.trim().slice(0, 200) })));
     const skills = items.filter((i) => i.kind === "skill" && i.name.startsWith(`${p.id}:`));
     const agents = items.filter((i) => i.kind === "agent" && i.name.startsWith(`${p.id}:`));
     const declared = points.filter((pt) => pt.declaredBy !== "core" && pt.declaredBy.pluginId === p.id);

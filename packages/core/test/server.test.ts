@@ -372,7 +372,7 @@ describe("daemon IPC", () => {
 
   // Edge case called out explicitly by the brief: a rule-bearing optionId with NO usable project
   // root (a null session cwd) must never hang or crash the respond — WS-21: the handler refuses the
-  // save itself (`SavedAnswerRefused`, "no project directory") and its try/catch must swallow it
+  // save itself (`SavedAnswerRefused`, "no working folder") and its try/catch must swallow it
   // (log + still resolve), writing nothing anywhere. Unreachable through a REAL engine turn (a null-cwd session's
   // turn() bails before any tool call — engine.ts's `if (!meta.cwd)` guard — so no approval_requested
   // with options ever fires for one in practice); exercised here at the bare-server level instead,
@@ -389,7 +389,7 @@ describe("daemon IPC", () => {
     const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, broker, mossHome: home });
     try {
       const sessionId = store.createSession("global", { approvalPolicy: "ask" }); // no cwd at all
-      const options = [{ id: "allow_project", label: 'Allow "Bash(git push:*)" in this project', rule: "Bash(git push:*)", scope: "project" as const }];
+      const options = [{ id: "allow_project", label: 'Allow "Bash(git push:*)" in this folder', rule: "Bash(git push:*)", scope: "project" as const }];
       void broker.wait(sessionId, "c1", 5000, { toolName: "bash", summary: "git push", issuedAt: Date.now(), expiresAt: Date.now() + 5000, options });
 
       const c = await TestClient.connect(socketPath);
@@ -399,7 +399,7 @@ describe("daemon IPC", () => {
         const res = await c.request(METHODS.approvalRespond, { sessionId, callId: "c1", approved: true, optionId: "allow_project" });
         expect(res.result).toEqual({ ok: true, alreadyResolved: false });
         expect(errSpy).toHaveBeenCalled();
-        expect(errSpy.mock.calls.some((call) => String(call[0]).includes("was not saved") && String(call[0]).includes("no project directory"))).toBe(true);
+        expect(errSpy.mock.calls.some((call) => String(call[0]).includes("was not saved") && String(call[0]).includes("no working folder"))).toBe(true);
         expect(existsSync(join(home, "sdk", "settings.json"))).toBe(false);
         expect(existsSync(join(home, "permissions"))).toBe(false);
       } finally {

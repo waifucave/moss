@@ -1,4 +1,5 @@
 // A reply's interface: `openui-lang` blocks drawn live through OpenUI's Renderer with MOSS's library (client/openui/).
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui";
 import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
@@ -12,11 +13,11 @@ import { MarkdownText, StreamingMarkdown } from "../client/Markdown";
 import { MAX_BLOCK, openUIFence } from "../client/openui/Block";
 import { TurnLiveContext } from "../client/openui/press";
 import { AccentContext } from "../client/openui/block-context";
-import { COLOUR_NAMES, colourName, seriesColours, type ColourName } from "../client/openui/palette";
+import { COLOUR_NAMES, colourName, faceAccent, seriesColours, type ReplyAccent } from "../client/openui/palette";
 import { catalog, COMPONENTS, FENCE_TAG, visualAnswersPrompt } from "../client/openui/catalog";
 import { library } from "../client/openui/library";
 import { DEVTOOLS_OFF } from "../client/openui/no-devtools";
-import { BOT, DEVICE, FORMAT, NOW, VISUAL_PROGRAM_FORM, VISUAL_PROGRAM_TIP, VISUAL_PROGRAM_TRIP, VISUAL_PROGRAM_WIDE, bot, openuiBlock } from "../gallery/fixtures";
+import { REPLY_REPORT, REPLY_CHARTS, REPLY_CHOICES, BOT, DEVICE, FORMAT, NOW, VISUAL_PROGRAM_FORM, VISUAL_PROGRAM_TIP, VISUAL_PROGRAM_TRIP, VISUAL_PROGRAM_WIDE, bot, openuiBlock } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
 import { COLOR_LITERAL, parseCss } from "./css";
 
@@ -286,8 +287,9 @@ describe("what the bot writes is only ever text", () => {
 
   test("nothing in client/openui sets HTML, an inline style or a colour literal (a colour is a name on an element; styles.css answers it)", () => {
     const dir = join(import.meta.dir, "../client/openui");
-    for (const file of readdirSync(dir)) {
-      const source = readFileSync(join(dir, file), "utf8");
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (entry.isDirectory()) continue;
+      const source = readFileSync(join(entry.parentPath, entry.name), "utf8");
       expect(source).not.toContain("dangerouslySetInnerHTML");
       expect(source).not.toMatch(/\bstyle=\{/);
       expect(COLOR_LITERAL.test(source.replace(/^\s*\/\/.*$/gm, ""))).toBe(false);
@@ -847,7 +849,7 @@ describe("the card palette", () => {
   });
 });
 
-function drawIn(accent: ColourName | undefined, program: string, o: Opts = {}) {
+function drawIn(accent: ReplyAccent | undefined, program: string, o: Opts = {}) {
   return render(
     <AccentContext.Provider value={accent}>
       <div className="cl-conv-md">
@@ -981,5 +983,60 @@ describe("formatted text inside a card", () => {
   test("plain text, and text with no Markdown in it, draws as it did", () => {
     draw(`root = Card([TextContent("Plain words, 3 < 4 & done")])`, { onAction: () => undefined });
     expect(screen.getByText("Plain words, 3 < 4 & done").tagName).toBe("P");
+  });
+});
+
+describe("the whole visual reply", () => {
+  test("the comparison draws all catalogue parts, including bound choices and slider", () => {
+    const programs = [REPLY_REPORT, REPLY_CHOICES, REPLY_CHARTS];
+    for (const component of COMPONENTS) expect(programs.some(p => p.includes(component.name + "("))).toBe(true);
+    for (const program of programs) drawIn("#22765B", program, { onAction: () => undefined });
+    expect(document.querySelectorAll(".cl-conv-ui__card").length).toBe(3);
+    expect(document.querySelectorAll(".cl-conv-ui__chart").length).toBe(2);
+    expect(document.querySelectorAll(".cl-conv-ui__choice input:checked").length).toBe(2);
+    expect(screen.getByRole("slider").getAttribute("data-fill")).toBe("25");
+    expect(screen.getByRole("button", { name: "Update plan" }).getAttribute("data-variant")).toBe("primary");
+    expect(document.querySelector(".cl-conv-ui__chart-svg g[data-accent]")?.getAttribute("data-accent")).toBe("#22765B");
+  });
+
+  test("long axis labels fade at a whole character and keep the accessible name", () => {
+    const name = "Weekend".repeat(24);
+    draw(`root = Card([LineChart(["${name}", "Tue"], [Series("Days", [2, 4])])])`);
+    const axis = document.querySelector(".cl-conv-ui__chart-svg")!;
+    expect(axis.querySelectorAll("tspan[fill-opacity]").length).toBe(2);
+    expect(axis.textContent).not.toContain("…");
+    expect(axis.getAttribute("aria-label")).toContain(name);
+  });
+
+  test("only a sole submit gets automatic emphasis, and a named primary keeps it", () => {
+    drawIn("coral", `root = Card([Form("plan", [FormControl("Name", Input("name"))], Buttons([Button("Plan", null, "primary"), Button("Another idea")]))])`, { onAction: () => undefined });
+    expect(screen.getByRole("button", { name: "Plan" }).getAttribute("data-variant")).toBe("primary");
+    expect(screen.getByRole("button", { name: "Another idea" }).getAttribute("data-variant")).toBe("secondary");
+    cleanup();
+    drawIn("coral", `root = Card([Form("solo", [FormControl("Name", Input("name"))], Buttons([Button("Save")]))])`, { onAction: () => undefined });
+    expect(screen.getByRole("button", { name: "Save" }).getAttribute("data-variant")).toBe("primary");
+  });
+
+  test("a custom pin is face-only, with contrasting fill ink and readable text on each surface", () => {
+    for (const color of ["#FFFFFF", "#000000", "#777777", "#22765B", "#ffeeaa", "#facade", "#801190"] as const) {
+      expect(faceAccent({ colorName: "custom", color })).toBe(color);
+      expect(colourName(color)).toBeUndefined();
+      const paint = faceAccentPaint(color)!;
+      expect(paint.fill).toBe(color);
+      expect(contrast(paint.fill, paint.ink)).toBeGreaterThanOrEqual(4.5);
+      for (const theme of ["light", "dark"] as const) {
+        for (const surface of SURFACES[theme]) expect(contrast(paint[theme], surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(faceAccentPaint("invalid")).toBeUndefined();
+    expect(faceAccent({ colorName: "custom", color: "var(--unknown)" })).toBeUndefined();
+  });
+
+  test("higher contrast switches each accent back to the neutral theme pair", () => {
+    const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+    const high = parseCss(css).find(r => r.prelude.includes(".cl-conv-ui[") && r.context.some(c => c.includes("prefers-contrast: more")))!;
+    expect(high.context.join(" ")).toContain("forced-colors: active");
+    expect(high.declarations).toContainEqual({ property: "--cl-conv-ui-accent", value: "var(--moss-color-text)" });
+    expect(high.declarations).toContainEqual({ property: "--cl-conv-ui-ink", value: "var(--moss-color-surface)" });
   });
 });

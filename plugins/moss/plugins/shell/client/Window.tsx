@@ -18,6 +18,7 @@
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
@@ -368,7 +369,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
     <ChromeContext.Provider value={api}>
     <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
       data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-reveal={reveal || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
-      ref={rootBox} style={{ ...vars, ...chromeVars } as CSSProperties}>
+      ref={rootBox} style={{ ...conversationChrome(), ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
         <div className="cl-window__sidebar-held" hidden>{sidebar}</div>
       ) : (
@@ -414,13 +415,15 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
  *  starts) and both follow the axis shift; with a stage, the stage takes the top instead. In the panel (an agent opened
  *  from a bot's slim column), neither applies. */
 export function BotTab({ header, stage, conversation, controls, composer }: { header?: ReactNode; stage?: ReactNode; conversation: ReactNode; controls?: ReactNode; composer: ReactNode }) {
+  const dock = useConversationDock();
   return (
     <div className="cl-bot-tab">
       {header && <div className="cl-bot-tab__header">{header}</div>}
       {stage && <div className="cl-bot-tab__stage">{stage}</div>}
       <div className="cl-bot-tab__conversation">{conversation}</div>
       {controls && <div className="cl-bot-tab__controls">{controls}</div>}
-      <div className="cl-bot-tab__composer">{composer}</div>
+      <ConversationEdge />
+      <div className="cl-bot-tab__composer" ref={dock}>{composer}</div>
     </div>
   );
 }

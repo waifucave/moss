@@ -25,6 +25,30 @@ describe("where a change the person made is drawn", () => {
     expect(router.placementOf("card_own111")).toEqual({ kind: "strip", program: "code", window: "main" });
   });
 
+  test("alternating program heartbeats keep one device confirmation mounted until the window closes", () => {
+    const clock = new FakeClock();
+    const router = new EngineCardRouter({ clock });
+    const moss = { connId: 1, program: "moss" as const };
+    const code = { connId: 2, program: "code" as const };
+    router.report(moss, open(false));
+    router.report(code, open(false));
+    const moves: string[] = [];
+    router.watch(({ place }) => moves.push("program" in place ? place.program : place.kind));
+    router.pending({ id: "pair", own: true });
+    for (let tick = 0; tick < 40; tick++) {
+      clock.advance(3000);
+      router.report(moss, open(tick > 20));
+      router.report(code, open(tick === 10));
+      expect(router.placementOf("pair")).toEqual({ kind: "strip", program: "moss", window: "main" });
+    }
+    expect(moves).toEqual(["moss"]);
+    expect(router.mayPress("pair", { kind: "window", program: "moss", window: "main" })).toBe(true);
+    router.dropped(1);
+    expect(moves).toEqual(["moss", "code"]);
+    router.dropped(2);
+    expect(moves).toEqual(["moss", "code", "elsewhere"]);
+  });
+
   test("the broker's cards are routed as own only for device pairing", () => {
     const placed: unknown[] = [];
     let watcher: ((e: { type: "requested"; card: unknown } | { type: "resolved"; cardId: string }) => void) | undefined;

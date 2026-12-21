@@ -1,0 +1,94 @@
+# Opt in only after configuring Apple Push Notifications and the extension profiles.
+# Development signing uses sandbox APNs even for a Release build installed from Xcode.
+# For distribution, set both MOSS_PUSH_ENV and MOSS_APS_ENV to production.
+include: [project-real.yml]
+targetTemplates:
+  Notify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Notifications/NotificationService.swift
+      - Packages/MossEngineCore/Sources/MossEngineCore/AlertEnvelope.swift
+    settings:
+      base:
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+targets:
+  MOSS:
+    dependencies:
+      - target: MOSSNotify
+        embed: true
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) MOSS_REAL_ENGINE MOSS_PHONE_PUSH
+        MOSS_PUSH_ENV: sandbox
+        MOSS_APS_ENV: development
+    info:
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+        MossPushEnvironment: $(MOSS_PUSH_ENV)
+    entitlements:
+      properties:
+        aps-environment: $(MOSS_APS_ENV)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+  MOSSCode:
+    dependencies:
+      - target: MOSSCodeNotify
+        embed: true
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) MOSS_REAL_ENGINE MOSS_PHONE_PUSH
+        MOSS_PUSH_ENV: sandbox
+        MOSS_APS_ENV: development
+    info:
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
+        MossPushEnvironment: $(MOSS_PUSH_ENV)
+    entitlements:
+      properties:
+        aps-environment: $(MOSS_APS_ENV)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
+  MOSSNotify:
+    templates: [Notify]
+    configFiles:
+      Debug: MOSSBuild.xcconfig
+      Release: MOSSBuild.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios.notify
+    info:
+      path: Notifications/MOSSNotify-Info.plist
+      properties:
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Notifications/MOSSNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+  MOSSCodeNotify:
+    templates: [Notify]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.code.ios.notify
+    info:
+      path: Notifications/MOSSCodeNotify-Info.plist
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Notifications/MOSSCodeNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push

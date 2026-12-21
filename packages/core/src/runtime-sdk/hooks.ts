@@ -1080,13 +1080,13 @@ function escapeFloorHitIn(command: string, home: string | undefined, cwd?: strin
   for (const name of ESCAPE_FENCED_FILENAMES) if (c.includes(name)) return name;
   for (const seg of PROJECT_FENCED_SEGMENTS) {
     const bare = seg.replace(/\/+$/, "");
-    if (c.includes(bare)) return `a project's ${bare} directory`;
+    if (c.includes(bare)) return `a folder's ${bare} directory`;
   }
   const writeStart = writeContextStart(c);
   // WS-21 (spec §7.1), write-shaped only: a project's `.moss/mcp.json` and any `.moss/settings*.json`
   // (the two claude tiers are already refused on any mention above), and a claude staging root.
   for (const re of PROJECT_WRITE_FENCED) {
-    for (const m of c.matchAll(re)) if (m.index !== undefined && m.index > writeStart) return `a project's ${m[0]}`;
+    for (const m of c.matchAll(re)) if (m.index !== undefined && m.index > writeStart) return `a folder's ${m[0]}`;
   }
   for (let at = c.indexOf(RESUME_STAGING_NEEDLE); at >= 0; at = c.indexOf(RESUME_STAGING_NEEDLE, at + 1)) {
     if (at > writeStart) return "a claude resume staging root";
@@ -1215,7 +1215,7 @@ const RESUME_STAGING_NEEDLE = "claude-resume-";
 
 export function escapeFloorDenial(hit: string): string {
   return `Bash was not run — a command that asks to run outside the sandbox (dangerouslyDisableSandbox) may not touch ${hit}. ` +
-    "MOSS's control-plane files (permissions.local.json, settings.json, settings.local.json, trust.json, .moss.json, a project's .moss/mcp.json), agent definitions (.moss/agents) and its own state under its home (run, runtimes, plugins, permissions, cache, agents, and sdk/ — settings, MCP servers, agents, plugins and the transcript store outside memory/) are off-limits to unsandboxed commands under every approval mode. Run the command inside the sandbox, or ask the user to make this change.";
+    "MOSS's control-plane files (permissions.local.json, settings.json, settings.local.json, trust.json, .moss.json, a folder's .moss/mcp.json), agent definitions (.moss/agents) and its own state under its home (run, runtimes, plugins, permissions, cache, agents, and sdk/ — settings, MCP servers, agents, plugins and the transcript store outside memory/) are off-limits to unsandboxed commands under every approval mode. Run the command inside the sandbox, or ask the user to make this change.";
 }
 
 // ── 2b. The path fence (WS-21, spec §7.1 "hook" column, §7.2) ─────────────────────────────────

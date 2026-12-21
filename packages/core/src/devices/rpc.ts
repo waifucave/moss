@@ -396,7 +396,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       requireUser(ctx, "pair a device");
       if (inTerminal(ctx)) return pairing.join(p.code);
       if (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || ctx.caller.device !== undefined) {
-        throw new MethodError(MOSS_ERR.NOT_THE_USER, "Join from this computer's own app.");
+        throw new MethodError(MOSS_ERR.NOT_THE_USER, "Join from this environment's own app.");
       }
       const view = await pairing.join(p.code, { appJoin: true });
       // The words event already happened inside join. Only the joining app gets its comparison here.
@@ -409,7 +409,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       requireUser(ctx, "pair a device");
       const state = pairing.get(p.pairingId);
       if (!state) throw new MethodError(ERR.NOT_FOUND, `no pairing ${p.pairingId}`);
-      if (state.appJoin) throw new MethodError(ERR.INVALID_REQUEST, "Approve the pairing on the computer showing the code.");
+      if (state.appJoin) throw new MethodError(ERR.INVALID_REQUEST, "Approve the pairing on the environment showing the code.");
       // From a terminal with none of the person's apps or phones connected (a server's case): the typed words alone, logged
       // and kept to show. With one connected, the same as an app's: the words checked here, then the engine's own card.
       if (inTerminal(ctx) && deps.personAt?.() !== true) {

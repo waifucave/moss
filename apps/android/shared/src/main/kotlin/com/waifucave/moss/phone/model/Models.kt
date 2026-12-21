@@ -282,9 +282,11 @@ data class SessionRow(
     val icon: String? = null,
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
+    val codingProject: CodingProject? = null,
 ) {
+    val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
-    /** The project the desktop's sidebar groups it under: its root folder's own name. */
+    /** The working folder's last component, independent of membership in a named project. */
     val project: String get() = root?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
 }
 
@@ -433,7 +435,7 @@ enum class CardAnswerError { expired, answeredElsewhere }
 class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
-data class AgentBackend(val id: String, val name: String)
+data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
 data class ModelOption(
@@ -460,7 +462,7 @@ data class RecentStart(val last: Choice? = null, val byBackend: List<Choice> = e
 }
 
 /** What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`). */
-data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null)
+data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null)
 
 enum class StartError {
     /** The engine refused the folder (outside the fence, or it holds the MOSS home). */

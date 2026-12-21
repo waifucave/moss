@@ -27,19 +27,23 @@ struct CodeHome: View {
             } else if browsing {
                 composer
             } else {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
-                        Text("What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
+                            Text("What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .containerRelativeFrame(.vertical)
+                        .contentShape(Rectangle())
+                        .onTapGesture { focused = false }
                     }
-                    .frame(maxWidth: .infinity)
-                    .containerRelativeFrame(.vertical)
-                    .contentShape(Rectangle())
-                    .onTapGesture { focused = false }
+                    .scrollDismissesKeyboard(.interactively)
+                    .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: 8) }
+                    .scrollEdgeEffectStyle(.soft, for: .bottom)
+                    PhoneBar { composer }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { composer } }
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
             }
         }
         .disabled(model.starting || model.opening)
@@ -77,7 +81,7 @@ struct CodeHome: View {
                 if compact {
                     Button { folderPicker = true } label: {
                         Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Choose a project folder")
+                    }.accessibilityLabel("Choose a folder")
                 }
                 let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
                 TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
@@ -102,7 +106,7 @@ struct CodeHome: View {
                 }
             }
             .padding(.horizontal, compact ? 1 : (model.firstMessage.isEmpty ? 16 : 8))
-            .frame(minHeight: compact ? 46 : ComposerView.restingHeight)
+            .frame(minHeight: compact || !browsing ? 46 : ComposerView.restingHeight)
             .background {
                 if compact {
                     // A dense material inside the pill keeps refracted text out
@@ -110,7 +114,8 @@ struct CodeHome: View {
                     Capsule().fill(.thickMaterial)
                 }
             }
-            .modifier(ComposerChrome(horizontal: compact ? 24 : ComposerMetrics.side, bottom: ComposerMetrics.lift,
+            .modifier(ComposerChrome(horizontal: compact || !browsing ? ComposerMetrics.chatSide : ComposerMetrics.side,
+                                     bottom: browsing ? ComposerMetrics.lift : ComposerMetrics.tabGap,
                                      radius: focused ? 24 : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
         }

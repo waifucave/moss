@@ -22,6 +22,20 @@ fn missing() -> CoreError {
     CoreError::refused("no matching phone app invitation on this device")
 }
 
+// The environment may only know its local address. Retain the phone's routes from the
+// authenticated introduction for both the pairing dial and future cold starts. The live
+// endpoint's path cache goes away when the app reopens the newly paired host slot.
+fn companion_offer(mut offer: pairing::Offer, target: Target) -> Result<pairing::Offer, CoreError> {
+    if offer.host_key != target.key { return Err(missing()); }
+    for addr in target.addrs {
+        if !offer.lan.contains(&addr) && !offer.direct.contains(&addr) {
+            offer.lan.push(addr);
+        }
+    }
+    offer.relay = offer.relay.or(target.relay);
+    Ok(offer)
+}
+
 #[uniffi::export]
 impl PhoneCore {
     /// After an interactive pairing. The caller scopes shared storage by host id. No key is returned to the UI.
@@ -82,12 +96,37 @@ impl PhoneCore {
                     _ => Err(missing()),
                 }
             }).await.map_err(|_| CoreError::offline("the computer did not answer"))??;
-            if pairing::parse_qr(&offer)?.host_key != key { return Err(missing()); }
-            let pair = pairing::begin(&ep, me, self.storage.clone(), &offer, app, open).await?;
+            let parsed = companion_offer(pairing::parse_qr(&offer)?, target)?;
+            drop(offer);
+            let pair = pairing::begin_offer(&ep, me, self.storage.clone(), parsed, app, open).await?;
             let computer = pair.confirm().await?;
             // A stale copy cannot enroll a third app: the engine also enforces a single sibling.
             let _ = shared.delete(ITEM.into());
             Ok(computer)
         }).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sibling_keeps_the_phone_route_when_the_environment_advertises_loopback() {
+        let host_key = Ed25519Key::generate().public();
+        let offer = || pairing::Offer {
+            id: "test".into(), secret: Zeroizing::new(Vec::new()), host_key,
+            relay: None, lan: vec![], direct: vec!["127.0.0.1:47123".into()], expires_at: 0.0,
+        };
+        let target = Target {
+            key: host_key, relay: Some("https://relay.example".into()),
+            addrs: vec!["10.0.2.2:47123".into(), "127.0.0.1:47123".into()],
+        };
+        let merged = companion_offer(offer(), target.clone()).unwrap();
+        assert_eq!(merged.lan, ["10.0.2.2:47123"]);
+        assert_eq!(merged.direct, ["127.0.0.1:47123"]);
+        assert_eq!(merged.relay, target.relay);
+        let other = Target { key: Ed25519Key::generate().public(), ..target };
+        assert!(companion_offer(offer(), other).is_err());
     }
 }

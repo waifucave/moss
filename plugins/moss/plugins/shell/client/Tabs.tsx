@@ -50,8 +50,9 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
   const inPanel = props.app === "agent";
-  // The status sits over the composer, in the panel and in `main` (never in the title bar).
-  const status = <AgentStatus session={session} quiet={!inPanel} />;
+  // The status sits over the composer in the panel only (where it also says where the session runs). In `main` there is no status line
+  // (the owner, 2026-12-20: "remove this"): the tab's mark and the session's row already show the state.
+  const status = inPanel ? <AgentStatus session={session} quiet={false} /> : null;
   return (
     <div className="cl-agent-tab" data-place={inPanel ? "panel" : "main"} data-status={session.status}>
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}

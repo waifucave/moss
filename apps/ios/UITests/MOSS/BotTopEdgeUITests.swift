@@ -55,6 +55,41 @@ final class BotTopEdgeUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// The accessibility frame survives an empty Canvas. Sample Alpha's actual silhouette and name.
+    func testFaceAndNameSurviveKeyboardAndScroll() throws {
+        for dark in [false, true] {
+            for keyboard in [false, true] {
+                let args = keyboard ? ["-scenario", "quiet", "-focus"] : ["-scenario", "visualReply", "-scrollTo", "v3"]
+                let app = launch(args, dark: dark)
+                let target = keyboard ? app.keyboards.firstMatch : app.buttons["jump-to-end"]
+                XCTAssertTrue(target.waitForExistence(timeout: 15))
+                let name = element(app, "bot-top-name")
+                XCTAssertEqual(name.label, "Alpha")
+                let centre = app.buttons["drawer-open"].frame
+                let shot = XCUIScreen.main.screenshot()
+                let image = try XCTUnwrap(Pixels(shot.image))
+                let scale = CGFloat(image.w) / app.windows.firstMatch.frame.width
+                let title = name.frame
+                var coral = 0
+                var words = [Double]()
+                for dx in -18...18 {
+                    for dy in -16...16 {
+                        let column = Int((title.midX + CGFloat(dx)) * scale)
+                        if image.redness(column, Int((centre.midY + CGFloat(dy)) * scale)) > 95 { coral += 1 }
+                        words.append(image.luma(column, Int((title.maxY - 16 + CGFloat(dy)) * scale)))
+                    }
+                }
+                print("IW header pixels dark=\(dark) keyboard=\(keyboard) coral=\(coral)")
+                let attachment = XCTAttachment(screenshot: shot)
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCTAssertGreaterThan(coral, 500)
+                XCTAssertGreaterThan((words.max() ?? 0) - (words.min() ?? 0), 0.4)
+                app.terminate()
+            }
+        }
+    }
+
     /// What the conversation shows (every element with a label: a time, a message, a card's parts), top to bottom.
     private func messages(_ app: XCUIApplication) -> [CGRect] {
         let scroll = app.scrollViews["conversation-transcript"].firstMatch.frame

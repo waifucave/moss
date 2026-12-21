@@ -16,6 +16,7 @@
 // (`localComputer` names this one) has its paths sent as given and marked unresolved, and the broker then asks every
 // time and never matches or saves a rule for them (the controller's ruling on #267).
 import { lstatSync, realpathSync } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
@@ -26,7 +27,10 @@ import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type Turn
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
 import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
-import { fenceContextFor, type Fence } from "../contracts/fence";
+import { fenceContextFor, ownFoldersOf, type Fence } from "../contracts/fence";
+import { shortFolder } from "./edit-folders";
+import type { HereJudgeOp } from "../tree/here-judge";
+import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { FOLDER_OPTION_ID, type MossApprovalBroker, type MossApprovalRequest } from "./broker";
 import type { BotSessionContext } from "../bots/service";
 import type { DeferredCommands } from "../bots/deferred-commands";
@@ -604,12 +608,17 @@ export function botToolRequest(
   };
 }
 
+// Only botPathsJudge can supply the holder's checked, engine-generated result destinations.
+const resultFiles = Symbol("plugin result files");
+
 /** The turn loop's approval check over `broker`. A turn whose origin isn't known is not the user's, so its card is
  *  denied after 10 minutes unanswered (rule 6). `hostTools(ctx)` names the tools the session's host serves itself. */
 export function botApprovalCheck(
   broker: Pick<ApprovalBroker, "request">,
   opts: {
     hostTools?: (ctx: BotSessionContext) => Iterable<string>; home?: string; localComputer?: string;
+    [resultFiles]?: ReadonlySet<string>;
+    resultTitle?: (command: string) => string | undefined;
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
      *  permission, trust, settings and plugin files) is refused with no card, and a read or write inside the home the
      *  fence lets the bot make (the owner's ruling: reads anywhere in the home, writes to any bot's scratch, as lane C's
@@ -869,6 +878,12 @@ export function botApprovalCheck(
       const home = opts.mossHome === undefined ? undefined : realFolder(opts.mossHome);
       const inHome = home !== undefined && req.paths.every((p) => insideFolder(p, home));
       if (inHome && (req.effect === "read" || req.effect === "search")) return { behavior: "allow", updatedInput: input };
+      // Saving the result of an already judged tool in its own space is part of that call, even
+      // at read-only. Only the exact files the holder named, after the ordinary path and fence checks.
+      const results = opts[resultFiles];
+      if (inHome && writes && results && req.paths.every(p => results.has(p))) {
+        return { behavior: "allow", updatedInput: withRealPaths(tool, input, req, hostTools) };
+      }
       if (inHome && writes && opts.levelOf && !racing) {
         // Read-only stays absolute, the bot's own folders included: a routine's level, or its computer's now.
         const readOnly = ctx.level === "read-only" || (opts.levelOf(ctx.computer) ?? "read-only") === "read-only";
@@ -1215,14 +1230,58 @@ function realFolder(folder: string): string {
  *  reviewer's block): `read` the paths that leave, or `write` the paths that land. `top` is the command's judgement
  *  (the level and its one card, naming every path); after it, the same command's other paths (each entry of a folder
  *  as it lands) meet the per-path refusals only. */
-export interface PathsJudgeOp {
-  /** A delete (a move's source here) is judged as the bot's Write of each path. */
-  effect: "read" | "write" | "delete";
-  /** Real paths on this computer. */
-  paths: readonly string[];
-  /** The command, shown on the card. */
-  command: string;
-  top: boolean;
+export type PathsJudgeOp = HereJudgeOp;
+
+/** A plugin's results land on the holder's disk, even when the session names another environment.
+ *  Ownership comes from the caller and this MOSS home, never a tool name or a path suffix. The
+ *  folder isn't itself overwritten. Every generated child must resolve directly under it. */
+async function ownResultFiles(op: PathsJudgeOp, ctx: BotSessionContext, home: string): Promise<Set<string> | undefined> {
+  if (!op.top || op.effect !== "write" || !op.resultFolder || op.paths[0] !== op.resultFolder || op.paths.length < 2) return;
+  const caller = fenceContextFor(ctx.caller);
+  if (!caller.memoryOf || caller.memoryOf !== ctx.botId) return;
+  // Only a missing name is a new path. A failure to inspect an existing path is not evidence
+  // of ownership. Resolve the home itself before deriving its subfolders, never follow a bot's
+  // redirected scratch folder and then treat its destination as the bot's root.
+  try {
+    const insideOwn = (path: string, base: string) => {
+      const own = ownFoldersOf(caller, base);
+      return [own.ownScratch, own.ownMemory, own.ownBot].some(root => root && insideFolder(path, root));
+    };
+    const realHome = await realpath(home);
+    if (!insideOwn(op.resultFolder, home) && !insideOwn(op.resultFolder, realHome)) return;
+    const folder = await resultDestination(op.resultFolder);
+    if (!insideOwn(folder, realHome)) return;
+    const files = new Set<string>();
+    for (const path of op.paths.slice(1)) {
+      if (dirname(path) !== op.resultFolder) return;
+      const real = await resultDestination(path);
+      if (dirname(real) !== folder || basename(real) !== basename(path)) return;
+      files.add(real);
+    }
+    return files;
+  } catch { return; }
+}
+
+async function resultDestination(path: string): Promise<string> {
+  const rest: string[] = [];
+  let at = path;
+  for (;;) {
+    try {
+      await lstat(at);
+    } catch (e) {
+      const parent = dirname(at);
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" || parent === at) throw e;
+      rest.push(basename(at));
+      at = parent;
+      continue;
+    }
+    return join(await realpath(at), ...rest.reverse());
+  }
+}
+
+function resultToolName(command: string, title?: string): string {
+  const name = command.split("__").slice(2).join(" ").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  return toolDisplayTitle(title) ?? toolDisplayTitle(name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()) ?? "Plugin tool";
 }
 
 /** The bot's own file tools' judgement for paths a transfer reads or writes here: each path as the runtime's Read (a
@@ -1236,6 +1295,7 @@ export function botPathsJudge(
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: PathsJudgeOp) => Promise<void> {
   return (ctx, origin, signal) => {
     let decided = false;
+    let own: Set<string> | undefined;
     /** How much the level let a write through at the command's judgement (`DECISION_RANK`). */
     let rankAtTop = -1;
     /** The session's level now: its own (a routine's), else its computer's, read at each call. */
@@ -1244,12 +1304,25 @@ export function botPathsJudge(
       if (op.paths.length === 0) return;
       const held: MossApprovalRequest[] = [];
       const probe: Pick<ApprovalBroker, "request"> = { request: async (req) => { held.push(req as MossApprovalRequest); return { allowed: true, by: "level" }; } };
-      const check = botApprovalCheck(probe, opts)(ctx, origin);
+      if (op.top) own = opts.mossHome && opts.fence && opts.localComputer && op.resultFolder ? await ownResultFiles(op, ctx, opts.mossHome) : undefined;
+      // Judge the actual files here, including each path the holder resolves again before opening it.
+      // All other operations keep the session's original identity and unresolved-path policy.
+      const check = own
+        ? botApprovalCheck(probe, { ...opts, [resultFiles]: own })({ ...ctx, computer: opts.localComputer! }, origin)
+        : botApprovalCheck(probe, opts)(ctx, origin);
       // A removal (the source of a move) is judged as the bot's Write of each path, as the ruling has it.
       const tool = op.effect === "read" ? "Read" : "Write";
-      for (const path of op.paths) {
+      const paths = own && op.top ? op.paths.slice(1) : op.paths;
+      for (const path of paths) {
+        if (own && (op.effect !== "write" || !own.has(await resultDestination(path)))) {
+          throw new ContractError("refused", "The destination of a result file changed.");
+        }
         const r = await check(tool, op.effect === "read" ? { file_path: path } : { file_path: path, content: "" }, { signal: signal ?? new AbortController().signal, toolUseID: "tree-transfer" } as Parameters<CanUseTool>[2]);
         if (r === null || r.behavior !== "allow") throw new ContractError("refused", r !== null && "message" in r && typeof r.message === "string" ? r.message : `${tool} of ${path} was refused`);
+      }
+      if (own) {
+        if (held.length) throw new ContractError("refused", "The result folder could not be verified.");
+        return;
       }
       if (op.effect === "read") return;
       if (!op.top) {
@@ -1266,7 +1339,12 @@ export function botPathsJudge(
         const req: MossApprovalRequest = { ...held[0]!, effect: "edit", paths: [...op.paths] };
         delete req.ruleKey;
         delete req.contained;
-        req.fields = {
+        req.fields = op.resultFolder !== undefined ? {
+          title: { type: "text", text: "Save files" },
+          what: { type: "text", text: resultToolName(op.command, opts.resultTitle?.(op.command)) },
+          computer: req.fields.computer!,
+          paths: { type: "code", code: shortFolder(shownCode(op.resultFolder)) },
+        } : {
           ...req.fields,
           title: { type: "text", text: op.effect === "delete" ? TITLES.move : TITLES.edit },
           what: { type: "text", text: "Bash" },
@@ -1276,7 +1354,8 @@ export function botPathsJudge(
         delete req.fields.detail;
         const d = await broker.request(req, signal === undefined ? {} : { signal });
         if (!d.allowed) {
-          throw new ContractError("refused", `The transfer was refused: ${d.by === "level" ? "this environment's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
+          const action = op.resultFolder === undefined ? "The transfer" : "Saving files";
+          throw new ContractError("refused", `${action} was refused: ${d.by === "level" ? "this environment's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
         }
       }
       decided = true;

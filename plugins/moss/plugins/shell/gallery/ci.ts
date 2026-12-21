@@ -37,9 +37,9 @@ process.exitCode = shot.status ?? 1;
 // printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
 // (label, name, bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE.
 const label = "shell-gallery";
-const shown = [...["main-unreachable", "send-refused", "choice-refused", "agent-ends"].map((screen) => `${screen}-1440`), "own-panels-900", "own-panels-other-900", "own-panels-1024", "own-panels-1440", "own-panels-menu-1440", "own-panels-corner-office-1024", "own-panels-corner-creative-1024"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}.png`, path: join(out, "png", theme, `screen--${screen}.png`) }))).filter((f) => existsSync(f.path));
+const shown = [...["settings", "main-unreachable", "send-refused", "choice-refused", "agent-ends"].map((screen) => `${screen}-1440`), "own-panels-900", "own-panels-other-900", "own-panels-1024", "own-panels-1440", "own-panels-menu-1440", "own-panels-corner-office-1024", "own-panels-corner-creative-1024"].flatMap((screen) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}.png`, path: join(out, "png", theme, `screen--${screen}.png`) }))).filter((f) => existsSync(f.path));
 // The strip of open sessions in the top bar (screens, not stories of a part): one tab, five, many, the status line and the start page's tab, at two widths.
-shown.push(...["tabs-one", "tabs-five", "tabs-many", "tabs-many-rest", "tabs-many-middle", "tabs-many-end", "tabs-status", "tabs-canvas", "session-window", "session-window-main"].flatMap((screen) => ["1440", "900"].flatMap((width) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}-${width}.png`, path: join(out, "png", theme, `screen--${screen}-${width}.png`) })))).filter((f) => existsSync(f.path)));
+shown.push(...["tabs-one", "tabs-five", "tabs-many", "tabs-many-rest", "tabs-many-middle", "tabs-many-end", "tabs-canvas", "session-window", "session-window-main"].flatMap((screen) => ["1440", "900"].flatMap((width) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}-${width}.png`, path: join(out, "png", theme, `screen--${screen}-${width}.png`) })))).filter((f) => existsSync(f.path)));
 // Three of Settings' pages (stories, not whole-window screens): Tools, Levels and Appearance (the theme plugin row).
 shown.push(...["settings--tools", "settings--levels", "settings--appearance"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
 // The conversation's delivery marks (a story): Queued, Not delivered, Not run.
@@ -59,7 +59,7 @@ for (const theme of ["light", "dark"]) {
 for (const theme of ["light", "dark"]) {
   const folder = join(out, "png", theme);
   if (!existsSync(folder)) continue;
-  for (const name of readdirSync(folder).filter(n => n.startsWith("daybreak--") && n.endsWith(".png"))) {
+  for (const name of readdirSync(folder).filter(n => (n.startsWith("daybreak--") || n.startsWith("conversation--reply-")) && n.endsWith(".png"))) {
     shown.push({ name: theme + "_" + name, path: join(folder, name) });
   }
 }

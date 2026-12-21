@@ -249,7 +249,26 @@ export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
  *  the notice without it. */
 export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
 
+export const PhonePush = z.object({
+  v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
+  registration: z.object({
+    app: PhoneApp, env: z.enum(["sandbox", "production", "fcm"]), token: z.string().min(64).max(4096),
+    publicKey: z.string().length(43), at: Timestamp, signature: z.string().length(86),
+  }).optional(),
+});
+export type PhonePush = z.infer<typeof PhonePush>;
+
 export const DEVICES_METHODS = {
+  phonePush: defineMethod({
+    name: "phone.push", owner: "H", roles: ["remote"], userOnly: true,
+    params: PhonePush,
+    result: z.object({
+      v: z.literal(1), status: z.enum(["setup", "ready", "registered", "off"]),
+      account: z.string().optional(), device: DeviceId.optional(), phone: DeviceId.optional(),
+      kid: z.string().length(22).optional(), key: z.string().length(43).optional(),
+    }),
+    doc: "A paired phone reports presence, requests the signing context, registers for sealed alerts or withdraws.",
+  }),
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",
     params: Empty, result: z.object({ devices: z.array(DeviceView) }),

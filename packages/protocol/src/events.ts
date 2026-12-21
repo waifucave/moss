@@ -218,6 +218,8 @@ export const ProviderRetryEvent = ThreadBase.extend({
 export const TOOL_DISPLAY_TITLE_MAX = 60;
 export const ToolCallEvent = ThreadBase.extend({
   type: z.literal("tool_call"), callId: z.string().min(1), name: z.string().min(1), argsJson: z.string(),
+  /** Immediate enclosing script call. The action stays on the script's thread. */
+  parentCallId: utf16(256, 1).optional(),
   /** Set only by the daemon, for a plugin (MCP) tool whose listing gives a `title`; absent for every other tool.
    *  A client shows it beside the real `name`, as text. `sync.push` strips it; the phone's view withholds it. */
   displayTitle: utf16(TOOL_DISPLAY_TITLE_MAX, 1).optional(),
@@ -283,6 +285,7 @@ export type ToolApp = z.infer<typeof ToolApp>;
 
 export const ToolResultEvent = ThreadBase.extend({
   type: z.literal("tool_result"), callId: z.string().min(1), output: z.string(), isError: z.boolean(),
+  parentCallId: utf16(256, 1).optional(),
   /** Set only by the daemon engine for edit/write/notebook_edit; chat-mode engines never produce it. */
   fileDiff: FileDiffSummary.optional(),
   /** Set only by the daemon for a web tool (its own `Search`; the runtime's `WebFetch`/`WebSearch`

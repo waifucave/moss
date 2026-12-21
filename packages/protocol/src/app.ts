@@ -349,7 +349,7 @@ export const APP_METHODS = {
   }),
   appShow: defineMethod({
     name: "app.show", owner: "E", roles: ["app"], direction: "from-daemon",
-    params: z.object({ what: AppShowWhat }),
+    params: z.object({ what: AppShowWhat, newSession: z.boolean().optional() }),
     result: Ok,
     doc: "The daemon asks the app to open a window or a place in it (a sign-in page, a card from the CLI's `moss open`, a place another program asked for with `app.openIn`).",
   }),

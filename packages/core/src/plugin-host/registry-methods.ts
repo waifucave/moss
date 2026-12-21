@@ -464,7 +464,7 @@ export function pluginRegistryMethods(o: {
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult",
         fields: {
           title: { type: "text", text: "Are you 18 or older?" },
-          detail: { type: "list", items: ["Yes lets plugins marked for adults be switched on, on this computer."] },
+          detail: { type: "list", items: ["Yes lets plugins marked for adults be switched on, on this environment."] },
         },
       });
       onYes(opened.card, "plugin-confirm-adult", opened.allowed, () => {
@@ -697,7 +697,7 @@ export function pluginRegistryMethods(o: {
         const had = reviews.get(card);
         if (had !== undefined) return answer(had);
         const model = reviews.model();
-        return answer(model === undefined ? { state: "unavailable", why: "No review could be run: no model can be used for it on this computer. Choose one in Settings › Models (the reviewer role)." } : { state: "idle", model });
+        return answer(model === undefined ? { state: "unavailable", why: "No review could be run: no model can be used for it on this environment. Choose one in Settings › Models (the reviewer role)." } : { state: "idle", model });
       }
       const had = reviews.get(card);
       if (had !== undefined && (had.state === "running" || had.state === "done")) return answer(had);

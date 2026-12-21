@@ -32,7 +32,7 @@ export const MOSS_TOOLS_STEP = "MOSS's Plugins page: a plugin's tool set off the
 export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions shown as they are now, edited in place and saved by the person with no card (instructionsEditRule: the person's own edit is free); her next turn is given them";
 export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's bot.create, on a model chosen there from the ones the person has set up) opens on its own conversation and answers; that bot's MakeBot raises the person's OK card in MOSS naming the maker, and once pressed the new bot is listed, made by it";
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
-export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list and the header; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
+export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
@@ -1372,6 +1372,50 @@ const MAIN_MAX = 8;
  *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
 const BAR_TRACE_MAX = 8;
 const GLASS_ALPHA_MAX = 150;
+/** Measure the same conversation twice. The old layout kept the editor below the log.
+ * GPU here is the GPU process's cumulative CPU, as in MOSS's idle sample, not GPU utilisation. */
+async function scrollMaterials(w: MossWindow): Promise<void> {
+  const cpu = async () => {
+    const info = await w.cdp.send<{ processInfo: { type: string; cpuTime: number }[] }>("SystemInfo.getProcessInfo").catch((error: Error) => {
+      console.log("CHROME_MAC process metrics unavailable: " + error.message);
+      return undefined;
+    });
+    if (!info) return undefined;
+    const rows = info.processInfo.filter(p => p.type.toLowerCase() === "gpu");
+    return rows.length ? rows.reduce((n, p) => n + p.cpuTime, 0) : undefined;
+  };
+  try {
+    for (const baseline of [true, false]) {
+      await w.eval(`(() => {
+        const pane = document.querySelector(".conversation");
+        pane.toggleAttribute("data-floating", ${!baseline});
+        const m = pane.querySelector(".messages");
+        m.scrollTop = 300;
+      })()`);
+      await sleep(350);
+      const start = await cpu();
+      const sample = await w.eval<{ elapsed: number; frames: number; p95: number }>(`(async () => {
+        const m = document.querySelector(".messages"), times = [];
+        let last = await new Promise(requestAnimationFrame);
+        const first = last;
+        while (last - first < 3000) {
+          const now = await new Promise(requestAnimationFrame);
+          times.push(now - last);
+          m.scrollTop = 300 + (now - first) * 0.4;
+          last = now;
+        }
+        times.sort((a,b) => a-b);
+        return { elapsed: last-first, frames: times.length, p95: times[Math.floor(times.length * 0.95)] };
+      })()`);
+      const end = await cpu();
+      const share = start === undefined || end === undefined ? "unavailable" : ((end - start) * 100000 / sample.elapsed).toFixed(1) + "%";
+      console.log(`CHROME_MAC ${baseline ? "before" : "after"} GPU-process CPU=${share} fps=${(sample.frames * 1000 / sample.elapsed).toFixed(1)} p95=${sample.p95.toFixed(1)}ms`);
+    }
+  } finally {
+    await w.eval('document.querySelector(".conversation").setAttribute("data-floating", "")');
+  }
+}
+
 async function glassRow(s: UnitState): Promise<string> {
   const { readPng } = await import("./ui-steps");
   const { x, w } = s;
@@ -1392,7 +1436,30 @@ async function glassRow(s: UnitState): Promise<string> {
     await sleep(500);
   };
   const notes: string[] = [];
+  const media = async (reduced: boolean) => w.cdp.send("Emulation.setEmulatedMedia", { features: [
+    { name: "prefers-reduced-transparency", value: reduced ? "reduce" : "no-preference" },
+    { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
+    { name: "forced-colors", value: "none" },
+  ] }, await w.main());
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+    reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
+    contrast: matchMedia("(prefers-contrast: more)").matches,
+    forced: matchMedia("(forced-colors: active)").matches,
+    header: getComputedStyle(document.querySelector(".conversation__head")).backdropFilter,
+    composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    edge: getComputedStyle(document.querySelector(".cl-conversation-edge")).display
+  }))()`);
   try {
+    const native = await materials();
+    console.log("MOSS_MATERIAL native " + JSON.stringify(native));
+    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the native conversation bar has no blur with transparency enabled");
+    // Run the unchanged glass checks under the normal preference, and independently require
+    // solid controls when accessibility requests them. The runner may start in either state.
+    await media(true);
+    const solid = await materials();
+    console.log("MOSS_MATERIAL solid " + JSON.stringify(solid));
+    if (solid.header !== "none" || solid.composer !== "none" || solid.edge !== "none") x.fail("reduced transparency left a conversation filter active");
+    await media(false);
     // Where the window has no material (every other row's window, and a real one off macOS): the list is its solid colour.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
@@ -1409,6 +1476,10 @@ async function glassRow(s: UnitState): Promise<string> {
     await w.waitFor("the page reloaded, told it has a material from its start", "document.documentElement.hasAttribute('data-translucent') && document.querySelectorAll('.list [data-bot-row]').length > 0 ? true : null", 30_000);
     await openBot(s, "alpha", "MOSS");
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
+    await media(false);
+    const normal = await materials();
+    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
+    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
     await w.eval(`(() => {
       const m = document.querySelector('.messages'); const end = m.lastElementChild;
@@ -1469,11 +1540,44 @@ async function glassRow(s: UnitState): Promise<string> {
       if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
+    // Distinguish real sampling from a translucent fill with an ignored filter.
+    // The high-frequency stripes behind each surface should disappear with blur.
+    const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".conversation__head", ".composer__box"].map(name => {
+      const target = document.querySelector(name);
+      const r = target.getBoundingClientRect();
+      const p = document.createElement("div");
+      p.dataset.blurProbe = "";
+      const x = Math.round(r.left + r.width * 0.62), y = Math.round(r.top + r.height / 2);
+      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+      target.before(p);
+      return { x, y, name, dpr: devicePixelRatio };
+    })`);
+    try {
+      await sleep(250);
+      const blurred = await shoot("moss-material-stripes");
+      await w.eval(`document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      await sleep(250);
+      const plain = await shoot("moss-material-stripes-reference");
+      for (const probe of probes) {
+        const range = (img: typeof plain) => {
+          const row = img.rows[Math.round(probe.y * probe.dpr)]!;
+          const values = Array.from({ length: 60 }, (_, i) => row[Math.round((probe.x - 30 + i) * probe.dpr) * img.bpp]!);
+          return Math.max(...values) - Math.min(...values);
+        };
+        const before = range(plain), after = range(blurred);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+      }
+    } finally {
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+    }
+    if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).
     const end = await w.eval<{ gap: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = m.scrollHeight; const l = m.lastElementChild.previousElementSibling ?? m.lastElementChild; return { gap: m.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom }; })()`);
     if (end.gap < -0.5) x.fail(`the newest message runs below the end of the scrolling area (${end.gap}px)`);
   } finally {
     await w.eval("(() => { document.body.style.removeProperty('background'); document.querySelectorAll('[data-glass-filler]').forEach((e) => e.remove()); return true; })()").catch(() => undefined);
+    await w.cdp.send("Emulation.setEmulatedMedia", { features: [] }, await w.main());
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }
@@ -1619,8 +1723,17 @@ async function questionRow(s: UnitState): Promise<string> {
   if (card.send) s.x.fail("Send answer is enabled before anything is chosen");
   if (!card.box) s.x.fail("the question has no box for the person's own words");
   if (!card.skip) s.x.fail("the question has no Skip");
-  await s.w.waitFor("her \"Needs you\" in the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent === 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent === 'Needs you' ? 'shown' : null`, 30_000)
-    .catch(async () => s.x.fail(`the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}", not "Needs you"`));
+  const checkQuestionMood = async (asking: boolean) => {
+    const state = `(() => {
+      const row = document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent;
+      const face = document.querySelector('.conversation__who canvas')?.dataset.mood;
+      const name = document.querySelector('.conversation__who')?.textContent;
+      return row && face && name === "MOSS" && (row === "Needs you") === ${asking} && (face === "asking") === ${asking} ? "ready" : null;
+    })()`;
+    await s.w.waitFor(asking ? "the list and face ask for an answer above a name-only caption" : "the list and face leave the asking state", state, asking ? 30_000 : 60_000)
+      .catch(async () => s.x.fail(`expected asking=${asking}, list "${await mood('[data-bot-row="alpha"] [data-mood-words]')}", face "${await s.w.eval<string>("document.querySelector('.conversation__who canvas')?.dataset.mood")}", caption "${await mood(".conversation__who")}"`));
+  };
+  await checkQuestionMood(true);
   const asked = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(t));
   if (asked.length !== 1) s.x.fail(`the log holds ${asked.length} question_asked for it, not 1`);
   const callId = String(asked[0]!.callId);
@@ -1646,8 +1759,7 @@ async function questionRow(s: UnitState): Promise<string> {
   if (answered.n !== 0) s.x.fail(`the question is still drawn as a card ${JSON.stringify(answered)} next to the person's answer bubble`);
   const resolved = (await events()).filter((e) => e.type === "question_resolved" && e.callId === callId);
   if (resolved.length !== 1 || resolved[0]!.by !== "user" || JSON.stringify(resolved[0]!.answers).includes("Use opus") === false) s.x.fail(`the log's resolution is ${JSON.stringify(resolved)}, not one answer by the user`);
-  await s.w.waitFor("her \"Needs you\" gone from the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent !== 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent !== 'Needs you' ? 'gone' : null`, 60_000)
-    .catch(async () => s.x.fail(`after the answer the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}"`));
+  await checkQuestionMood(false);
 
   // 4. A second question, skipped: the card reads skipped, she is told in the person's own message, nothing is open.
   const u = tag("SKIP");
@@ -1673,7 +1785,7 @@ async function questionRow(s: UnitState): Promise<string> {
     .catch(async (err) => s.x.fail(`${s.x.why(err)}: after the skipped question, a new message that Writes got no approval card or no reply [the engine's log for her session ends: ${(await events()).slice(-6).map((e) => `${String(e.type)}${typeof e.text === "string" ? ` ${JSON.stringify(e.text.slice(0, 160))}` : ""}`).join(", ")}; the model's last requests offered Write: ${s.x.fake.requests.slice(-3).map((r) => `${r.tools.some((n) => n === "Write" || n.endsWith("__Write"))}/${r.answered}`).join(" ")}]`));
   if (afterStop.cards.length === 0) s.x.fail("the Write after the skip raised no approval card");
   if (!existsSync(wrote) || readFileSync(wrote, "utf8") !== "after the stop\n") s.x.fail(`the file the Write after the skip was to make isn't written (${wrote})`);
-  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and the header, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
+  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
 }
 
 async function tryAgainRow(s: UnitState): Promise<string> {

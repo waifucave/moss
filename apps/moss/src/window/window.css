@@ -49,14 +49,14 @@
   --float-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08);
   --scrim: rgba(0, 0, 0, 0.18);
   --radius: 14px;
-  /* The glass (the owner, 2026-11-22): the list and the top bars look as MOSS Code's sidebar and bar do. The tint and the
-     blur are the same numbers as MOSS Code's (the SDK catalog's `sidebar.tint`, `titlebar.tint`, `titlebar.blur`; a test
-     holds them to each other). Neutral: no hue. */
-  --glass-tint: #F5F5F566;
+  /* Shade only the system material. The light bar is white, so keep the shade
+     faint there. The dark bar needs more shade to subdue a bright desktop. */
+  --glass-tint: #0000000A;
   --glass-blur: 16px;
   /* The top bars' backing: the content plane at 99% under a heavy blur, so a line scrolled under a bar is never readable through it
      (the list keeps the lighter glass above). */
   --bar-tint: #FFFFFFFC;
+  --bar-channels: 255 255 255;
   --bar-blur: 24px;
   --glass-ring: rgba(245, 245, 245, 0.9);
   --bar-h: 64px;
@@ -108,35 +108,21 @@
     --float: #1E1E1E;
     --float-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
     --scrim: rgba(0, 0, 0, 0.45);
-    --glass-tint: #20202059;
+    --glass-tint: #00000059;
     --bar-tint: #121212FC;
+    --bar-channels: 18 18 18;
     --glass-ring: rgba(32, 32, 32, 0.9);
     color-scheme: dark;
   }
 }
 
-/* The menu always uses the dark HUD material, independent of the full window's theme. */
+/* The system popover determines contrast and clips the only material. */
 .menu-bar-panel {
-  --text: #fff;
-  --muted: #fffc;
-  --faint: #fff9;
-  --surface: #393939;
-  --bot-bg: #ffffff19;
-  --user-bg: var(--menu-edge);
-  --user-text: var(--text);
-  --bot-text: var(--text);
-  --hover: #ffffff1a;
-  --line: #ffffff20;
-  --link: var(--text);
-  --menu-top: #36363666;
-  --menu-bottom: #24242450;
-  --menu-edge: #ffffff30;
-  --menu-fill: #ffffff1e;
-  --menu-glint: #ffffff38;
-  --menu-shadow: #0005;
-  --menu-hover: #fff3;
-  --menu-note: #ffffff18;
-  --menu-key: #fff2;
+  --menu-fill: color-mix(in srgb, currentColor 8%, transparent);
+  --menu-key: color-mix(in srgb, currentColor 10%, transparent);
+  --menu-hover: color-mix(in srgb, currentColor 14%, transparent);
+  --menu-glint: color-mix(in srgb, currentColor 12%, transparent);
+  --menu-note: var(--menu-fill);
 }
 
 * { box-sizing: border-box; }
@@ -186,7 +172,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 
 /* A name or a line cut by its box fades at its end, never "…" (the owner's point 7): the fade shows only while the text is cut,
    as the shell's does (a scroll-driven mask: no scroll room, no fade). */
-.row__name, .row__last, .attachment__name { text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.conversation__capsule h1, .row__name, .row__last, .attachment__name { text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 @keyframes moss-fade-end {
   from, to {
     -webkit-mask-image: linear-gradient(to right, var(--text) calc(100% - 24px), transparent);
@@ -263,6 +249,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .account__dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; }
 .account__name { flex: 1; }
 .face { display: block; flex: none; }
+/* Isolate frequently changing pixels from the surrounding material. */
+.face:not([data-mood="idle"], [data-mood="asleep"]), [data-turn-dots] { will-change: transform; }
 
 /* ---- The middle ---- */
 .middle { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
@@ -281,7 +269,50 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .conversation__head, .page__head, .panel__head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--bar-tint); -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(1.6); backdrop-filter: blur(var(--bar-blur)) saturate(1.6); }
 .conversation__head, .page__head { display: flex; align-items: center; gap: 12px; height: var(--bar-h); padding: 14px 18px 10px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .conversation__head > *, .page__head > * { -webkit-app-region: no-drag; }
-.conversation__who { flex: 1; min-width: 0; display: grid; }
+/* Centre the live portrait on the rule independently of the trailing controls.
+   The log starts below the capsule, then scrolls behind the whole header. */
+.conversation[data-floating] { --bar-h: 45px; --portrait-overhang: 50px; }
+.conversation[data-floating]:not(:has(.card)) { --under: calc(var(--bar-h) + var(--portrait-overhang)); }
+.conversation[data-floating]:has(.card) > .conversation__head { margin-bottom: var(--portrait-overhang); }
+.conversation__head {
+  display: grid;
+  grid-template: 100% / minmax(0, 1fr);
+  padding: 0 12px;
+}
+.conversation__actions { grid-area: 1 / 1; justify-self: end; display: flex; gap: 4px; }
+.conversation__who {
+  position: relative;
+  grid-area: 1 / 1;
+  place-self: start center;
+  margin-top: 17px;
+  max-width: min(320px, 85%);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+/* Nothing is drawn behind the face (the owner, 2026-12-21: "nothing should be there"). */
+.conversation__who .face { position: relative; }
+.conversation__capsule {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: -6px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  min-width: 72px;
+  justify-content: center;
+  background: var(--surface);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 14%), inset 0 0 0 1px var(--line);
+  line-height: 20px;
+}
+.conversation__capsule h1 { white-space: nowrap; overflow: hidden; min-width: 0; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .conversation__capsule { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
+}
 .conversation__who h1, .page__head h1 { margin: 0; font-size: 15px; font-weight: 650; }
 .page__head h1 { font-size: 17px; }
 .messages { flex: 1; overflow-y: auto; overflow-anchor: none; padding: calc(var(--under) + 18px) 22px 28px; display: flex; flex-direction: column; gap: 4px; }
@@ -291,7 +322,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }
 .bubble-row--bot { align-self: flex-start; align-items: flex-start; }
 .bubble__quoted { display: block; margin-top: 3px; font-size: 0.8em; color: color-mix(in srgb, currentColor 65%, transparent); }
-.bubble { padding: 9px 13px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { padding: 9px 13px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; } /* the transcript's text matches MOSS Code's (15 px / 1.4) */
 .bubble--user { background: var(--user-bg); color: var(--user-text); border-bottom-right-radius: 6px; }
 .bubble--bot { background: var(--bot-bg); color: var(--bot-text); border-bottom-left-radius: 6px; box-shadow: var(--shadow); }
 .bubble__time { color: var(--faint); font-size: 11px; padding: 0 6px; }
@@ -316,6 +347,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
 .card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
+/* The sealed page owns its corners. Do not mask the outer frame. */
+.card[data-device-confirmation] iframe { border-radius: 0; }
+.conversation[data-floating]:has(.card[data-device-confirmation]) :is(.composer__box, .jump-end) {
+  backdrop-filter: none; -webkit-backdrop-filter: none; will-change: auto; background: var(--surface);
+}
 .card__wait { color: var(--muted); font-size: 13px; }
 .strip { display: grid; gap: 8px; padding: 10px 18px 12px; border-bottom: 1px solid var(--line); background: var(--notice-bg); flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   /* Its height is its cards' (the first one whole, buttons included, while they fit), up to the whole column above the composer (the conversation gives way, never a card's buttons); only a card taller than that scrolls
@@ -444,16 +480,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* The native window carries the material and alpha. Keep one layout as its frame changes. */
 .menu-window body { background: transparent; }
 .menu-bar-panel {
-  color-scheme: dark; color: var(--text); width: 340px; padding: 3px 9px 9px; text-align: center;
-  background: linear-gradient(160deg, var(--menu-top), var(--menu-bottom)); border: 1px solid var(--menu-edge); border-radius: 28px;
+  color: var(--text); width: 340px; padding: 4px 10px 10px; text-align: center;
+  background: transparent;
   transform-origin: top left; position: relative; overflow: hidden;
 }
 .menu-window .menu-bar-panel { transform: scale(calc(100vw / 340px)); }
 .menu-bar-panel button { color: inherit; }
 .menu-face { margin: -1px auto -9px; width: 44px; height: 44px; filter: drop-shadow(0 0 15px color-mix(in srgb, var(--tint) 75%, transparent)); }
 .menu-face canvas { display: block; }
-.menu-full.icon-button, .menu-name, .menu-field, .menu-bots {
-  background: var(--menu-fill); box-shadow: inset 0 1px 1px var(--menu-glint), 0 1px 2px var(--menu-shadow); border: 0;
+.menu-full.icon-button, .menu-name {
+  background: var(--menu-fill); box-shadow: inset 0 0 0 1px var(--menu-glint); border: 0;
 }
 .menu-full.icon-button { position: absolute; right: 9px; top: 9px; border-radius: 50%; width: 36px; height: 36px; }
 .menu-name { height: 28px; border-radius: 16px; padding: 0 12px; max-width: 210px; position: relative; font-size: 15px; font-weight: 600; }
@@ -461,8 +497,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-bots button { display: flex; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
 .menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: var(--menu-hover); }
 .menu-bots span, .menu-name span { display: block; overflow: hidden; white-space: nowrap; padding-right: 8px; margin-right: -8px; mask-image: linear-gradient(to left, transparent, black 8px); }
-.menu-field { margin-top: 12px; padding: 6px 6px 0; border-radius: 20px; text-align: left; }
-.menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border-radius: 14px; background: var(--menu-note); color: var(--faint); font-size: 13px; line-height: 21px; }
+.menu-field { margin-top: 12px; padding: 6px 6px 0; text-align: left; }
+.menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; color: var(--muted); font-size: 13px; line-height: 21px; }
 .menu-tip strong { color: var(--text); }
 .menu-tip kbd { display: inline-block; font: inherit; line-height: 19px; text-align: center; min-width: 20px; border-radius: 5px; background: var(--menu-key); margin-right: 2px; }
 .menu-tip button { border: none; background: none; padding: 0; text-decoration: underline; }
@@ -482,4 +518,75 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 3px 9px; letter-spacing: 3px; align-self: flex-start; }
 .menu-setting { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
 .menu-setting select { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 4px; }
-.solid-panel .menu-bar-panel { background: var(--surface); }
+.solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .menu-face { transition: opacity 75ms ease-out; }
+}
+.menu-travelling .menu-face { opacity: 0; }
+
+/* Only the full conversation floats. The scroller keeps its full hit area and
+   the final message clears the composer, including attachments and errors. */
+.conversation[data-floating] {
+  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-edge-display: block;
+}
+.conversation[data-floating] > .messages {
+  padding-inline: max(22px, (100% - var(--cl-reading-width)) / 2);
+  margin-bottom: calc(0px - var(--cl-underlap));
+  padding-bottom: calc(28px + var(--cl-underlap));
+  scroll-padding-block: var(--under) var(--cl-underlap);
+}
+.conversation[data-floating] > .composer {
+  position: relative;
+  width: 100%;
+  max-width: calc(var(--cl-input-width) + 36px);
+  margin-inline: auto;
+}
+/* The log's padding clears these surfaces at rest. Avoid sampling a
+   wide radius of empty space on every animation frame. */
+.conversation[data-floating]:has(> .messages[data-at-start]) > .conversation__head,
+.conversation[data-floating]:has(> .messages[data-at-end]) > .composer {
+  --cl-bar-softness: 4px;
+}
+.conversation[data-floating] > .messages[data-at-end] + .cl-conversation-edge {
+  visibility: hidden;
+}
+.conversation[data-floating]:not(:has(.card)) > .conversation__head {
+  background: rgb(var(--bar-channels) / var(--cl-bar-cover));
+  backdrop-filter: blur(var(--cl-bar-softness));
+  will-change: backdrop-filter;
+  box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--bg) 84%, transparent);
+}
+.conversation[data-floating]:not(:has(.card)) > .conversation__return {
+  height: 0;
+  padding: 0;
+  position: relative;
+  bottom: 4px;
+  align-items: flex-end;
+}
+.conversation[data-floating] :is(.composer__box, .jump-end) {
+  border-color: transparent;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 9%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  background: color-mix(in srgb, var(--surface) var(--cl-control-weight), transparent);
+  backdrop-filter: blur(var(--cl-bar-softness));
+  will-change: backdrop-filter;
+}
+.conversation[data-floating] .jump-end { --cl-control-weight: 92%; }
+.conversation[data-floating]:has(.card) {
+  --cl-underlap: 0px;
+  --cl-edge-display: none;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-translucent] .list { background: var(--list-bg); }
+  .conversation[data-floating] { --cl-underlap: 0px; --cl-edge-display: none; }
+  .conversation[data-floating]:not(:has(.card)) > .conversation__return { height: auto; padding: 4px 0; bottom: auto; }
+  .conversation[data-floating]:not(:has(.card)) > .conversation__head,
+  .conversation[data-floating] :is(.composer__box, .jump-end) {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    will-change: auto;
+    box-shadow: none;
+    border-color: var(--muted);
+  }
+}

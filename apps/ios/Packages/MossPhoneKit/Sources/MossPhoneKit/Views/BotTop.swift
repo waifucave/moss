@@ -17,6 +17,7 @@ struct SessionControls {
     let row: SessionRow
     let open: () -> Void
     let create: () -> Void
+    let openSession: (SessionRow) -> Void
 }
 
 extension EnvironmentValues {
@@ -27,10 +28,11 @@ extension EnvironmentValues {
 /// The face and side controls share a centre line; the capsule defines the reading edge.
 struct BotTopBar: View {
     let bot: Bot?
+    var portrait: FaceAnimator.Frame? = nil
     let session: SessionControls?
     let waiting: Bool
     let working: Bool
-    let edge: TranscriptHeaderEdge
+    let edge: TranscriptEdges
     let mood: BotFaceView.Mood
     let onBrowser: (() -> Void)?
     let siteIcon: String?
@@ -50,12 +52,13 @@ struct BotTopBar: View {
             if let bot {
                 VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
+                        .prepared(portrait)
                     Text(bot.name)
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .fadesWhenLong(wrapLines: 1)
                         .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background { HeaderCapsule(edge: edge) }
+                        .background { TranscriptGlass(interaction: edge.top) }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
@@ -108,29 +111,45 @@ struct BotTopBar: View {
     }
 }
 
-/// Register the actual glass capsule, the lowest element of the header, with the transcript.
+/// Register the actual glass surfaces with the scroll view underneath them.
 @MainActor
-final class TranscriptHeaderEdge {
-    let interaction = UIScrollEdgeElementContainerInteraction()
-    init() { interaction.edge = .top }
+final class TranscriptEdges {
+    let top = UIScrollEdgeElementContainerInteraction()
+    let bottom = UIScrollEdgeElementContainerInteraction()
+    init() {
+        top.edge = .top
+        bottom.edge = .bottom
+    }
 }
 
-private struct HeaderCapsule: UIViewRepresentable {
-    let edge: TranscriptHeaderEdge
+extension EnvironmentValues {
+    @Entry var transcriptEdges: TranscriptEdges? = nil
+}
 
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
-        let capsule = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-        capsule.cornerConfiguration = .capsule(maximumRadius: nil)
-        capsule.frame = container.bounds
-        capsule.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.addSubview(capsule)
+struct TranscriptGlass: UIViewRepresentable {
+    let interaction: UIScrollEdgeElementContainerInteraction
+    var radius: CGFloat? = nil
+
+    final class Container: UIView {
+        let glass = UIVisualEffectView(effect: nil)
+    }
+
+    func makeUIView(context: Context) -> Container {
+        let container = Container()
+        let effect = UIGlassEffect(style: .regular)
+        effect.isInteractive = interaction.edge == .bottom
+        container.glass.effect = effect
+        container.glass.frame = container.bounds
+        container.glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(container.glass)
         container.isUserInteractionEnabled = false
-        container.addInteraction(edge.interaction)
+        container.addInteraction(interaction)
         return container
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ container: Container, context: Context) {
+        container.glass.cornerConfiguration = .capsule(maximumRadius: radius.map { Double($0) })
+    }
 }
 
 struct ChatHeader: View {

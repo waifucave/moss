@@ -50,6 +50,17 @@ Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugi
 
 *On demand* keeps a plugin with many tools from filling a bot's context: the bot finds the tool when a job calls for it.
 
+## Tool type
+
+By default, the bot or agent calls each tool directly. Choose **Script tool** to let MOSS combine calls in JavaScript. Choose the first option to return to direct calls.
+
+On macOS, Windows and Linux, choose **Tool type** in the place that matches the work.
+
+- **One bot** — In MOSS, open that bot’s settings and choose **Model**.
+- **Coding sessions** — In MOSS Code, open **Settings** → **Devices**.
+
+The choice takes effect on the next turn. You can change one bot without changing the others or your coding sessions.
+
 ## A plugin on another of your environments
 
 A bot's tools come from the plugins installed on the environment it runs on, and they stay the same when it [attaches](/docs/computers/) to another environment: those plugins keep answering from this environment. A plugin installed only on another environment is reached differently. After the bot has attached to that environment once, the tool search finds its tools, with their description and input, and the bot runs one with `run_tool`. This works for a plugin this environment has never installed: nothing of it is installed, loaded or run here. The tool runs on that environment, and its settings there apply: **Always block** on that environment refuses it, **Always allow** runs it there with no card, and **Ask** follows that environment's approval level. Only an environment you paired, that still is, and that runs MOSS lists its plugins this way; a phone never does. Cards, the conversation and plugins' hooks show the tool itself, not `run_tool`. A picture the tool returns, such as a screenshot, reaches the bot as a picture. The environments a bot has attached to are remembered with the conversation, so this keeps working after MOSS restarts.

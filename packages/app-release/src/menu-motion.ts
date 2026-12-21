@@ -13,7 +13,7 @@ export function trayAnchor(tray: { getBounds(): Box }, screen: { getCursorScreen
 export function panelMaterial(platform: string, version: string) {
   const clear = "#00000000";
   if (platform === "darwin") return {
-    type: "panel", transparent: true, backgroundColor: clear, vibrancy: "hud", visualEffectState: "active",
+    type: "panel", transparent: true, backgroundColor: clear, vibrancy: "popover", visualEffectState: "active",
   } as const;
   if (platform === "win32" && Number(version.split(".")[2]) >= 22621) {
     return { backgroundMaterial: "acrylic", backgroundColor: clear } as const;
@@ -75,4 +75,32 @@ export class PanelMotion {
     };
     this.cancel = this.schedule(tick);
   }
+}
+
+/** Screen points throughout. A clamped window's centre can be far from its tray item. */
+export function markFrame(item: Box, target: Box, progress: number) {
+  const p = progress * progress * (3 - 2 * progress);
+  const x = item.x + item.width / 2;
+  const y = item.y + item.height / 2;
+  const size = Math.round(18 + 16 * p);
+  return {
+    x: Math.round(x + (target.x + target.width / 2 - x) * p - size / 2),
+    y: Math.round(y + (target.y + 25 - y) * p - size / 2),
+    width: size, height: size,
+    opacity: Math.min(1, (1 - progress) / .24),
+  };
+}
+
+export function chevronPixels(white: boolean, scale: 1 | 2) {
+  const width = 18 * scale;
+  const data = new Uint8Array(width * width * 4);
+  for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
+    const dx = Math.abs((x + .5) / scale - 9);
+    const dy = (y + .5) / scale - 11.5;
+    const t = Math.max(0, Math.min(5, (dx - dy) / 2));
+    const a = Math.round(255 * Math.max(0, Math.min(1, .5 + scale * (1.05 - Math.hypot(dx - t, dy + t)))));
+    const ink = white ? a : 0;
+    data.set([ink, ink, ink, a], (y * width + x) * 4);
+  }
+  return data;
 }

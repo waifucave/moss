@@ -205,7 +205,7 @@ object SampleData {
 
     /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
-        EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Projects/site\"", first = ago(600), at = ago(120)),
+        EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Code/site\"", first = ago(600), at = ago(120)),
         EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
         EngineNotice("n1", "A file was moved aside because another environment changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
     )
@@ -400,7 +400,7 @@ object SampleData {
             issuedAt = ago(600), expiresAt = now + 900_000, hash = "b".repeat(64),
             fields = linkedMapOf(
                 "title" to SealedValue.Text("Delete a folder?"),
-                "what" to SealedValue.Text("MOSS Code wants to remove the old form folder from the project."),
+                "what" to SealedValue.Text("MOSS Code wants to remove the old form folder."),
                 "paths" to SealedValue.ListOf(listOf("src/settings/old-form/", "src/settings/old-form.test.ts")),
                 "computer" to SealedValue.Text(computerName),
                 "reason" to SealedValue.Text("The settings page no longer uses it."),
@@ -424,8 +424,8 @@ object SampleData {
     )
 
     val backends: List<AgentBackend> = listOf(
-        AgentBackend("moss-code", "MOSS Code"), AgentBackend("claude-code", "Claude Code"),
-        AgentBackend("codex", "Codex"), AgentBackend("gemini", "Gemini"), AgentBackend("opencode", "OpenCode"),
+        AgentBackend("moss-code", "MOSS Code", true), AgentBackend("claude-code", "Claude Code", true),
+        AgentBackend("codex", "Codex", true), AgentBackend("gemini", "Gemini", true), AgentBackend("opencode", "OpenCode", true),
     )
 
     /** A model with six efforts, the last "persistent": what the slider's six stops show. */

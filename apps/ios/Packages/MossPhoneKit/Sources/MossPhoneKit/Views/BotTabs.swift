@@ -122,7 +122,7 @@ private struct BotFiles: View {
         .task(id: model.loaded) {
             if model.loaded && model.hasEarlier && replies.isEmpty && !scanned { await scan() }
         }
-        .phoneListBar()
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $share) { ShareSheet(url: $0.url) }

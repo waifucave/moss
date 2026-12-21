@@ -277,7 +277,7 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     always: "Always allow: find and rsync for Alpha on Studio only, inside ~/projects/garden-planner and ~/backups/garden-planner.",
     computer: "Studio",
     risk: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed",
-    reason: "The safety reviewer asks because the command removes files and a delete in the backup folder cannot be undone. It touches every folder under the project except node_modules, so it may remove files you keep there on purpose, such as notes, exports and a local copy of the data. Review the paths before you allow it.",
+    reason: "The safety reviewer asks because the command removes files and a delete in the backup folder cannot be undone. It touches every subfolder here except node_modules, so it may remove files you keep there on purpose, such as notes, exports and a local copy of the data. Review the paths before you allow it.",
     expires: "Waits for your answer",
   },
   [THIRD_CARD]: {
@@ -287,7 +287,7 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     command: "rm -rf build/ .cache/old-builds/",
     always: "Always allow: rm for Alpha on Studio only.",
     computer: "Studio",
-    risk: "Deletes 4.2 GB in the project folder",
+    risk: "Deletes 4.2 GB in the working folder",
     reason: "The safety reviewer asks because the command deletes files and cannot be undone.",
     expires: "Waits for your answer",
   },
@@ -677,3 +677,29 @@ export const VISUAL_FALLBACK: ConversationItem[] = [
   user(at(0, 10, 2), "Show me a map of the coast."),
   bot(at(0, 10, 3), ["I can't draw a map here, so here is the program as written:", "", openuiBlock(`root = Card([map])\nmap = CoastMap("Brittany", 12)`), "", "The towns, north to south: Saint-Malo, Dinard, Erquy."].join("\n")),
 ];
+
+// Both gallery appearances use these same live programs, including bound selections.
+export const REPLY_REPORT = `root = Card([title, summary, note, Separator(), forecast, rows, prices])
+title = CardHeader("A weekend on the coast", "Friday to Sunday · two guests")
+summary = Stack([Stat("Stay", "€320"), Stat("Train", "€84"), Stat("Total", "€404")], "row")
+note = TextContent("The **morning train** leaves time for lunch. [Timetable](https://example.org)")
+forecast = Callout("Pack a jacket", "The wind picks up on Sunday.", "info")
+rows = List([ListItem("Harbour walk", "Friday · 4 pm"), ListItem("See the island route", "Saturday · 10 am", @ToAssistant("Island route"))])
+prices = Table(["Room", "Nights", "Total"], [["Garden", 2, 320], ["Sea view", 2, 380]])`;
+
+export const REPLY_CHARTS = `root = Card([sun, wind])
+sun = BarChart(["Fri", "Sat", "Sun"], [Series("Sunshine", [6, 9, 5])], "Hours of sun")
+wind = LineChart(["Fri", "Sat", "Sun"], [Series("Wind", [12, 16, 24])], "Wind speed (km/h)")`;
+
+export const REPLY_CHOICES = `$room = "garden"
+$extras = ["breakfast"]
+$nights = 2
+$guests = "two"
+root = Card([CardHeader("Plan your stay"), request])
+request = Form("Stay", [name, guests, room, extras, nights, notes], Buttons([Button("Update plan", null, "primary"), Button("Show alternatives", null, "secondary")]))
+name = FormControl("Name", Input("name", "Guest name"))
+guests = FormControl("Guests", Select("guests", [Option("one", "One"), Option("two", "Two")], "Guests", $guests))
+room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")], $room))
+extras = FormControl("Extras", CheckBoxGroup("extras", [Option("breakfast", "Breakfast"), Option("bike", "Bike hire")], $extras))
+nights = FormControl("Nights", Slider("nights", 1, 5, 1, $nights))
+notes = FormControl("Notes", TextArea("notes", "Any special requests?"), "Optional")`;

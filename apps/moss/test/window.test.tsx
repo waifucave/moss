@@ -204,7 +204,7 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("every face has its mood in words beside it", async () => {
+  test("every list face has its mood in words beside it", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     for (const row of r.container.querySelectorAll("[data-bot-row]")) {
       expect(row.querySelector("canvas[data-face]")).not.toBeNull();
@@ -232,25 +232,32 @@ describe("MOSS's window", () => {
     r.unmount();
     const idle = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }] }), page);
     expect(idle.container.querySelector("[data-status-line]")).toBeNull();
+    const header = idle.container.querySelector(".conversation__head")!;
+    expect(header.querySelector(".conversation__capsule h1")?.textContent).toBe("Juniper");
+    expect(header.querySelector("canvas[data-mood=idle]")?.getAttribute("style")).toContain("56px");
+    expect(header.querySelector("[data-mood-words]")).toBeNull();
     idle.unmount();
   });
 
   test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
     viewTo = [];
-    const current = (mood: "thinking" | "asking" | "working" | "done" | "asleep") => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
+    const moods = ["thinking", "asking", "working", "done", "asleep", "idle", "listening", "stuck"] as const;
+    const current = (mood: typeof moods[number]) => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
     const r = await draw(current("thinking"), { bot: "juniper", hasMore: false, messages: [] });
-    for (const mood of ["thinking", "asking", "working", "done", "asleep"] as const) {
+    for (const mood of moods) {
       await act(async () => { for (const f of viewTo) f(current(mood)); });
       const face = `canvas[data-face="Juniper"][data-pin-shape="cup"][data-pin-color="violet"][data-mood="${mood}"]`;
       for (const place of ["[data-bot-row=juniper]", ".conversation__head"]) expect(r.container.querySelector(`${place} ${face}`)).not.toBeNull();
-      if (mood === "done" || mood === "asleep") expect(r.container.querySelector("[data-status-line]")).toBeNull();
+      expect(r.container.querySelector(".conversation__who")?.textContent).toBe("Juniper");
+      expect(r.container.querySelector("[data-bot-row=juniper] [data-mood-words]")?.textContent).toBeTruthy();
+      if (mood === "done" || mood === "asleep" || mood === "idle" || mood === "listening" || mood === "stuck") expect(r.container.querySelector("[data-status-line]")).toBeNull();
       else if (mood === "asking") expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
       else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-turn-dots]")).not.toBeNull();
     }
     r.unmount();
   });
 
-  test("reading history keeps the scroll position until a jump or the person's own message", async () => {
+  test("reading history keeps the scroll position while replies arrive, with no jump button; the person's own message goes to the end", async () => {
     messageTo = []; viewTo = [];
     const current = (mood: "idle" | "thinking") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
     const r = await draw(current("idle"), { bot: "juniper", hasMore: false, messages: [] });
@@ -260,27 +267,20 @@ describe("MOSS's window", () => {
       clientHeight: { value: 500 }, scrollHeight: { value: 2000 },
       scrollTop: { get: () => top, set: (y: number) => { top = Math.min(y, 1500); } },
     });
-    const button = () => r.container.querySelector<HTMLButtonElement>("[data-jump]");
     const send = async (id: string, from: "bot" | "user") => {
       await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
     };
     fireEvent.scroll(log);
     top = 800;
     fireEvent.scroll(log);
-    expect(button()?.dataset.jump).toBe("end");
+    // No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
+    expect(r.container.querySelector("[data-jump]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(current("thinking")); });
-    expect(button()?.querySelector("[data-turn-dots]")).toBeTruthy();
     await send("a1", "bot");
     expect(top).toBe(800);
-    expect(button()?.textContent).toBe("Answer");
-    fireEvent.click(button()!);
-    expect(top).toBe(1500);
-    expect(button()).toBeNull();
-    top = 900;
-    fireEvent.scroll(log);
+    expect(r.container.querySelector("[data-jump]")).toBeNull();
     await send("u1", "user");
     expect(top).toBe(1500);
-    expect(button()).toBeNull();
     r.unmount();
   });
 
@@ -1080,13 +1080,14 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     r.unmount();
   });
 
-  test("a card wears the bot's face colour: its pinned colour by name; a colour pinned as a hex is none of the ten names, so the card stays neutral", async () => {
+  test("a card wears the bot's face colour: a named colour, a custom pin with readable ink, or its generated colour", async () => {
     const withFace = (color: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false, face: { color } }] });
     const named = await draw(withFace("coral"), reply());
     expect(named.container.querySelector(".cl-conv-ui")?.getAttribute("data-accent")).toBe("coral");
     named.unmount();
     const custom = await draw(withFace("#336699"), reply());
-    expect(custom.container.querySelector(".cl-conv-ui")?.hasAttribute("data-accent")).toBe(false);
+    expect(custom.container.querySelector(".cl-conv-ui")?.getAttribute("data-accent")).toBe("#336699");
+    expect(custom.container.querySelector(".cl-conv-ui")?.getAttribute("data-ink")).toBe("#FFFFFF");
     custom.unmount();
     const own = await draw(IDLE(), reply());
     expect(own.container.querySelector(".cl-conv-ui")?.getAttribute("data-accent")).toMatch(/^(gold|coral|sky|mint|violet|lagoon|lime|orchid|ember|iris)$/);
@@ -1173,7 +1174,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
 
 test("the menu composer sends to the selected bot through the conversation bridge", async () => {
   const { MenuPanel } = await import("../src/window/MenuPanel");
-  const api = stub(view(), { bot: "kite", hasMore: false, messages: [] });
+  const api = stub(view(), { bot: "kite", hasMore: false, messages: [{ id: "1", from: "bot", text: "An earlier answer", at: Date.now() }] });
   const calls: string[] = [];
   api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
   api.send = async (id, text) => { calls.push(id, text); return { ok: true }; };
@@ -1183,6 +1184,11 @@ test("the menu composer sends to the selected bot through the conversation bridg
   const find = (selector: string) => r.container.querySelector<HTMLElement>(selector)!;
   try {
     expect(find(".menu-name").textContent).toBe("Juniper");
+    // The panel is for sending: no messages are drawn in it, only the composer.
+    expect(r.container.querySelector(".bubble")).toBeNull();
+    expect(r.container.textContent).not.toContain("An earlier answer");
+    expect(find("textarea")).not.toBeNull();
+    expect(find(".messages").style.display).toBe("none");
     await act(async () => { fireEvent.click(find(".menu-name")); });
     await act(async () => { fireEvent.click(find(".menu-bots button:last-child")); });
     expect(find(".menu-name").textContent).toBe("Kite");

@@ -16,7 +16,7 @@ Each bot starts with a shape and two eyes. When you make a bot, its name sets fo
 | **Eyes** | Round, Tall, Dots, Calm |
 | **Temper** | Steady, Restless, Slow, Bright: how lively the face is |
 
-MOSS, the bot you start with, is the coral tile with round eyes, the same face as the app's icon.
+You can give the first bot a name and a look during setup.
 
 The faces are alive: they blink and look about. With your system's *reduce motion* setting on, they move less, with no jumps or turns.
 
@@ -25,7 +25,7 @@ The faces are alive: they blink and look about. With your system's *reduce motio
 - **On macOS, Windows or Linux**, right-click the bot in MOSS, open its settings and choose **Face**.
 - **On iPhone or Android**, open the bot’s conversation in MOSS. Press and hold its face at the top.
 
-Choose a shape, colour, pair of eyes and temper. **Material** changes the finish. **Flat** gives you a solid colour. **Glow** adds light and shading. You can also pick the material when you make a bot on the desktop. Renaming a bot keeps its look.
+Choose a shape, colour, pair of eyes and temper. **Material** changes the finish. Try **Flat**, **Glow**, **Clay**, **Glass** or **Fold** and compare the previews. All five are available on desktop, iPhone and Android. Renaming a bot keeps its look.
 
 ## Moods
 

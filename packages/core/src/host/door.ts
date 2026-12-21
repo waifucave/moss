@@ -75,7 +75,7 @@ export interface HostDoorDeps {
   /** What is mid-work now, for "quit everything". */
   midWork(): MidWork;
   /** Opens MOSS or MOSS Code: shows its window if it runs, else starts it through the OS. */
-  openApp(program: "moss" | "code"): Promise<void>;
+  openApp(program: "moss" | "code", target?: { session: string } | { newSession: true }): Promise<void>;
   /** Stops the host, both apps and the engine (after the answer to the click has gone). */
   quitEverything(): void;
   /** Where the bots are shown now (lane BT's switch); default `moss`, the rule after the bots have left MOSS Code. */
@@ -216,7 +216,10 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       // confirmed (or has not said ready).
       if (host?.connId !== conn.connId) throw new MossRpcError(ERR.RETRY, "the host says it is ready first");
       if (p.action === "open-moss" || p.action === "open-code") {
-        await deps.openApp(p.action === "open-moss" ? "moss" : "code");
+        if (p.action === "open-moss") await deps.openApp("moss");
+        else if (p.session) await deps.openApp("code", { session: p.session });
+        else if (p.newSession) await deps.openApp("code", { newSession: true });
+        else await deps.openApp("code");
         return { done: true };
       }
       const working = deps.midWork();

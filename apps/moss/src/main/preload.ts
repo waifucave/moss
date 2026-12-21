@@ -48,7 +48,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and
   // follows main's word after.
   const markMaterial = (material: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy"); };
+    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic"); };
     if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
   };
   markMaterial(ipcRenderer.sendSync("moss:material"));
@@ -95,6 +95,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     closePicture: (id) => ipcRenderer.send("moss:picture-close", { id }),
     onPictureFrame: (fn) => listen<[PictureFrameView]>("moss:picture-frame", fn),
     cardFrame: (cardId) => ipcRenderer.invoke("moss:card-frame", { cardId }),
+    onCardPaint: (fn) => listen<[string]>("moss:card-painted", fn),
     onCardHeight: (fn) => listen<[string, number]>("moss:card-height", fn),
     onCardSaid: (fn) => listen<[string, string]>("moss:card-said", fn),
     talk: (phase) => ipcRenderer.send("moss:talk", { phase }),
@@ -179,6 +180,15 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // A sealed frame's page: the token is its own (a single-use channel MOSS's store minted), and its answer goes back
   // through MOSS's main process's own press path (press.ts), signed there with MOSS's answer key.
   const token = new URLSearchParams(location.search).get("token") ?? "";
+  // The frame can finish loading before Chromium paints any of its content.
+  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes.includes("paint")) {
+    const paint = new PerformanceObserver(entries => {
+      if (!entries.getEntriesByName("first-contentful-paint").length) return;
+      paint.disconnect();
+      ipcRenderer.send("moss:sealed-painted", { token });
+    });
+    paint.observe({ type: "paint", buffered: true });
+  }
   contextBridge.exposeInMainWorld("mossSealed", {
     answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
     visible: (visible: boolean) => void ipcRenderer.send("moss:sealed-visible", { token, visible }),

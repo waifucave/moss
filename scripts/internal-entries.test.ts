@@ -10,7 +10,7 @@ const ROOT = join(import.meta.dir, "..");
 /** The entries main.ts routes today, as a snapshot compared for equality: a new or removed route fails here until it is decided on purpose. */
 const EXPECTED_ROUTES = [
   "__automation-worker", "__bundled-manifest", "__dev-keychain-adopt", "__embedded-probe", "__fd-receiver-probe", "__fetch-probe", "__ffi-probe",
-  "__host-bundles", "__host-code-adapter-probe", "__host-env-lazy-probe", "__keychain-ffi-probe", "__linux-bus-relay", "__linux-sandbox-shim",
+  "__host-bundles", "__host-code-adapter-probe", "__host-env-lazy-probe", "__keychain-ffi-probe", "__linux-bus-relay", "__linux-confine", "__linux-sandbox-shim",
   "__runtime-state-probe", "__runtime-workflow-worker", "__runtimes-probe", "__verify-feed", "__worker-entry-probe", "__workflow-worker", "bridge",
   "code-agent", "hook-shim",
 ];

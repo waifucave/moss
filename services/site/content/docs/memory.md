@@ -7,7 +7,7 @@ description: Each bot keeps notes for itself in a memory folder of its own, as o
 
 ## A bot's memory
 
-Each bot keeps notes for itself in a memory folder of its own. At its top is an index, `MEMORY.md`, which the bot keeps up to date and which links to its other memory files. A bot remembers what you tell it to, and what it decides is worth keeping: your preferences, the people and projects it works with, how a job went last time.
+Each bot keeps notes for itself in a memory folder of its own. At its top is an index, `MEMORY.md`, which the bot keeps up to date and which links to its other memory files. A bot remembers what you tell it to, and what it decides is worth keeping: your preferences, the people it works with and the work you share, how a job went last time.
 
 There is no special memory tool. The bot reads and writes its memory files with the same file tools it uses for anything else, and its instructions tell it where they are.
 
@@ -21,7 +21,7 @@ Open the bot's settings and its **Memory** tab: every file the bot keeps, with i
 
 ## MOSS Code's memory
 
-MOSS Code's dispatch session, where you hand out work to coding agents, has a memory of its own. At most every two hours, once enough has happened, MOSS reads the recent conversation there and turns it into a few memory files: lasting things such as your preferences, your projects and the decisions made, never a copy of what was said. It is told never to keep secrets, keys or passwords, and when you ask it to forget something, it deletes it and doesn't write it again.
+MOSS Code's dispatch session, where you hand out work to coding agents, has a memory of its own. At most every two hours, once enough has happened, MOSS reads the recent conversation there and turns it into a few memory files: lasting things such as your preferences, your work and the decisions made, never a copy of what was said. It is told never to keep secrets, keys or passwords, and when you ask it to forget something, it deletes it and doesn't write it again.
 
 These files are in `~/.moss/memory/`. MOSS keeps a record of which of them changed and when, in `~/.moss/memory/audit.jsonl`, never what one says. Writing them uses your model provider. [What leaves your environment](/docs/privacy/#your-model-provider) says how much it reads at a time.
 

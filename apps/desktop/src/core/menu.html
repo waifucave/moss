@@ -2,18 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><title>MOSS Code</title>
 <link rel="stylesheet" href="panel.css"><link rel="stylesheet" href="menu.css"></head>
 <body><main class="menu-bar-panel" id="panel">
-  <button id="open" class="menu-full icon-button" aria-label="Open MOSS Code"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
+  <button id="new" class="menu-full icon-button" aria-label="New session"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg></button>
   <div class="menu-face"><img id="shard" width="36" height="36" alt=""></div>
   <span class="menu-name">MOSS Code</span>
-  <div class="menu-field">
-    <div id="running" aria-label="Running sessions" role="group"></div>
-    <div class="options">
-      <select aria-label="Coding agent" id="agent"></select>
-      <button id="folder" aria-label="Choose session folder">Choose folder</button>
-    </div>
-    <div role="status" id="notice"></div>
-    <form class="composer__box"><textarea aria-label="New session prompt" rows="1" maxlength="100000" placeholder="Start a session" autofocus></textarea>
-      <button class="send" disabled aria-label="Start session"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
-    </form>
-  </div>
+  <div id="running" aria-label="Sessions" role="group"></div>
+  <div role="status" id="notice"></div>
 </main><script type="module" src="menu.js"></script></body></html>

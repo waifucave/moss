@@ -12,7 +12,13 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls
-    @State private var headerEdge = TranscriptHeaderEdge()
+    @State private var edges = TranscriptEdges()
+    @Environment(\.colorScheme) private var scheme
+    private struct Portrait: Equatable {
+        let look: String
+        let dark: Bool
+    }
+    @State private var headerPose: (Portrait, FaceAnimator.Frame)?
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
@@ -23,7 +29,6 @@ public struct ConversationScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
     @State private var endVisible = false
-    @State private var composerHeight: CGFloat = 0
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
@@ -68,6 +73,7 @@ public struct ConversationScreen: View {
     public var body: some View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
+        let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
@@ -94,9 +100,13 @@ public struct ConversationScreen: View {
                     ForEach(Array(model.messages.enumerated()), id: \.element.id) { i, m in
                         let prev = i > 0 ? model.messages[i - 1] : nil
                         let divider = prev == nil || m.at - (prev?.at ?? 0) > 30 * 60_000
+                        let followsSeen = seenID != nil && prev?.id == seenID
                         if divider {
-                            Text(TimeText.divider(at: m.at, now: nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)))
-                                .font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            let now = nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)
+                            let chat = model.kind == .bot
+                            Text(chat ? TimeText.chatDivider(at: m.at, now: now) : TimeText.divider(at: m.at, now: now))
+                                .font(chat ? .caption : .footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity)
+                                .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
                                 .accessibilityAddTraits(.isHeader)
                         }
                         MessageRow(message: m, botName: speaker,
@@ -112,7 +122,7 @@ public struct ConversationScreen: View {
                                 if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                             }
                             #endif
-                            .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role))
+                            .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                         if m.id == lastAnswer, !m.text.isEmpty {
                             CodeAnswerActions(message: m)
                         }
@@ -130,7 +140,7 @@ public struct ConversationScreen: View {
                         HStack {
                             ThinkingDots()
                                 .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
-                                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                             Spacer()
                         }
                         .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
@@ -155,16 +165,27 @@ public struct ConversationScreen: View {
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
-                .background { TranscriptPan(edge: headerEdge).allowsHitTesting(false) }
+                .background { TranscriptPan(edge: edges).allowsHitTesting(false) }
                 .cardContent()
             }
             .accessibilityIdentifier("conversation-transcript")
             .safeAreaBar(edge: .top, spacing: 0) {
-                ChatHeader(bar: BotTopBar(bot: topBot, session: sessionControls,
-                    waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                    working: model.turnLine != nil, edge: headerEdge, mood: botMood,
-                    onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                    siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                VStack(spacing: 0) {
+                    ChatHeader(bar: BotTopBar(bot: topBot,
+                        portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
+                        waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
+                        working: model.turnLine != nil, edge: edges, mood: botMood,
+                        onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                    if let controls = sessionControls, let project = controls.row.codingProject {
+                        ProjectMembers(project: project, controls: controls, cards: cards)
+                    }
+                }
+                .background {
+                    if sessionControls?.row.codingProject != nil {
+                        Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    }
+                }
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             }
@@ -189,7 +210,6 @@ public struct ConversationScreen: View {
                     if end { unseenAnswer = false }
                 }
             }
-            // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
@@ -226,6 +246,10 @@ public struct ConversationScreen: View {
                     unseenAnswer = true
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                // The keyboard can finish resizing after the scroll view applies its size-change anchor.
+                if followsEnd && !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
             }
@@ -244,65 +268,72 @@ public struct ConversationScreen: View {
                     proxy.scrollTo(id, anchor: .top)
                 }
             }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            PhoneBar {
-                VStack(spacing: 6) {
-                    if let e = model.errorText {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
-                            Text(e).font(.footnote).foregroundStyle(Theme.subtle)
-                            Spacer(minLength: 0)
-                            if model.failedSend != nil {
-                                // The button's own ink, not the line's grey: it is the thing to press.
-                                Button("Retry") { Task { await model.retry() } }
-                                    .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
-                                    .frame(minHeight: 44)
+            // Inset the resting position while keeping the full scroll surface behind the glass.
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    if !atEnd, !endVisible, model.loaded, cards.loaded {
+                        JumpToEnd(kind: jumpKind) {
+                            leftInitialPosition = true
+                            atEnd = true; unseenAnswer = false
+                            withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
+                        }
+                        .padding(.bottom, 8)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+                    PhoneBar {
+                        VStack(spacing: 6) {
+                            if let e = model.errorText {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
+                                    Text(e).font(.footnote).foregroundStyle(Theme.subtle)
+                                    Spacer(minLength: 0)
+                                    if model.failedSend != nil {
+                                        // The button's own ink, not the line's grey: it is the thing to press.
+                                        Button("Retry") { Task { await model.retry() } }
+                                            .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
+                                            .frame(minHeight: 44)
+                                    }
+                                }
+                                .padding(.horizontal, 20)
+                            }
+                            if model.gone {
+                                // Deleted on the computer: nothing to send to.
+                                EmptyView()
+                            } else if let q = model.question {
+                                // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
+                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                                     onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                    // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
+                                    .id(q.callId)
+                            } else {
+                                ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
                             }
                         }
-                        .padding(.horizontal, 20)
-                    }
-                    if model.gone {
-                        // Deleted on the computer: nothing to send to.
-                        EmptyView()
-                    } else if let q = model.question {
-                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
-                        QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                             onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
-                            // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
-                            .id(q.callId)
-                    } else {
-                        ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
+                        .accessibilityElement(children: .contain)
+                        // Keep VoiceOver on the actual bar after the multiline editor folds.
+                        .contentShape(.accessibility, Rectangle())
+                        .accessibilityIdentifier("chrome-composer")
+                        .railBaseline("bottom")
+                        #if DEBUG
+                        .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
+                        #endif
                     }
                 }
-                // Nothing of our own behind the composer: the system's soft bottom edge effect softens what passes under it.
-                // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
-                // design (its own elements are audited like any other).
-                .accessibilityElement(children: .contain)
-                // Keep VoiceOver on the actual bar after the multiline editor folds.
-                .contentShape(.accessibility, Rectangle())
-                .accessibilityIdentifier("chrome-composer")
-                .railBaseline("bottom")
-                #if DEBUG
-                .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
-                #endif
+                .environment(\.transcriptEdges, edges)
             }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
-        }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
-            // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
-            // bot thinks, "Answer" once its answer is ready.
-            .overlay(alignment: .bottom) {
-                if !atEnd, !endVisible, model.loaded, cards.loaded {
-                    JumpToEnd(kind: jumpKind) {
-                        leftInitialPosition = true
-                        atEnd = true; unseenAnswer = false
-                        withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
-                    }
-                    .padding(.bottom, composerHeight + 10)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
+          // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.
+          .ignoresSafeArea(.container, edges: .vertical)
+          .animation(movement, value: atEnd)
+        }
+        // The scroll edge may recreate its content as the keyboard or reading position changes.
+        // Keep a first pose on the conversation so the replacement face can paint immediately.
+        .task(id: portrait) {
+            guard let portrait, let bot = topBot, headerPose?.0 != portrait else { return }
+            if let pose = await FaceAnimator.shared.portrait(name: bot.name, face: bot.face, look: portrait.look,
+                    mood: botMood.rawValue, dark: portrait.dark, size: BotTopBar.faceSize), !Task.isCancelled {
+                headerPose = (portrait, pose)
             }
-            .animation(movement, value: atEnd)
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
@@ -413,7 +444,7 @@ enum ReplyStyle: Equatable {
     case bubbles, fullWidth
     var hasBubble: Bool { self == .bubbles }
     /// The room between the conversation and the screen's edges: the 72 px inset at 3× aligns answers with the resting pill.
-    var sideMargin: CGFloat { self == .bubbles ? ComposerMetrics.side : 24 }
+    var sideMargin: CGFloat { ComposerMetrics.chatSide }
     /// MOSS Code's sessions run full width; a bot's conversation keeps its bubbles.
     static func of(_ kind: ConversationKind) -> ReplyStyle { kind == .codingSession ? .fullWidth : .bubbles }
 }
@@ -423,12 +454,15 @@ extension EnvironmentValues {
 enum ChatRhythm {
     static let sameSpeaker: CGFloat = 4
     static let endGap: CGFloat = 16
-    static let horizontal: CGFloat = 15
-    static let vertical: CGFloat = 11
+    static let radius: CGFloat = 24
+    static let horizontal: CGFloat = 16
+    static let vertical: CGFloat = 13
 
     /// The stack supplies four points. A note separates groups without taking a turn.
-    static func extra(after previous: MessageRole?, before next: MessageRole) -> CGFloat {
+    static func extra(after previous: MessageRole?, before next: MessageRole, followsSeen: Bool = false) -> CGFloat {
         guard let previous else { return 0 }
+        // The receipt already occupies 19 points of the 24-point gap.
+        if followsSeen && next == .bot { return 1 }
         if previous == .note || next == .note { return 4 }
         return (previous == .user) == (next == .user) ? 0 : 12
     }
@@ -447,12 +481,13 @@ enum ChatRhythm {
 private struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
     let wide: Bool
+    var horizontal = ChatRhythm.horizontal
     @Environment(\.pageBounds) private var bounds
     func body(content: Content) -> some View {
         if style.hasBubble {
-            content.padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.68, alignment: .leading)
+            content.padding(.horizontal, horizontal).padding(.vertical, ChatRhythm.vertical)
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+                .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
             content.padding(.vertical, 4)
         }
@@ -465,7 +500,7 @@ private struct BubbleColumn: ViewModifier {
     @Environment(\.replyStyle) private var style
     func body(content: Content) -> some View {
         if outgoing {
-            let gutter = style.hasBubble && !bounds.isEmpty ? max(0, bounds.width * 0.29 - 2 * style.sideMargin) : 64
+            let gutter = style.hasBubble && !bounds.isEmpty ? max(0, bounds.width * 0.30 - 2 * style.sideMargin) : 64
             HStack(spacing: 0) { Spacer(minLength: gutter); content }
         } else {
             content
@@ -513,14 +548,17 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A reply with interface: its prose in bubbles and each `openui-lang` block in its own slot outside them, in order.
-    /// VoiceOver reads each bubble as one element (the first led by who says it) and enters each block's controls.
+    /// One message surface for prose and controls. Attachments stay outside it.
+    /// VoiceOver still reaches each control separately in reading order.
     private func drawnReply(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext) -> some View {
         let firstProse = segments.firstIndex { if case .prose = $0 { return true }; return false }
         let nested = nestedFence
-        return VStack(alignment: .leading, spacing: 8) {
+        // Keep the full-width interactive region, with the same inner text
+        // inset as its neighbouring paragraphs.
+        let inset = style.hasBubble ? ChatRhythm.horizontal : 0
+        let answer = VStack(alignment: .leading, spacing: 12) {
             if firstProse == nil, let title = message.title {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true).padding(.horizontal, inset)
             }
             ForEach(segments.indices, id: \.self) { i in
                 switch segments[i] {
@@ -532,11 +570,14 @@ struct MessageRow: View {
                         MarkdownText(blocks: blocks, speaker: i == firstProse ? (message.title ?? botName) : nil, readAsOne: true,
                                      renderFence: nested).hugging(style.hasBubble).tint(Theme.link)
                     }
-                    .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(blocks)))
+                    .padding(.horizontal, inset)
                 case .visual(let code, let block):
-                    visualSlot(code: code, block: block, messageID: message.id, context: context)
+                    visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
                 }
             }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            answer.modifier(ReplyBubble(style: style, wide: true, horizontal: 0))
             if let f = message.file { FileCard(file: f) }
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
         }
@@ -555,11 +596,12 @@ struct MessageRow: View {
                 }
                 if let quote = parts.quote { QuoteStrip(text: quote) }
                 Text(parts.body)
-                    .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
+                    .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
+                    .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
                     // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has);
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent == nil ? Theme.userBubbleText : CardPalette.ink)
-                    .background(visual?.accent.map { CardPalette.color($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(visual?.accent.map { CardPalette.color($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
@@ -583,9 +625,9 @@ struct MessageRow: View {
                         Text(verbatim: line).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 11)
+                .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
                 Text(message.text).font(.footnote).foregroundStyle(Theme.subtle)
@@ -799,6 +841,7 @@ struct AskedQuestionRow: View {
 
 /// The bubble’s accessibility label reads the same status, once. Only a fault uses the danger colour.
 struct DeliveryMarkView: View {
+    @Environment(\.colorScheme) private var scheme
     let mark: Delivery
     var body: some View {
         Group {
@@ -807,10 +850,10 @@ struct DeliveryMarkView: View {
                 // Text concatenation keeps one line that wraps as one; the danger tone is on the words only.
                 Text(word).foregroundColor(Color(uiColor: .systemRed)) + Text(mark.detail.map { ": \($0)" } ?? "").foregroundColor(Theme.subtle)
             } else {
-                Text(mark.label).foregroundStyle(Theme.subtle)
+                Text(mark.label).foregroundStyle(mark == .taken && scheme == .dark ? Color(uiColor: .systemGray) : Theme.subtle)
             }
         }
-        .font(.caption2)
+        .font(mark == .taken ? .caption.weight(.medium) : .caption2)
         .multilineTextAlignment(.trailing)
         .accessibilityHidden(true)
     }

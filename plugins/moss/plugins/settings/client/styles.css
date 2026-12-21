@@ -769,3 +769,63 @@
 .cl-settings__join .cl-settings__input { min-width: 0; }
 .cl-settings.cl-settings__join { height:min(520px,100%); }
 .cl-settings__join .cl-settings__pairing { flex:1; overflow:auto; }
+
+/* Only app settings fill the window. A bot's panel keeps its header and dividers. */
+.cl-settings[data-app-settings] {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-app-settings] .cl-settings__nav {
+  width: clamp(184px, 26%, 272px);
+  padding: var(--moss-space-m);
+}
+
+.cl-settings__back {
+  flex: none;
+  justify-content: flex-start;
+  gap: var(--moss-space-m);
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--moss-color-text);
+}
+
+[data-app-settings] .cl-settings__search {
+  height: 32px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-round);
+  background: transparent;
+}
+
+[data-app-settings] .cl-settings__sections {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cl-settings__group {
+  margin: var(--moss-space-l) 10px var(--moss-space-s);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+li:first-child > .cl-settings__group {
+  margin-top: var(--moss-space-xs);
+}
+
+[data-app-settings] .cl-settings__section > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+[data-app-settings] .cl-settings__page {
+  padding: var(--moss-space-xl) max(var(--moss-space-l), calc((100% - 1032px) / 2));
+}

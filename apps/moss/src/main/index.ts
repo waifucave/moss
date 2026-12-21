@@ -4,9 +4,9 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
-import { hostname } from "node:os";
+import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
@@ -19,7 +19,7 @@ import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/m
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
@@ -38,11 +38,11 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
-import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, type AppIconChoice } from "./app-icon";
+import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, systemAppIcon, type AppIconChoice } from "./app-icon";
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
-import { answerPress, cardHeight, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
+import { answerPress, CardFrameHeights, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
 import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
@@ -80,29 +80,40 @@ function appIconSettingPath(): string {
 }
 let appIconChoice: AppIconChoice = "auto";
 let appIconLoaded = false;
+// A deliberate family selection (including rotation) overrides the system
+// icon. A fresh install keeps Apple's native clear and tinted variants.
+let appIconChosen = false;
 
 /** The stored choice, read once (after the userData override above has run, so tests and dev read their own). */
 function loadedAppIconChoice(): AppIconChoice {
   if (!appIconLoaded) {
     appIconLoaded = true;
-    try { appIconChoice = parseAppIconSetting(readFileSync(appIconSettingPath(), "utf8")); } catch { appIconChoice = "auto"; }
+    try { appIconChoice = parseAppIconSetting(readFileSync(appIconSettingPath(), "utf8")); appIconChosen = true; } catch { appIconChoice = "auto"; }
   }
   return appIconChoice;
 }
 let appIconCurrent: number | undefined;
 
 function applyAppIcon(): void {
-  if (headless || devIcon.dock !== undefined || devIcon.window !== undefined) return;
-  appIconCurrent = shownAppIcon(loadedAppIconChoice(), appIconCurrent, Math.random);
-  const file = appIconFile(appIconCurrent, nativeTheme.shouldUseDarkColors);
+  if (headless || devIcon.window !== undefined) return;
+  const choice = loadedAppIconChoice();
+  const mac = process.platform === "darwin";
+  if (mac && systemAppIcon(app.isPackaged, process.getSystemVersion(), appIconChosen)) return;
+  appIconCurrent = devIcon.dock !== undefined && !appIconChosen ? 1 : shownAppIcon(choice, appIconCurrent, Math.random);
+  const dark = mac ? systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark" : nativeTheme.shouldUseDarkColors;
+  const file = appIconFile(appIconCurrent, dark);
   const path = appIconDirs(app.getAppPath()).map((d) => join(d, file)).find((f) => existsSync(f));
-  if (path === undefined) return;
-  if (process.platform === "darwin") app.dock?.setIcon(path);
+  if (path === undefined) {
+    if (devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
+    return;
+  }
+  if (mac) app.dock?.setIcon(path);
   else if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.setIcon(path);
 }
 
 function rotateAppIcon(): void {
   if (loadedAppIconChoice() !== "auto") return;
+  if (process.platform === "darwin" && !appIconChosen && (devIcon.dock !== undefined || systemAppIcon(app.isPackaged, process.getSystemVersion(), false))) return;
   appIconCurrent = nextAppIcon(appIconCurrent, Math.random);
   applyAppIcon();
 }
@@ -551,8 +562,8 @@ async function openWindow(): Promise<BrowserWindow> {
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
   const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
-  // A real visible macOS window has the sidebar material behind its list and bars (the test build's glass seam stands one in, below).
-  const material = materialOf({ platform: process.platform, headless, offscreen });
+  // A supported visible window has the system material behind its list (the test build's glass seam stands one in, below).
+  const material = materialOf({ platform: process.platform, headless, offscreen, release: osRelease() });
   windowMaterial = material;
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: devCopyTitle(identity.productName, devCopy),
@@ -576,11 +587,9 @@ async function openWindow(): Promise<BrowserWindow> {
   win.on("show", () => { if (headless) log("window: shown while headless"); });
   if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
   else applyAppIcon();
-  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
+  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept (no line drawn in the window: the owner, 2026-12-20, "remove this bottom strip").
   if (devCopy?.mark !== undefined) {
     win.on("page-title-updated", (event) => event.preventDefault());
-    const line = devCopyTitle(identity.productName, devCopy);
-    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
   }
   await win.loadURL(`${APP_SCHEME}://app/index.html`);
   return win;
@@ -681,7 +690,7 @@ function applyTheme(theme: "light" | "dark" | "system"): void {
   if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
-  if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+  if (w !== undefined && !w.isDestroyed() && windowMaterial === "none") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
 }
 
 function appearanceSeamOn(): boolean {
@@ -1059,6 +1068,7 @@ function wireBridge(): void {
   handle("moss:set-app-icon", (w, a) => {
     if (!personPressed(w)) return false;
     appIconLoaded = true;
+    appIconChosen = true;
     appIconChoice = parseAppIconChoice(a.choice);
     appIconCurrent = appIconChoice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(appIconChoice);
     try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(appIconChoice)); } catch { return false; }
@@ -1075,7 +1085,8 @@ function wireBridge(): void {
   // The notifier's switches: read when the page asks; a flip is the person's own press.
   handle("moss:notifications", () => engine.notifications());
   handle("moss:set-notification", (w, a) => {
-    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey) : undefined;
+    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey)
+      : typeof a.key === "string" && a.key.startsWith("push.") && a.key.length <= 300 ? a.key as `push.${string}` : undefined;
     if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: "A notification setting changes only right after your own key press or click." };
     return engine.setNotification(key, a.on);
   });
@@ -1372,8 +1383,7 @@ function sealedSender(event: IpcMainEvent | IpcMainInvokeEvent, token: unknown):
   return { token: t, key, frame: `${f.processId}:${f.routingId}`, windowId: w.id };
 }
 
-/** The heights MOSS gave each card's frame. */
-const cardHeights = new Map<string, number>();
+const cardHeights = new CardFrameHeights();
 
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
  *  just pressed in MOSS's window (another app's window never counts), named by which, or undefined. With no window list
@@ -1521,14 +1531,18 @@ function wireSealed(): void {
   });
   ipcMain.on("moss:sealed-size", (event, a: { token?: unknown; height?: unknown }) => {
     const s = sealedSender(event, a?.token);
-    const cardId = s === undefined ? undefined : sealed.cardOf(s.token);
-    if (cardId === undefined || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
-    const next = cardHeight(cardHeights.get(cardId), a.height);
-    if (next === undefined) return;
-    cardHeights.set(cardId, next);
-    while (cardHeights.size > 64) cardHeights.delete(cardHeights.keys().next().value!);
-    mainWindow?.webContents.send("moss:card-height", cardId, next);
-    menuPanel?.window?.webContents.send("moss:card-height", cardId, next);
+    if (!s || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
+    const cardId = sealed.cardOf(s.token);
+    if (!cardId) return;
+    const next = cardHeights.report(s.token, a.height);
+    if (next !== undefined) event.sender.send("moss:card-height", cardId, next);
+  });
+  // Paint is a presentation signal only. It never credits a press or changes answer readiness.
+  ipcMain.on("moss:sealed-painted", (event, a: { token?: unknown }) => {
+    const s = sealedSender(event, a?.token);
+    if (!s || sealed.elementOf(s.token) !== OWN_ELEMENT) return;
+    const cardId = sealed.cardOf(s.token);
+    if (cardId) event.sender.send("moss:card-painted", cardId);
   });
   ipcMain.handle("moss:sealed-review", async (event, a: { token?: unknown; peek?: unknown }) => {
     const s = sealedSender(event, a?.token);
@@ -1596,8 +1610,10 @@ if (!app.requestSingleInstanceLock()) {
       powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
       powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
     }
-    // MOSS Dev, unpackaged, would otherwise wear Electron's icon in the Dock.
-    if (process.platform === "darwin" && !headless && devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
+    if (process.platform === "darwin" && !headless) {
+      const observer = systemPreferences.subscribeNotification("AppleInterfaceThemeChangedNotification", applyAppIcon);
+      app.once("will-quit", () => systemPreferences.unsubscribeNotification(observer));
+    }
     // The app icon family: worn from the first paint, changed again every few hours when automatic, and
     // re-worn in the system's new appearance when the OS flips light/dark (the eyes follow it).
     applyAppIcon();

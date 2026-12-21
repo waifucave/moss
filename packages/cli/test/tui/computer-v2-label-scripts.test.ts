@@ -13,6 +13,6 @@ describe("environmentV2Label for saved scripts", () => {
   });
   test("scripts.save( is not a saved script's call; the saved function's verbs show", () => {
     expect(computerV2Label(args({ code: "await scripts.save('fill', async (app, v) => { await app.click(3); await app.type(v) })" }))).toBe("click, type");
-    expect(computerV2Label(args({ code: "await scripts.save('noop', () => 1)" }))).toBe("Using the environment");
+    expect(computerV2Label(args({ code: "await scripts.save('noop', () => 1)" }))).toBe("Using the computer");
   });
 });

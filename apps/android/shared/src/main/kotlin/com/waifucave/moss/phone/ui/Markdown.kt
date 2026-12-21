@@ -533,8 +533,8 @@ object MarkdownParser {
 
 /** The runs as one string: styled, links through [LinkAnnotation] in the text colour, underlined (as on the desktop). */
 @Composable
-fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code): AnnotatedString {
-    val link = MossTheme.colors.link
+fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code,
+                 link: androidx.compose.ui.graphics.Color = MossTheme.colors.link): AnnotatedString {
     val muted = MossTheme.colors.secondary
     return buildAnnotatedString {
         for (r in runs) {

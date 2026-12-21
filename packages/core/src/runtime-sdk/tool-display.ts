@@ -10,8 +10,8 @@
 // * exact: a display is exactly `{kind, label, value, swatch?}`, read as four own fields with `typeof`; the rest of the
 //   plugin's `structuredContent` (a pinned note's handle, anything nested) never leaves the daemon.
 //
-// Display only: a title never names the tool on a card, in a rule, in the reviewer's input or on the OK card (they show
-// the served `mcp__…` name), and a tool's MCP `annotations` (readOnlyHint and the rest) are not read at all: what is
+// Display only: a result-file card may show this title. Rules, the reviewer and plugin OK cards keep
+// the served `mcp__…` name. A tool's MCP `annotations` (readOnlyHint and the rest) are not read at all: what is
 // read-only or contained comes from the plugin's manifest alone.
 import {
   TOOL_DISPLAY_KIND_SHAPE, TOOL_DISPLAY_LABEL_MAX, TOOL_DISPLAY_SWATCH_SHAPE, TOOL_DISPLAY_TITLE_MAX, TOOL_DISPLAY_VALUE_MAX,

@@ -141,6 +141,17 @@ describe("the host door", () => {
   });
 });
 
+test("the host menu carries a selected session or the request for a new one to Code", async () => {
+  const calls: unknown[] = [];
+  const t = setup({ openApp: async (app, target) => { calls.push([app, target]); } });
+  await t.supervisor.boot();
+  const h = conn("host");
+  await t.call(h.c, "host.ready", ready);
+  await t.call(h.c, "host.menu", { action: "open-code", session: "s_1" });
+  await t.call(h.c, "host.menu", { action: "open-code", newSession: true });
+  expect(calls).toEqual([["code", { session: "s_1" }], ["code", { newSession: true }]]);
+});
+
 describe("the browser's views and frames", () => {
   function withHost() {
     const t = setup();

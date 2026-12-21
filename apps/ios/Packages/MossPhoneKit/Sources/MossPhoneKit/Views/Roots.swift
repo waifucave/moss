@@ -25,6 +25,7 @@ public struct AppLaunch {
             case "paleRail": l.scenario = .paleRail
             case "seenSpacing": l.scenario = .seenSpacing
             case "headerFade": l.scenario = .headerFade
+            case "bottomEdge": l.scenario = .bottomEdge
             case "replyFiles": l.scenario = .replyFiles
             case "codeLayout": l.scenario = .codeLayout
             case "privateEntry": l.scenario = .privateEntry
@@ -53,6 +54,7 @@ public struct AppLaunch {
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
+            case "projects": l.scenario = .projects
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "tabBarMany": l.scenario = .tabBarMany
@@ -144,7 +146,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow") }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow", replyPage: l.settingsTab) }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
@@ -340,6 +342,9 @@ public struct MossRoot: View {
                 #if DEBUG
                 .overlay(alignment: .bottom) {
                     if !real && FaceProbe.shared.enabled { FaceProbeLabel() }
+                    if !real, let page = launch.settingsTab, page.hasPrefix("reply-") {
+                        ReplyGallery(page: page)
+                    }
                 }
                 #endif
                 .task(id: paired.id) { bots.start() }
@@ -462,6 +467,22 @@ public struct MossRoot: View {
                 }
             }
         }
+        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
+            guard real, checked, let route = AlertDestination.shared.route,
+                  let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
+            switchToHost(host)
+            showSettings = false
+            showCards = false
+            showNotices = false
+            if let id = route.bot, let bot = try? await client.bots().first(where: { $0.id == id }), !Task.isCancelled {
+                botTab = .chat
+                showSearch = false
+                settingsBot = nil
+                showNewBot = false
+                select(bot, on: host)
+            }
+            if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
+        }
         .task(id: launch.screen) {
             #if DEBUG
             if launch.screen == .pairWords {
@@ -485,6 +506,7 @@ public struct MossCodeRoot: View {
     @State private var paired: PairedComputer?
     @State private var showSettings: Bool
     @State private var showNew: Bool
+    @State private var showNewProject = false
     @State private var newSession: NewSessionModel
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
@@ -501,7 +523,6 @@ public struct MossCodeRoot: View {
     /// The tab bar, its sheets, and the grace the app asks for when it is put away.
     @State private var bar: TabBarModel
     @State private var previewShard: Bool
-    @State private var tabShard = ShardDesign.standard
     @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
@@ -549,6 +570,9 @@ public struct MossCodeRoot: View {
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
+        #if DEBUG
+        _showNewProject = State(initialValue: !real && launch.scenario == .projects && launch.openID == "create-project")
+        #endif
         _previewShard = State(initialValue: launch.screen == .barEdit || launch.screen == .barIcons)
         if launch.screen == .environments { _tab = State(initialValue: .environments) }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
@@ -564,7 +588,6 @@ public struct MossCodeRoot: View {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
         bar.stop()
-        tabShard = .standard
         ShardLibrary.shared.tabDesign = .standard
         settings = SettingsModel(client: client, app: .code)
         sessions.stopListening()
@@ -576,6 +599,7 @@ public struct MossCodeRoot: View {
         showCards = false
         showNotices = false
         showNew = false
+        showNewProject = false
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
@@ -614,7 +638,7 @@ public struct MossCodeRoot: View {
         SideDrawer(open: $sidebarOpen, fullWidth: true) {
             sessionsList(paired)
         } content: {
-            Group {
+            ZStack {
                 switch tab {
                 case .home:
                     home(paired)
@@ -642,10 +666,6 @@ public struct MossCodeRoot: View {
                     }
                 }
             }
-            // Recreate only the cached native icon row on a design change.
-            .transformEnvironment(\.phoneTabRow) { [tabShard] row in
-                if let original = row { row = AnyView(original.id(tabShard)) }
-            }
             .phoneTabs($tab, items: CodeTab.icons, shardChoice: .home)
         }
         .id(paired.id)
@@ -653,7 +673,6 @@ public struct MossCodeRoot: View {
         .task(id: paired.id) { await settings.run() }
         .onChange(of: settings.shardDesign, initial: true) { _, value in
             ShardLibrary.shared.tabDesign = value
-            tabShard = value
         }
         .environment(sessions)
         .onChange(of: sessions.sessions.first { $0.id == path.last?.id }?.archived) { _, archived in
@@ -682,7 +701,13 @@ public struct MossCodeRoot: View {
                     conversation(sessions.sessions.first { $0.id == row.id } ?? row)
                 } else {
                     CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated)
-                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("New project", systemImage: "person.2.badge.plus") { showNewProject = true }
+                                    .accessibilityIdentifier("new-project")
+                            }
+                        }
                 }
             }
         }
@@ -699,7 +724,8 @@ public struct MossCodeRoot: View {
         SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, current: path.last?.id,
                         onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
-                        onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
+                        onNew: { sidebarOpen = false; path = []; tab = .home },
+                        onNewProject: { sidebarOpen = false; showNewProject = true }, onNotices: { showNotices = true },
                         onAddEnvironment: {
                             addEnvironmentModel = settings.pairingModelForAddHost()
                             addingEnvironment = true
@@ -736,7 +762,7 @@ public struct MossCodeRoot: View {
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
-            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }))
+            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
@@ -757,7 +783,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNotices || previewShard }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard }
 
     public var body: some View {
         Group {
@@ -792,6 +818,12 @@ public struct MossCodeRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
+                }
+                .sheet(isPresented: $showNewProject) {
+                    ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
+                        showNewProject = false
+                        if let row { openRow(row) }
+                    }
                 }
                 .sheet(isPresented: $showNew) {
                     NewSessionScreen(model: newSession, onStarted: { id in
@@ -858,6 +890,19 @@ public struct MossCodeRoot: View {
                 default: break
                 }
             }
+        }
+        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
+            guard real, checked, let route = AlertDestination.shared.route,
+                  let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
+            switchToHost(host)
+            showSettings = false
+            showCards = false
+            showNotices = false
+            if let id = route.session, let row = try? await client.sessions().first(where: { $0.id == id }), !Task.isCancelled {
+                showNew = false
+                openRow(row)
+            }
+            if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
         }
         .task(id: launch.screen) {
             #if DEBUG

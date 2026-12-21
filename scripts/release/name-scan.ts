@@ -30,7 +30,8 @@
 //              is extracted (7z) and read; a plain executable or DLL is read raw
 //   a zip appended to anything (an end-of-central-directory record that ends the file, in its last 64 KB)   7z
 //   gz, br, zst, xz, bz2, lzma, lz4, lzip, and the block maps (gzip)   decompressed
-// and nested archives the same way, down to MAX_DEPTH. A file is known by its bytes (formatOf: the magic numbers of
+// and nested archives down to MAX_DEPTH, plus one bounded ZIP level for container formats such as USDZ.
+// A file is known by its bytes (formatOf: the magic numbers of
 // each format above) as well as its name, so a renamed archive (`hidden.tgz`, `blob.bin`) is opened all the same; a
 // file in a format the scan knows but can't open here (a tool missing, or the bytes don't open) fails the scan
 // rather than being read raw. Beside the contents it reads every path inside each asset and every link's target (a
@@ -71,13 +72,52 @@ import { spawnSync } from "node:child_process";
 import { brotliDecompressSync, gunzipSync, inflateRawSync } from "node:zlib";
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { localGuardCommand } from "./local-mac";
 import { nameScanPlan } from "../release-lib";
 import { ATTACH_BUSY, attachDmg, attachWithRetry, detachDmg } from "./disk-image";
 
 export const NAME_SCAN_ACCEPTED: readonly RegExp[] = [/(^|\/)resources\/daemon\/srt-win\.THIRD_PARTY_NOTICES\.txt$/];
 export const MAX_DEPTH = 4;
+
+// One additional level, only for ZIP by signature. Baguette's ten USDZ models
+// together contain 282 entries / 47 MB. Share these limits across all copies in
+// the scan, including the DMG and update ZIP. Never reset them for a sibling.
+const DEEP_ZIP_LIMITS = { entries: 16_384, bytes: 512 * 1024 * 1024 };
+type ZipBudget = { entries: number; bytes: number };
+
+export function openDeepZip(file: string, into: string, remaining: ZipBudget): void {
+  // Bound the central directory itself as well as output. Count during parsing
+  // so even a forged ZIP64 count cannot allocate an unbounded entry table.
+  const length = lstatSync(file).size;
+  if (length > 64 * 1024 * 1024 || length > remaining.bytes) throw new Error("deep ZIP input exceeds the byte limit");
+  remaining.bytes -= length;
+  const zip = readFileSync(file);
+  if (magicOf(zip.subarray(0, 4)) !== "zip") throw new Error("missing deep ZIP signature");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const entries = listEntries(zip, (name) => {
+    if (--remaining.entries < 0) throw new Error("deep ZIP entry limit exceeded");
+    return decoder.decode(name);
+  });
+  for (const e of entries) {
+    if (e.size > remaining.bytes || e.size > 64 * 1024 * 1024) throw new Error("deep ZIP expanded byte limit exceeded");
+    remaining.bytes -= e.size;
+    const path = e.isDir ? e.name.slice(0, -1) : e.name;
+    if (e.isSymlink || /[\\:\0]/.test(path) || path.split("/").some((part) => !part || part === "." || part === "..")) {
+      throw new Error("unsafe deep ZIP entry");
+    }
+    if (e.isDir && e.size !== 0) throw new Error("deep ZIP directory contains data");
+  }
+  for (const e of entries) {
+    // Limit actual inflation even when the central directory lies about size.
+    // The reader checks length and CRC. Exclusive creation refuses overwrites.
+    const data = entryData(zip, e, (b) => Bun.hash.crc32(b), Math.max(1, e.size));
+    const dest = join(into, e.name);
+    mkdirSync(e.isDir ? dest : dirname(dest), { recursive: true });
+    if (!e.isDir) writeFileSync(dest, data, { flag: "wx" });
+  }
+}
 
 export function guardPath(home: string | undefined): string {
   return join(home ?? "", "norma-private", "git-hooks", "name-guard.sh");
@@ -657,6 +697,7 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
   let n = 0;
   /** The roots that are mounted disk images (their `DMG_ROOT_LINKS` are allowed). */
   const dmgRoots = new Set<string>();
+  const deepZipBudget = { ...DEEP_ZIP_LIMITS };
   const runGuard = (files: string[]): boolean => {
     for (let i = 0; i < files.length; i += 500) {
       // The guard's own output goes straight to the terminal (or nowhere): never into a message this process keeps.
@@ -668,7 +709,7 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
     return true;
   };
   /** Opens `file` into a new folder (or a mount, which `cleanup` undoes) and returns it, or undefined if it holds nothing to open. */
-  const open = (file: string, cleanup: Array<() => void>): string | undefined => {
+  const open = (file: string, cleanup: Array<() => void>, deepZip = false): string | undefined => {
     const how = formatOf(file);
     if (how === "raw") return undefined;
     const needs = TOOLS[how];
@@ -719,7 +760,13 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
           cleanup.push(() => { const d = detachDmg(into, shWhy, { force: true }); if (!d.ok) console.error(`the identity scan couldn't unmount ${basename(file)}: ${d.why}`); });
           return true;
         }
-        case "zip": case "rpm": case "tar": case "ar": return sh(["bsdtar", "-xf", file, "-C", into]);
+        case "zip":
+          if (deepZip) {
+            try { openDeepZip(file, into, deepZipBudget); return true; }
+            catch (err) { openFailure = (err as Error).message; return false; }
+          }
+          return sh(["bsdtar", "-xf", file, "-C", into]);
+        case "rpm": case "tar": case "ar": return sh(["bsdtar", "-xf", file, "-C", into]);
         case "7z": case "nsis": case "cab": case "msi": case "rar": case "crx": case "pe": case "appendedzip": return sh([tool("7z")!, "x", "-y", `-o${into}`, file]);
         case "deb": {
           if (!sh(["bsdtar", "-xf", file, "-C", into])) return false;
@@ -789,8 +836,9 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
         if (type === undefined) { problems.push(`${label}: 7z can't read ${relative(root, inner)}`); continue; }
         if (type === "PE") continue;
       }
-      if (depth >= MAX_DEPTH) { problems.push(`${label}: ${relative(root, inner)} nests deeper than ${MAX_DEPTH} archives`); continue; }
-      const opened = open(inner, cleanup);
+      const deepZip = depth === MAX_DEPTH && formatOf(inner) === "zip";
+      if (depth >= MAX_DEPTH && !deepZip) { problems.push(`${label}: ${relative(root, inner)} nests deeper than ${depth} archives`); continue; }
+      const opened = open(inner, cleanup, deepZip);
       if (opened !== undefined) count += scanRoot(`${label}/${relative(root, inner)}`, opened, depth + 1, cleanup);
     }
     return count;

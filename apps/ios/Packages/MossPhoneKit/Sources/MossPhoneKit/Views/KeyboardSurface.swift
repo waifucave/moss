@@ -4,7 +4,7 @@ import UIKit
 /// A short transcript can still dismiss the keyboard interactively, but its rubber band must
 /// not drag the last bubble through the field. Leave actual scrolling and long histories alone.
 struct TranscriptPan: UIViewRepresentable {
-    let edge: TranscriptHeaderEdge
+    let edge: TranscriptEdges
     func makeUIView(context: Context) -> Marker {
         let marker = Marker()
         marker.edge = edge
@@ -14,7 +14,7 @@ struct TranscriptPan: UIViewRepresentable {
     static func dismantleUIView(_ uiView: Marker, coordinator: ()) { uiView.detach() }
 
     final class Marker: UIView {
-        weak var edge: TranscriptHeaderEdge?
+        weak var edge: TranscriptEdges?
         private weak var transcript: UIScrollView?
         private var keyboardVisible = false
         private var dismissing = false
@@ -34,9 +34,11 @@ struct TranscriptPan: UIViewRepresentable {
                         name: UIResponder.keyboardDidHideNotification, object: nil)
                     scroll.keyboardLayoutGuide.keyboardDismissPadding = ComposerView.restingHeight + ComposerMetrics.lift
                     scroll.bottomEdgeEffect.style = .soft
+                    scroll.bottomEdgeEffect.isHidden = false
                     scroll.topEdgeEffect.style = .soft
                     scroll.topEdgeEffect.isHidden = false
-                    edge?.interaction.scrollView = scroll
+                    edge?.top.scrollView = scroll
+                    edge?.bottom.scrollView = scroll
                     boundsObservation = scroll.observe(\.bounds, options: [.initial, .new]) { [weak self] _, _ in
                         MainActor.assumeIsolated { self?.updateViewport() }
                     }
@@ -64,7 +66,8 @@ struct TranscriptPan: UIViewRepresentable {
         func detach() {
             boundsObservation = nil
             transcript?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
-            if edge?.interaction.scrollView === transcript { edge?.interaction.scrollView = nil }
+            if edge?.top.scrollView === transcript { edge?.top.scrollView = nil }
+            if edge?.bottom.scrollView === transcript { edge?.bottom.scrollView = nil }
             transcript = nil
             NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillShowNotification, object: nil)
             NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardDidHideNotification, object: nil)

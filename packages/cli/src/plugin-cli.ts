@@ -79,7 +79,7 @@ export function pluginManagerOptionsFor(mossHome: string, cwd: string | undefine
     pluginsRoot: sdkPluginsRoot(mossHome),
     settingsPathFor: (scope) => {
       if (scope === "user") return sdkSettingsPath(mossHome);
-      if (!cwd) throw new PluginManagerError(`plugin scope "${scope}" requires a project directory — run this from inside one`);
+      if (!cwd) throw new PluginManagerError(`plugin scope "${scope}" requires a working folder — run this from inside one`);
       // R.3 I-2 + residual: both project-named scopes are keyed where the run home reads them — the cwd's
       // own git top (a linked worktree's own), `localScopeKeyFor` / `projectScopeRootFor`, as the daemon does.
       if (scope === "local") return resolve(localScopeKeyFor(cwd), ".moss", "settings.local.json");

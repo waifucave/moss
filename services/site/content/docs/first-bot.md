@@ -7,7 +7,7 @@ description: Meet MOSS, the bot you start with, make a bot of your own, talk to 
 
 ## Meet MOSS
 
-When the [setup guide](/docs/install/#when-you-first-open-moss) is done, MOSS opens on a conversation with a bot called MOSS: the coral one, the same face as the app's icon. She is an ordinary bot, with the same tools as any other. She is simply the first one you meet.
+After the [setup guide](/docs/setup/), you’re in a conversation with your first bot. Its default name is MOSS. It can [help with settings](/docs/settings/) and [use a saved secret by name](/docs/secrets/).
 
 Say hello, or give her a job straight away.
 
@@ -16,12 +16,12 @@ Say hello, or give her a job straight away.
 1. Press **+** at the top of the list of bots.
 2. Type a name.
 3. Pick the model it should use, from the ones you have set up.
-4. Choose **Flat** or **Glow** for the material.
+4. Choose a material. The options are **Flat**, **Glow**, **Clay**, **Glass** and **Fold**.
 5. Press **Make**.
 
 The name gives the bot its first face. You can [change its look](/docs/faces/) later, including from your phone.
 
-A new bot uses your default model unless you pick another. If no model is set up yet, MOSS says so, and you add one in Settings first.
+A new bot uses your default model unless you pick another. If no model is set up yet, press **Choose a provider** in the conversation to reopen [setup](/docs/setup/).
 
 ## Talk to it
 
@@ -51,11 +51,7 @@ A routine can also start when a webhook arrives. It uses the environment’s app
 
 The button at the top right of the conversation opens the bot's side panel.
 
-**Its screen.** While the bot uses its browser, the panel shows the page live. In the first release you can watch it, not take it over.
-
-**Its routines.** Each routine with its schedule, and whether it's on. You can run one now, pause it, or resume it.
-
-{{picture moss-panel "Juniper's side panel: Juniper's screen, showing a live picture of a page in the MOSS Browser, watch only. Below it, Juniper's routines: Watch flight prices, every day at 7:00, on; Sort the travel inbox, weekdays at 9:00, on; Visa paperwork reminders, Mondays at 8:30, paused. At the top of the conversation, a strip: Kite needs you, with Kite's card asking to run a command that deletes two folders." "The side panel, with a card from another bot waiting in the strip above the conversation."}}
+Use the [side panel](/docs/side-panel/) to watch the browser, take over an available tab, check routines, browse the bot’s files and memory or open documents from replies.
 
 ## Its memory
 
@@ -66,6 +62,8 @@ You can read everything a bot keeps in its settings, on the **Memory** tab. To c
 ## Its settings
 
 Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on it in the list. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes, temper and material of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
+
+On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. On **Instructions**, choose whether it can [manage settings and use saved secrets](/docs/settings/).
 
 **Effort.** On the **Model** tab, below the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 

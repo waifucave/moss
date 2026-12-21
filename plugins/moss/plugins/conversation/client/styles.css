@@ -38,6 +38,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-top: var(--cl-inset-top, 0px);
+  scroll-padding-bottom: var(--cl-underlap, 0px);
+  margin-bottom: calc(0px - var(--cl-underlap, 0px));
   isolation: isolate;
   /* Its size is its pane's, never what it holds, and nothing inside it lays out anything outside it: a streamed word
      or a card's growth lays out the scroller alone, not the window around it (each pass in a narrow window laid out the
@@ -55,9 +57,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-l);
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px var(--moss-space-l);
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(var(--moss-space-l) + var(--cl-underlap, 0px));
 }
 
 /* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
@@ -79,7 +81,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
   /* Reserve the corner control's width on the right without changing the stack's
@@ -336,6 +338,9 @@
 }
 
 .cl-conv__footer {
+  height: var(--cl-jump-height, auto);
+  align-items: var(--cl-jump-align, stretch);
+  z-index: 1;
   position: relative;
   box-sizing: border-box;
   flex: 0 0 auto;
@@ -355,7 +360,7 @@
 
 .cl-conv__notice > p {
   box-sizing: border-box;
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
   padding: var(--moss-space-xs) 36px;
   color: var(--moss-color-danger);
@@ -368,11 +373,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 8px;
-  padding: 6px 12px;
+  margin: 6px 0 6px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-control) var(--cl-control-cover, 100%), transparent);
+  backdrop-filter: var(--cl-control-blur, none);
+  will-change: var(--cl-control-layer, auto);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-label);
   cursor: pointer;
@@ -1359,6 +1369,170 @@
   width: 24px;
   height: 10px;
   overflow: visible;
+}
+
+/* A reply shares the kit's control heights, surfaces and spacing. The gallery
+   can show the original renderer side by side using the same program. */
+@scope (.cl-conv-ui:not([data-reply-baseline] *)) {
+  :scope, [data-accent] {
+    --cl-conv-ui-tone: color-mix(in srgb, var(--cl-conv-ui-accent) 56%, var(--moss-color-text));
+    --cl-conv-ui-wash: color-mix(in srgb, var(--cl-conv-ui-accent) 9%, var(--moss-color-surface));
+    --cl-conv-ui-edge: color-mix(in srgb, var(--cl-conv-ui-accent) 52%, var(--moss-color-hairline-raised));
+  }
+
+  /* Only the host's validated face can set these attributes. An authored
+     card or series can still choose a catalogue name, never a CSS value. */
+  :scope[data-ink] {
+    --cl-conv-ui-accent: attr(data-accent type(<color>), var(--moss-color-text));
+    --cl-conv-ui-ink: attr(data-ink type(<color>), var(--moss-color-surface));
+    --cl-conv-ui-tone: light-dark(attr(data-light type(<color>)), attr(data-dark type(<color>)));
+  }
+
+  /* Card is the programme root. The transcript or chat bubble already
+     supplies its surface, type and horizontal inset. */
+  :scope .cl-conv-ui__card {
+    box-sizing: border-box;
+    min-width: 0;
+    gap: var(--moss-space-l);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .cl-conv-ui__card > *, .cl-conv-ui__stack > * { min-width: 0; }
+  .cl-conv-ui__header, .cl-conv-ui__stat { display: grid; gap: 2px; }
+  .cl-conv-ui__title { font-size: 1.05em; line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__chart-title, .cl-conv-ui__label, .cl-conv-ui__row-title { font-weight: 550; }
+  .cl-conv-ui__subtitle, .cl-conv-ui__row-subtitle, .cl-conv-ui__hint, .cl-conv-ui__stat-label {
+    color: var(--moss-color-text-secondary);
+    font-size: var(--moss-font-size-control);
+  }
+  :scope .cl-conv-md__link, :scope a, .cl-conv-ui__stat-value, .cl-conv-ui__slider-value {
+    color: var(--cl-conv-ui-tone);
+  }
+  .cl-conv-ui__stat-value { font-size: var(--moss-font-size-title); line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__stack[data-direction="row"] { column-gap: var(--moss-space-xl); }
+  .cl-conv-ui__callout {
+    padding: 0 var(--moss-space-m);
+    border-radius: 0;
+    background: none;
+    font-size: var(--moss-font-size-control);
+  }
+  .cl-conv-ui__callout[data-variant="info"] { border-left-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__callout-text { margin-top: var(--moss-space-xs); }
+  :scope .cl-conv-ui__list, .cl-conv-ui__table {
+    border: 0;
+    border-radius: 0;
+  }
+  :scope .cl-conv-ui__table table { margin: 0; font-size: inherit; }
+  :scope .cl-conv-ui__table th, :scope .cl-conv-ui__table td { padding: var(--moss-space-s) var(--moss-space-m); }
+  :scope .cl-conv-ui__table :is(th, td):first-child { padding-inline-start: 0; }
+  :scope .cl-conv-ui__table :is(th, td):last-child { padding-inline-end: 0; }
+  :scope .cl-conv-ui__table th { background: none; color: inherit; font-size: var(--moss-font-size-control); font-weight: 600; }
+  :scope .cl-conv-ui__table tbody tr:last-child td { border-bottom: 0; }
+  .cl-conv-ui__row, .cl-conv-ui__row-button { padding-inline: 0; gap: 2px; font: inherit; }
+  .cl-conv-ui__row-button:not(:disabled) .cl-conv-ui__row-title { color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__chart { gap: var(--moss-space-s); }
+  .cl-conv-ui__bar { rx: var(--moss-space-xs); }
+  :scope .cl-conv-ui__legend { gap: var(--moss-space-m); font-size: var(--moss-font-size-caption); }
+  .cl-conv-ui__swatch { border-radius: var(--moss-radius-round); }
+  .cl-conv-ui__buttons { align-items: center; gap: var(--moss-space-s); }
+  /* A row of suggestions stays quiet. Keep a label readable while the
+     conversation holds further sends, including after a form submission. */
+  :scope .cl-conv-ui__button:disabled, :scope .cl-conv-ui__row-button:disabled {
+    color: var(--moss-color-text-muted);
+    background: none;
+    cursor: default;
+  }
+  :scope .cl-conv-ui__button:enabled:active, :scope .cl-conv-ui__row-button:enabled:active {
+    background: var(--moss-color-selected);
+  }
+  :scope .cl-conv-ui__button:focus-visible, :scope .cl-conv-ui__row-button:focus-visible,
+  :scope .cl-conv-ui__input:focus-visible, :scope .cl-conv-ui__choice:has(input:focus-visible) {
+    outline-style: solid;
+    outline-color: var(--cl-conv-ui-tone);
+    outline-width: 2px;
+    outline-offset: 2px;
+  }
+  :scope .cl-conv-ui__row-button:focus-visible { outline-offset: -2px; }
+  .cl-conv-ui__button, .cl-conv-ui__input, .cl-conv-ui__choice {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-height: calc(var(--moss-space-l) * 2 + var(--moss-space-xs));
+    font-size: var(--moss-font-size-control);
+    border-radius: var(--moss-radius-medium);
+    padding: var(--moss-space-s) var(--moss-space-m);
+  }
+  .cl-conv-ui__button, .cl-conv-ui__choice {
+    border-radius: var(--moss-radius-round);
+    cursor: pointer;
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cl-conv-ui__button { padding-inline: var(--moss-space-m); }
+  .cl-conv-ui__button[data-variant="secondary"]:enabled { background: none; }
+  .cl-conv-ui__button[data-variant="secondary"]:enabled:hover { background: var(--moss-color-hover); }
+  :scope .cl-conv-ui__button[data-variant="primary"]:enabled:hover:not(:disabled) {
+    background: var(--cl-conv-ui-accent);
+    border-color: var(--cl-conv-ui-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+  .cl-conv-ui__form, .cl-conv-ui__fields { gap: var(--moss-space-m); }
+  .cl-conv-ui__form { padding-block: var(--moss-space-xs); }
+  .cl-conv-ui__input:disabled { color: var(--moss-color-text-secondary); }
+  .cl-conv-ui__field { gap: var(--moss-space-s); }
+  .cl-conv-ui__input {
+    min-width: 0;
+    border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+    caret-color: var(--cl-conv-ui-tone);
+  }
+  textarea.cl-conv-ui__input { resize: vertical; }
+  select.cl-conv-ui__input:has(option:checked:not(:disabled)) { border-color: var(--cl-conv-ui-edge); }
+  select.cl-conv-ui__input option:checked { background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
+  .cl-conv-ui__input:focus { border-color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__choices { gap: var(--moss-space-s); }
+  .cl-conv-ui__choice { gap: var(--moss-space-s); border: var(--moss-line-width) solid var(--moss-color-hairline); }
+  .cl-conv-ui__choice input { margin: 0; accent-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__choice:has(:enabled):hover { background: var(--moss-color-hover); }
+  .cl-conv-ui__choice:has(:checked), .cl-conv-ui__choice:has(:checked):hover {
+    background: var(--cl-conv-ui-wash);
+    border-color: var(--cl-conv-ui-edge);
+  }
+  .cl-conv-ui__choice:has(:checked) span { font-weight: 600; }
+  .cl-conv-ui__choices[role="group"] .cl-conv-ui__choice {
+    border: 0;
+    border-radius: var(--moss-radius-small);
+    padding-inline: var(--moss-space-s);
+  }
+  .cl-conv-ui__choice:has(:disabled) { cursor: default; }
+  .cl-conv-ui__slider { gap: var(--moss-space-m); }
+  .cl-conv-ui__slider-value { font-size: var(--moss-font-size-control); font-weight: 600; }
+  .cl-conv-ui__range {
+    min-width: 0;
+    --cl-conv-ui-stop: calc(attr(data-fill type(<number>), 0) * 1%);
+    --cl-conv-ui-track: linear-gradient(to right, var(--cl-conv-ui-accent) var(--cl-conv-ui-stop), var(--moss-color-hairline-raised) var(--cl-conv-ui-stop));
+  }
+  .cl-conv-ui__range:enabled::-webkit-slider-runnable-track { background: var(--cl-conv-ui-track); }
+  .cl-conv-ui__range:enabled:active::-webkit-slider-thumb { background: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-webkit-slider-thumb { border-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-moz-range-progress { background: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-moz-range-thumb { border-color: var(--cl-conv-ui-accent); }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .cl-conv-ui.cl-conv-ui[data-accent], .cl-conv-ui.cl-conv-ui [data-accent] {
+    --cl-conv-ui-accent: var(--moss-color-text);
+    --cl-conv-ui-ink: var(--moss-color-surface);
+    --cl-conv-ui-tone: var(--moss-color-text);
+    --cl-conv-ui-edge: var(--moss-color-text);
+    --cl-conv-ui-wash: var(--moss-color-control);
+  }
 }
 
 /* The streaming caret: a leaf at the end of the last line of text, inside a list's last item or a
@@ -2565,4 +2739,170 @@ span.cl-conv-user__open {
   max-width: 100%;
   vertical-align: middle;
   overflow-x: auto;
+}
+
+/* The strip uses only the reading gutter. The preview's padding bridges the pointer
+   route to the bookmark. Neither is mounted while an approval is waiting. */
+.cl-conv:has(> .cl-turns) { position: relative; }
+.cl-turns {
+  position: absolute;
+  inset: calc(var(--cl-inset-top, 0px) + 8px) 0 8px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.cl-turns__strip {
+  position: relative;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.cl-turns button {
+  display: flex;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.cl-turns button:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
+.cl-turns .cl-turns__tick {
+  width: 36px;
+  height: 10px;
+  padding-left: 9px;
+  align-items: center;
+  color: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
+}
+.cl-turns__tick span { height: 2px; background: currentColor; }
+.cl-turns__tick[aria-current] { color: var(--moss-color-text-secondary); }
+.cl-turns__tick[data-preview], .cl-turns__tick:focus-visible { color: var(--moss-color-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .cl-turns__tick span { transition: width 100ms ease-out; }
+}
+.cl-turns__preview {
+  position: absolute;
+  left: 36px;
+  padding-left: 8px;
+  width: 320px;
+  pointer-events: auto;
+}
+.cl-turns__card {
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-raised);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--moss-color-text) 9%, transparent);
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+}
+.cl-turns__card .cl-turns__jump {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.cl-turns__prompt, .cl-turns__answer {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px), transparent);
+}
+.cl-turns__prompt { white-space: nowrap; font-weight: 500; }
+.cl-turns__answer { max-height: 40px; margin-top: 5px; color: var(--moss-color-text-secondary); }
+.cl-turns__card .cl-turns__mark {
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  color: var(--moss-color-text-muted);
+}
+.cl-turns__mark:hover, .cl-turns__mark[aria-pressed="true"] { color: var(--moss-color-text); }
+
+/* Coding sessions use the reading column as the surface. The widgets own only
+   their internal spacing and controls, including when a stack wraps. */
+.cl-conv__column .cl-conv-ui__card:has(.cl-code-group) { width: 100%; }
+.cl-code-group, .cl-code-list, .cl-code-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--moss-space-s);
+  font-variant-numeric: tabular-nums;
+}
+.cl-code-list > * + * {
+  padding-top: var(--moss-space-s);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+.cl-code-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(12em, 100%), 1fr));
+  align-items: start;
+  gap: var(--moss-space-l);
+}
+.cl-code-row, .cl-code-segments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
+}
+.cl-code-row > .cl-conv-ui__input { flex: 1 1 9em; min-width: 0; }
+.cl-code-row > * { max-width: 100%; }
+.cl-code-group small, .cl-code-group summary { color: var(--moss-color-text-secondary); }
+.cl-code-group summary, .cl-code-segments label { cursor: pointer; }
+.cl-code-group pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-code-group textarea[data-code] { font-family: var(--moss-font-mono, monospace); }
+.cl-code-group progress, .cl-code-row input, .cl-conv-ui input[role="switch"] { accent-color: var(--moss-color-text); }
+.cl-code-segments, .cl-code-badge {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--moss-radius-large);
+  padding: var(--moss-space-xs);
+  background: var(--moss-color-hover);
+}
+.cl-code-badge, .cl-code-segments label {
+  padding-inline: var(--moss-space-m);
+  font-size: var(--moss-font-size-control);
+}
+.cl-code-segments label { border-radius: inherit; padding-block: var(--moss-space-xs); }
+.cl-code-segments input { appearance: none; margin: 0; width: 0; }
+.cl-code-segments label:has(input:focus-visible) { outline: 2px solid currentColor; }
+.cl-code-segments label:has(input:checked), .cl-code-group .cl-conv-ui__button[aria-pressed="true"] {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+.cl-code-plot, .cl-code-ring {
+  width: 100%;
+  max-height: 260px;
+  fill: currentColor;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cl-code-ring { max-height: 175px; font-size: 9px; }
+.cl-code-bar { display: flex; gap: var(--moss-space-m); align-items: center; justify-content: space-between; }
+.cl-code-bar > svg { flex: 1; min-width: 2em; }
+.cl-code-bar > span:first-child { flex: 0 1 10em; }
+.cl-code-bar > span:last-child { text-align: end; }
+.cl-code-grid > [data-expanded] { grid-column: 1 / -1; }
+.cl-code-picture { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.cl-code-picture img, .cl-code-group video {
+  display: block;
+  width: 100%;
+  max-height: 18em;
+  object-fit: contain;
+  border-radius: var(--moss-radius-large);
+}
+[data-expanded] > .cl-code-picture { cursor: zoom-out; }
+[data-expanded] > .cl-code-picture img { max-height: 36em; }
+.cl-code-entity summary { cursor: pointer; font-weight: 550; }
+.cl-code-entity svg { vertical-align: middle; }
+.cl-code-pin { fill: var(--moss-color-surface); }
+.cl-code-plot g:has(> .cl-code-pin), .cl-code-plot circle { cursor: pointer; }
+.cl-conv-ui__field:has(> input[role="switch"]) {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
 }

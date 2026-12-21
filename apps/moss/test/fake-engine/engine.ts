@@ -65,6 +65,8 @@ export interface FakeEngineOptions {
   /** A pairing that reaches its four words right after `device.pair.begin`: the other device's name, and the engine's add card raised for it
    *  (the renders' pairing scenes: the card, then Settings with the device paired once the card is answered yes). */
   pairCard?: boolean;
+  /** Keep the initial scan step on screen for its own picture. */
+  pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
@@ -143,6 +145,8 @@ export interface FakeEngine {
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** Drive the existing synthetic phone through the host-side display stages. */
+  previewPair(stage: "words" | "done"): void;
   /** The lease from now on (`main.get` answers it), and a `lease_changed` event for it, as the engine sends when who
    *  runs the bots moves. */
   setLease(lease: Record<string, unknown>): void;
@@ -716,7 +720,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         relay = { mode: params.mode as "n0" | "off" | "custom", ...(params.mode === "custom" ? { url: String(params.url) } : {}) };
         return relay;
       case "device.pair.begin":
-        if (o.pairCard === true) pairSteps("pair_host", pairCount === 1 ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel");
+        if (o.pairCard === true && !(o.pairScanWhileFile && existsSync(o.pairScanWhileFile))) pairSteps("pair_host", pairCount === 1 ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel");
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
         if (o.pairCard === true && params.code === "PAIRED") pairSteps("pair_join", "Pixel", true);
@@ -724,6 +728,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };
       case "device.pair.cancel":
+        if (pairCardId && cards.delete(pairCardId)) {
+          router.resolved(pairCardId);
+          event("approvals", { type: "card_resolved", id: pairCardId, outcome: "cancelled" });
+        }
         return { ok: true };
       case "device.revoke":
         return { applied: false, card: "card_revoke" };
@@ -824,6 +832,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    previewPair(stage) {
+      if (stage === "words") { pairSteps("pair_host", "Pixel"); return; }
+      if (!pairCardId || !cards.delete(pairCardId)) throw new Error("Missing fixture device card");
+      router.resolved(pairCardId);
+      event("approvals", { type: "card_resolved", id: pairCardId, outcome: "approved", option: "approve" });
+      event("devices", { type: "pairing_changed", pairingId: "pair_host", step: "done", peerName: "Pixel" });
+    },
     setLease: (l) => { lease = l; event("devices", { type: "lease_changed", lease: l }); },
     setAuthOrigin: (o, emit = false) => {
       authOrigin = o;

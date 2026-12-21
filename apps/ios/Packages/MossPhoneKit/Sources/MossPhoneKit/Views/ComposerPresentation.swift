@@ -255,6 +255,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
 /// The composer's card material: neutral interactive glass and the gutters. The question box wears the same, so the composer
 /// and the question are two pieces of one material.
 struct ComposerChrome: ViewModifier {
+    @Environment(\.transcriptEdges) private var edges
     /// Gutters, parametrized for the focus choreography: at rest the compact pill floats with a
     /// narrower width and 6 pt bottom breath; with the keyboard up the composer widens to 8 pt
     /// sides and retains a small 8 pt lift above the keyboard. Non-composer wearers (the question
@@ -265,10 +266,15 @@ struct ComposerChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         // Neutral interactive glass, no tint: it adapts only to what is behind it and to the appearance.
-        content
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: radius, style: .continuous))
-            .padding(.horizontal, horizontal)
-            .padding(.bottom, bottom)
+        Group {
+            if let edges {
+                content.background { TranscriptGlass(interaction: edges.bottom, radius: radius) }
+            } else {
+                content.glassEffect(.regular.interactive(), in: .rect(cornerRadius: radius, style: .continuous))
+            }
+        }
+        .padding(.horizontal, horizontal)
+        .padding(.bottom, bottom)
     }
 }
 

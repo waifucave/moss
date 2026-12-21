@@ -195,24 +195,25 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text("New session", style = MossType.title) },
+                title = { Text(if (model.creatingProject) "New project" else "New session", style = MossType.title) },
                 navigationIcon = { RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel) },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
-                        Text(if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
+                        Text(if (model.creatingProject) "Create" else if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).imePadding().padding(bottom = 24.dp)) {
             when {
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {
-                    SectionTitle("Agent")
-                    Group {
+                    if (model.creatingProject) ProjectFields(model)
+                    else SectionTitle("Agent")
+                    if (!model.creatingProject) Group {
                         model.backends.forEachIndexed { i, b ->
                             if (i > 0) Spacer(Modifier.height(2.dp))
                             ChoiceRow(b.name, model.backend == b.id, { scope.launch { model.chooseBackend(b.id) } }) { AgentMark(b.id, 26.dp) }
@@ -268,7 +269,8 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),
                         )
                     }
-                    Text("Folders of your existing sessions come first. A path is the folder's place on your environment.", style = MossType.footnote,
+                    Text(if (model.creatingProject) "Choose a recent folder or enter a path relative to your home folder."
+                        else "Folders of your existing sessions come first. A path is the folder's place on your environment.", style = MossType.footnote,
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

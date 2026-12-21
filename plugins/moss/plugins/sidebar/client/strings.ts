@@ -20,7 +20,7 @@ export const S = {
   outputs: "Outputs",
   plugins: "Plugins",
   more: "More",
-  projects: "Projects",
+  projects: "Sessions",
   apps: "Apps",
   settings: "Settings",
   account: (name: string) => `Account: ${name}`,

@@ -26,7 +26,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: services-dry-run-${{ github.ref }}
+  # A queue ref can trigger both push and merge_group for the same commit.
+  group: services-dry-run-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

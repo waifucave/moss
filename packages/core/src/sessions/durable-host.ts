@@ -840,8 +840,12 @@ function trackCall(open: Map<string, string>, event: { type: string; [key: strin
   }
   const callId = callIdOf(event);
   if (callId === undefined) return;
-  if (event.type === "tool_call") open.set(callId, typeof event["name"] === "string" ? event["name"] : "");
-  else if (event.type === "agent_tool_call") open.set(callId, typeof event["title"] === "string" ? event["title"] : "");
+  if (event.type === "tool_call" || event.type === "agent_tool_call") {
+    // Keep the relationship through a stop, transfer or replay even when the
+    // runtime never got to send this action's result.
+    const parent = event["parentCallId"];
+    open.set(callId, typeof parent === "string" && parent !== callId && parent.length <= 256 ? parent : "");
+  }
   else if (event.type === "tool_result" || (event.type === "agent_tool_call_update" && (event["status"] === "completed" || event["status"] === "failed"))) open.delete(callId);
 }
 
@@ -1827,6 +1831,20 @@ export class DurableSessionHost implements SessionHost {
     return s.transient.add(fn);
   }
 
+  /** Imported speech is history, never queued input or authority to run a tool.
+   *  Folded input outside a turn remains out of the queue on restart too. */
+  importCodingHistory(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void {
+    const s = this.#sessions.get(id);
+    if (!s || s.meta.kind !== "coding" || this.length(id) !== 1) throw new ContractError("conflict", "This session already has history.");
+    for (const [index, m] of messages.entries()) {
+      if (m.role === "user") {
+        this.#record(s, { type: "input", disposition: "folded", input: {
+          from: "user", text: m.text, device, sentAt: this.#clock.now(), clientMessageId: `outside-${id}-${index}`,
+        } });
+      } else this.#record(s, { type: "driver", event: { type: "agent_text", text: m.text } }, true);
+    }
+  }
+
   /** Records an event the core itself makes in a session's log, in the runtime's vocabulary (a bot's greeting as its
    *  first `assistant_message`). */
   recordCore(id: string, event: { type: string; [key: string]: unknown }): SessionRecord {
@@ -2396,7 +2414,7 @@ export class DurableSessionHost implements SessionHost {
         if (!this.#tryRecord(s, { type: "driver", event: openReplyEnd(callId, said) })) return 0;
         continue;
       }
-      if (!this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, output: interruptedCallOutput(foreign.on), isError: true, interrupted: true } })) return 0;
+      if (!this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, ...(said ? { parentCallId: said } : {}), output: interruptedCallOutput(foreign.on), isError: true, interrupted: true } })) return 0;
       s.closedCalls.add(callId);
     }
     if (!this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } })) return 0;
@@ -2642,7 +2660,7 @@ export class DurableSessionHost implements SessionHost {
         this.#tryRecord(s, { type: "driver", event: openReplyEnd(callId, said) });
         continue;
       }
-      this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, output: interruptedCallOutput(), isError: true, interrupted: true } });
+      this.#tryRecord(s, { type: "driver", event: { type: "tool_result", callId, ...(said ? { parentCallId: said } : {}), output: interruptedCallOutput(), isError: true, interrupted: true } });
       s.closedCalls.add(callId);
       if (this.graph.has(s.meta.id)) this.graph.subagentEnded(s.meta.id, callId, "failed");
     }

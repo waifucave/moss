@@ -15,8 +15,12 @@ Both apps run on iPhone and Android and share the same connection and pairing co
 ## Pair a phone
 
 1. On the environment, open MOSS → **Settings** → **Devices**. Under **Pair a device**, choose **Show a code**.
-2. Choose the phone app you want to pair. Open that app on your phone and scan the QR code.
+2. Open MOSS or MOSS Code on the phone. On the welcome screen, tap **Get started**, then **Scan a code**. Scan the QR code for the app you opened.
 3. Compare the four words on the phone with the card on the environment. If they match, confirm once on the environment. The phone waits for that answer. Cancel if the words differ.
+
+Pair once per host. When you open the other app on the same phone, it joins automatically and goes to Home. You don’t need a second scan or confirmation.
+
+While **Connecting** is on screen, the app is reaching your environment. If it can’t connect, check that the environment is awake and running MOSS, then tap **Try again**. Use **Pair another environment** to add a different one.
 
 The connection is encrypted end to end, even through a [relay](/docs/relays/).
 
@@ -26,15 +30,31 @@ A host is the environment the phone connects to. You can pair with several. In t
 
 Each host keeps its own view. Switching changes which bots or sessions you see. It does not combine the hosts. If something seems to be missing, check which host is selected.
 
+## Coding sessions on iPhone and Android
+
+Open MOSS Code. The sessions list groups sessions by folder. Tap an environment name at the top to narrow the list, or **All** to show them together. This filter leaves your host selection alone.
+
+Open a session and tap **Session actions** at the top.
+
+- **Rename** changes the title. **Pin** keeps the session near the top. Choose **Unpin** to undo it.
+- **Archive** moves the session out of the active list. Choose **Archived** in the list menu to find it again.
+- **Changes** shows what changed. **Files** lets you browse the session’s folder.
+
+## Phone notifications
+
+[Choose which replies and requests reach your phone](/docs/phone-notifications/) when the app is closed.
+
 ## Settings and conversations
 
 Open **Settings** and search for a setting by name. Each app shows the settings the engine lists for it. If several environments are available, check **Environment** before making a change. Some rows only show a value. Others tell you to make the change on the environment itself. You can change the [approval level](/docs/approvals/) from the phone. Choosing **Fully automatic** asks for confirmation on the phone.
 
 - In MOSS, press and hold the face at the top of a conversation to [change the bot’s look](/docs/faces/).
-- In MOSS Code on iPhone, open **Settings** → **Shard** to [edit your shard](/docs/shard/).
+- In MOSS Code on iPhone or Android, open **Settings** → **Shard** to [edit your shard](/docs/shard/).
 - Send up to ten files in a message, up to 50 MiB each.
 - In either app, open [files in replies](/docs/reply-files/) and answer [approval cards](/docs/where-cards-show/). Scroll to the end of a long card to answer it.
 - In MOSS on iPhone, keep the app open and connected to let a bot use [the phone’s browser](/docs/computers/).
+
+If a bot asks for a password or key, use its [private entry card](/docs/secrets/). Type the value on the phone and tap **Save**. It goes to the environment’s credential store. The app keeps no copy on your phone.
 
 **Keep your phone locked.** Anyone with your unlocked phone can use its pairings.
 

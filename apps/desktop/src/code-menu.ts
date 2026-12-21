@@ -1,42 +1,42 @@
-import { makeBot } from "../../../packages/plugin-sdk/src/ui/shards/shard-bots";
+import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 
-// The Code identity will come from the shard creator's setting here.
-export function codeShard() {
-  return makeBot("MOSS Code");
+export function codeShard(value?: string) {
+  return shardBot(readShard(value));
 }
 
-export type CodeRow = { id: string; title: string; backend: string; state: "Working" | "Waiting" };
-export type CodeView = { sessions: CodeRow[]; agents: string[]; folder?: string };
+export type CodeRow = { id: string; title: string; folder: string; state: "Working" | "Needs you" | "Done" | "Stopped" | "Failed" };
+export type CodeView = { sessions: CodeRow[]; design?: string };
 export type CodeMenuBridge = {
   read(): Promise<CodeView>;
   resize(height: number, reduced: boolean): void;
-  pick(): Promise<string | undefined>;
-  open(id?: string): Promise<void>;
-  start(backend: string, prompt: string): Promise<boolean>;
+  open(id?: string): Promise<boolean>;
 };
 
-type Session = { id: string; title?: string; backend?: string; status: string; archived?: boolean; needsYou?: { cards: number; questions: number } };
+type Session = { id: string; title?: string; root?: string; status: string; updatedAt?: number; archived?: boolean; needsYou?: { cards: number; questions: number } };
 
-export function activeCode(sessions: Session[]): CodeRow[] {
-  return sessions.flatMap<CodeRow>(s => {
-    if (s.archived || s.status === "stopped" || s.status === "failed") return [];
-    const asks = s.needsYou && (s.needsYou.cards > 0 || s.needsYou.questions > 0);
-    if (!asks && !["starting", "prompting", "cancelling"].includes(s.status)) return [];
-    return [{ id: s.id, title: s.title || "New session", backend: s.backend ?? "Code", state: asks ? "Waiting" : "Working" }];
-  }).sort((a, b) => Number(b.state === "Waiting") - Number(a.state === "Waiting"));
+export function recentCode(sessions: Session[]): CodeRow[] {
+  const asks = (s: Session) => (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0;
+  const active = (s: Session) => asks(s) || ["starting", "prompting", "cancelling", "ready"].includes(s.status);
+  return sessions.filter(s => !s.archived)
+    .sort((a, b) => Number(active(b)) - Number(active(a)) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .map(s => ({
+      id: s.id, title: s.title?.trim() || "New session",
+      folder: s.root?.split("/").filter(Boolean).at(-1) ?? "",
+      state: asks(s) ? "Needs you" : active(s) ? "Working" : s.status === "failed" ? "Failed" : s.status === "stopped" ? "Stopped" : "Done",
+    }));
 }
 
 export function shardMood(rows: CodeRow[]) {
-  return rows.some(s => s.state === "Waiting") ? "asking" : rows.length ? "working" : "idle";
+  return rows.some(s => s.state === "Needs you") ? "asking" : rows.some(s => s.state === "Working") ? "working" : "idle";
 }
 
 // The tiny cut consists of closed straight-line polygons. Rasterise just those pieces
 // for the template, leaving the seams transparent at menu-bar size.
-export function shardPixels(dark: boolean) {
-  const size = 36;
+export function shardPixels(dark: boolean, design?: string, scale: 1 | 2 = 2) {
+  const size = 18 * scale;
   const pixels = new Uint8Array(size * size * 4);
   const unit = 880 / size;
-  for (const piece of codeShard().tiny.pieces) {
+  for (const piece of codeShard(design).tiny.pieces) {
     const points = piece.slice(1, -1).split(" L").map(pair => pair.split(" ").map(Number));
     for (let y = 0; y < size; y++) {
       const row = 60 + (y + .5) * unit;

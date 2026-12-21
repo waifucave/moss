@@ -97,14 +97,16 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
     return ok(r.applied ? "Field changed. Restore the previous value to undo." : "Waiting for the person's plugin card.");
   }
   if (a === "plugin.install") z.object({ from: z.enum(["index", "npm"]) }).parse(p.source);
-  const policy = Object.hasOwn(changePolicy, a) ? changePolicy[a as keyof typeof changePolicy] : undefined;
-  const ask = policy === "ask" || (a === "tool.setPermission" && changePolicy[a](p));
-  if (ask) {
-    const title = a === "reads.remove" ? "Remove this read restriction?" : a === "bot.remove" ? "Archive this bot?" :
-      a === "account.signOut" ? "Sign out of this environment?" : "Always allow these tools?";
-    const detail: Record<string, string> = a === "tool.setPermission" ? { Server: key.parse(p.server), Tool: p.tool === undefined ? "All tools" : key.parse(p.tool) } :
-      a === "reads.remove" ? { Rule: readRule.parse(p.rule) } : a === "bot.remove" ? { Bot: key.parse(p.id) } : { Action: "Sign out" };
-    if (!await confirmChange(d, title, detail, signal)) return denied;
+  if (a === "reads.remove" && changePolicy[a] === "ask") {
+    if (!await confirmChange(d, "Remove this read restriction?", { Rule: readRule.parse(p.rule) }, signal)) return denied;
+  }
+  if (a === "tool.setPermission" && changePolicy[a](p)) {
+    const server = key.parse(p.server);
+    const tool = p.tool === undefined ? undefined : key.parse(p.tool);
+    const current = await d.dispatch("tool.permissions", {}) as { plugins?: { server: string; tools: { name: string; permission: string }[] }[] };
+    const tools = current.plugins?.find(row => row.server === server)?.tools.filter(t => tool === undefined || t.name === tool);
+    if (tools?.length && tools.every(t => t.permission === "allow")) return ok("Already set to Always allow. Set permission to ask to reset.");
+    if (!await confirmChange(d, "Always allow these tools?", { Server: server, Tool: tool ?? "All tools" }, signal)) return denied;
   }
   if (a === "device.pair.begin" || a === "plugin.auth.signIn") {
     const step = await d.step({ bot: d.bot, ...(a === "device.pair.begin" ? {} : { provider: key.parse(p.id), index: z.number().int().min(0).max(31).parse(p.index) }) });
@@ -135,6 +137,9 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   }
   const r = await d.dispatch(a, a === "plugin.auth.signOut" || a === "plugin.remove" ? { ...p, card: true } : p) as Params;
   if (r.card || r.applied === false) return ok("Waiting for the person's card. Check the result after they answer.");
+  if (a === "account.signOut") return ok("Signed out on this environment. Sign in again to reconnect.");
+  if (a === "bot.remove") return ok("Archived " + p.id + ". Use bot.restore with the same id to bring it back.");
+  if (a === "bot.restore") return ok("Restored " + p.id + ". Use bot.remove with the same id to archive it again.");
   if (a === "plugin.list") return show((r.plugins as Params[]).map(({ id, name, enabled, state, labels }) => ({ id, name, enabled, state, labels })));
   if (a.endsWith(".list") || a === "bot.records" || a === "plugin.index.search" || a === "tool.permissions" || a === "notify.mutes") return show(r);
   return show({ applied: a, result: r, undo: actions[a] });

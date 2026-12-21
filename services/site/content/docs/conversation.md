@@ -41,6 +41,10 @@ Its face shows it too: [Faces and moods](/docs/faces/).
 
 When a bot needs a choice from you, it asks a question in the conversation: the question, a few answers to pick from, each with a line about it, and a box for your own words. Some questions take more than one answer. Once answered, the question says what you chose.
 
+## Maths in replies
+
+MOSS and MOSS Code on macOS, Windows and Linux display formulas within a sentence or on their own line. The apps typeset the maths locally. Copy a formula to get its original notation, including the delimiters.
+
 ## Files in replies
 
 For questions that need several searches and careful reading, a bot can start a deep search and carry on with the conversation. A notification brings a short answer and a link to the Markdown report.

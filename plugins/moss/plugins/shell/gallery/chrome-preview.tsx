@@ -1,0 +1,51 @@
+// Standalone pages keep the two apps' styles, focus and scroll measurements independent.
+import { createRoot } from "react-dom/client";
+import { conversationChrome, faceMotion, shardMotion } from "@waifucave/moss-plugin-sdk/ui";
+import { BotList } from "../../../../../apps/moss/src/window/list/BotList";
+import { Conversation } from "../../../../../apps/moss/src/window/conversation/Conversation";
+import type { BotRow, Message, MossBridge } from "../../../../../apps/moss/src/shared/view";
+import { at, bot, user } from "../../conversation/gallery/fixtures";
+import { installOwnIcons } from "./own-icons";
+import { installPluginAssetRewrite } from "./plugin-assets";
+import { CodeConversation } from "./screens";
+import { NOW } from "./world";
+
+Date.now = () => NOW;
+faceMotion.calm = shardMotion.calm = true;
+installOwnIcons();
+installPluginAssetRewrite();
+const isCode = location.pathname.endsWith("chrome-code.html");
+document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+const turns = [
+  "What would you put on the first page of the garden journal?",
+  "Start with a small map of the beds. Leave a line under each name for the sowing date and the first signs of growth. A photograph from the same spot every week makes it easy to compare changes.",
+  "Can we keep the notes and photos together?",
+  "Yes. Each entry can hold a photograph, a date and a few lines about watering or new growth. The list can show the latest note beside a small preview.",
+  "How should the calendar handle plants that need two different reminders?",
+  "Keep each reminder separate. For the tomatoes, check the soil every morning and feed them every other Friday. Both reminders can open the same plant record.",
+  "What happens when I move a plant?",
+  "Record the new bed on the day of the move. Older entries keep the original location, so you can still compare how the plant did in each spot.",
+];
+const messages: Message[] = Array.from({ length: 64 }, (_, i) => ({
+  id: String(i), from: i % 2 ? "bot" : "user", text: turns[i % turns.length]!, at: at(0, 10, i),
+}));
+const bots: BotRow[] = ["Fern", "Maple", "Cedar", "Pip"].map((name, i) => ({
+  id: name, name, mood: i === 0 ? "done" : "idle", unread: false, last: { from: "bot", text: turns[2 * i + 1]!, at: at(0, 11 - i, 3) },
+}));
+const noop = () => {};
+if (!isCode) window.moss = {
+  onMessage: () => noop, markRead: noop, conversation: async () => ({ messages, hasMore: false }),
+} as unknown as MossBridge;
+const root = document.getElementById("root")!;
+createRoot(root).render(isCode
+  ? <CodeConversation items={messages.map(m => (m.from === "bot" ? bot : user)(m.at, m.text))} />
+  : <div className="window">
+      <BotList view={{ bots, cards: [], connection: { kind: "connected" }, pieces: {} }} page={{ bot: "Fern" }} onPage={noop} />
+      <div className="middle"><Conversation bot={bots[0]!} cards={[]} panelOpen={false} onSettings={noop} onPanel={noop} /></div>
+    </div>);
+
+document.addEventListener("bar-weight", event => {
+  const target = root.querySelector<HTMLElement>(".conversation, .cl-window")!;
+  const weight = (event as CustomEvent<string>).detail === "thin" ? "thin" : "ultra-thin";
+  for (const [key, value] of Object.entries(conversationChrome(weight))) target.style.setProperty(key, String(value));
+});

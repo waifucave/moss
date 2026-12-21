@@ -13,24 +13,18 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat, CGFloat) -> Void
-    var excludesTabs = false
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var leftward = false
         var enabled = true
         var began: TimeInterval = 0
-        var excludesTabs = false
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
-            if excludesTabs, let window = touch.window {
-                let p = touch.location(in: window)
-                let bottom = window.bounds.maxY - window.safeAreaInsets.bottom
-                if abs(p.x - window.bounds.midX) <= 126, p.y >= bottom - 50 { return false }
-            }
             began = ProcessInfo.processInfo.systemUptime
             var ancestor = touch.view
             while let view = ancestor {
+                if view is UISegmentedControl { return false }
                 if let input = view as? UITextInput, view.isFirstResponder || input.selectedTextRange?.isEmpty == false { return false }
                 if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
                     let inset = scroll.adjustedContentInset
@@ -71,7 +65,6 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.leftward = leftward
         context.coordinator.enabled = enabled
-        context.coordinator.excludesTabs = excludesTabs
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -200,7 +193,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 } else {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { drag = 0 }
                 }
-            }, excludesTabs: !open))
+            }))
             .onChange(of: open) { _, isOpen in
                 snapID += 1
                 let request = snapID

@@ -14,7 +14,12 @@ import kotlinx.coroutines.CancellationException
  * Starting a coding session from the phone: the agent (the last used preselected), its model and effort (defaults
  * preselected) and the folder (folders of existing sessions first, or any path typed or pasted).
  */
-class NewSessionModel(private val client: EngineClient, private val computer: String) {
+class NewSessionModel(private val client: EngineClient, private val computer: String, val creatingProject: Boolean = false) {
+    var projectName by mutableStateOf("")
+    val hostName get() = computer
+    val leadHint get() = if (backend == "moss-code")
+        "MOSS limits built-in tools to coordination and checks. Plugins stay available."
+        else "This agent keeps its own tools and delegates by instruction."
     var backends by mutableStateOf<List<AgentBackend>>(emptyList())
         private set
     var options by mutableStateOf<BackendOptions?>(null)
@@ -42,7 +47,13 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     private var recent = RecentStart()
 
     val folder: String get() = typedFolder.trim().ifEmpty { pickedFolder ?: "" }
-    val canStart: Boolean get() = backend.isNotEmpty() && folder.isNotEmpty() && !starting && !loading && !loadFailed
+    val canStart: Boolean get() {
+        if (backend.isEmpty() || folder.isEmpty() || starting || loading || loadFailed) return false
+        if (!creatingProject) return true
+        val name = projectName.trim()
+        return name.length in 1..120 && name.none { it.isISOControl() } &&
+            backends.any { it.id == backend && it.canOrchestrate } && options?.backend == backend
+    }
     val efforts: List<String> get() = options?.models?.firstOrNull { it.id == model }?.efforts ?: emptyList()
     val modelChoices: List<ModelOption> get() = options?.models ?: emptyList()
     /** Each base model once, with its faster modes (`variantOf`) as choices inside it. */
@@ -51,11 +62,11 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     suspend fun load() {
         loading = true
         try {
-            val all = client.backends()
+            val all = client.backends().filter { !creatingProject || it.canOrchestrate }
             recent = client.recentStart()
             backends = all
-            folders = recent.roots
-            pickedFolder = pickedFolder ?: recent.roots.firstOrNull()
+            folders = recent.roots.filter { !creatingProject || it.startsWith("home/$computer/") }
+            pickedFolder = pickedFolder ?: folders.firstOrNull()
             // Retry keeps the current agent while it is still offered.
             val start = backend.takeIf { b -> all.any { it.id == b } } ?: recent.last?.backend?.takeIf { b -> all.any { it.id == b } } ?: all.firstOrNull()?.id ?: ""
             loadFailed = false
@@ -106,7 +117,9 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         if (!canStart) return null
         starting = true
         try {
-            val id = client.startSession(StartRequest(backend, computer, folder, model, effort))
+            val root = if (creatingProject && !folder.startsWith("home/")) "home/$computer/$folder" else folder
+            val id = client.startSession(StartRequest(backend, computer, root, model, effort,
+                projectName = if (creatingProject) projectName.trim() else null))
             errorText = null
             return id
         } catch (e: StartException) {
@@ -115,7 +128,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
                 StartError.notInstalled -> "That agent isn't installed on $computer."
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = "Can't reach your environment. Nothing was started."
+            errorText = if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
+                else "Can't reach your environment. Nothing was started."
         } finally { starting = false }
         return null
     }

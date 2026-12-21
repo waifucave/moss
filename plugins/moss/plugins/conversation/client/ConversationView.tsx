@@ -6,17 +6,16 @@
 // through `renderMessageExtra` (`conversation.message.extra`). The runtime entry (`entry.tsx`) points
 // all three at <Spot>s, each falling back to this view's own drawing.
 //
-// Nothing in this view may overlap the conversation's own content: an approval card's sealed buttons
-// count a click only while nothing covers them (spec §5.5), so the "Jump to latest" pill lives in a
-// strip below the scrolling area rather than over it. The window's translucent title bar does sit over
-// the view's top (`--cl-inset-top`): a card that starts waiting is brought into view below it, and while
-// it waits it pins below it rather than scroll under it (styles.css).
+// The jump button stays outside the scroller. The shell can float it above the composer in
+// the main session, but while an approval waits the footer keeps its own row. Sealed buttons
+// must stay clear of both the footer and the title bar (spec §5.5).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { SessionShard } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
-import { IconArrowDown, IconMoss } from "./icons";
+import { IconMoss } from "./icons";
+import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
@@ -29,7 +28,7 @@ import { ThinkingRow } from "./messages/ThinkingRow";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
 import { AccentContext } from "./openui/block-context";
-import type { ColourName } from "./openui/palette";
+import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, streamingText, type MessageItem, type Unit } from "./timeline";
@@ -91,6 +90,7 @@ export interface ConversationViewProps extends ConversationActions {
   now?: SharedTime;
   /** The session this conversation is. */
   session?: string;
+  navigateTurns?: boolean;
   /** Files dropped on the conversation, for the host to attach. Without it, a drop does nothing. */
   onDropFiles?: (files: File[]) => void;
   /** The device this view is on. */
@@ -126,7 +126,7 @@ export interface ConversationViewProps extends ConversationActions {
   onVisualPress?: (text: string) => void;
   /** The colour a card in a reply wears by default: the face colour of the bot whose conversation this is. Left out
    *  (an agent's session has no bot face), the cards stay neutral. */
-  accent?: ColourName;
+  accent?: ReplyAccent;
 }
 
 /** The turn's status line, or nothing when the turn is idle or its last unit already shows that it
@@ -362,7 +362,7 @@ export function ConversationView(props: ConversationViewProps) {
     el.scrollTop = el.scrollHeight;
     pinnedTop.current = el.scrollTop;
   };
-  const [showJump, setShowJump] = useState(false);
+  const [, setShowJump] = useState(false);
   const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -466,14 +466,8 @@ export function ConversationView(props: ConversationViewProps) {
     if (!el) return;
     following.current = isAtBottom(el) || (following.current && pinnedTop.current >= 0 && el.scrollTop >= pinnedTop.current - 1);
     if (following.current) setShowJump(false);
+    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
-  };
-  const jump = () => {
-    const el = viewport.current;
-    if (!el) return;
-    toBottom(el);
-    following.current = true;
-    setShowJump(false);
   };
 
   const status = workingText(turn, bot.name, units[units.length - 1]);
@@ -565,17 +559,16 @@ export function ConversationView(props: ConversationViewProps) {
           )}
         </div>
       </div>
+      {props.navigateTurns && props.session && !pendingKey && (
+        <TurnNavigator key={props.session} session={props.session} units={units} viewport={viewport}
+          onJump={() => { following.current = false; pinnedTop.current = -1; }} />
+      )}
       <div className="cl-conv__footer">
         {/* The turn's state for screen readers: outside the log, so the log only ever gains messages. */}
         <span className="cl-conv__announce" role="status">
           {status ?? ""}
         </span>
-        {showJump && (
-          <button type="button" className="cl-conv__jump" onClick={jump}>
-            <IconArrowDown />
-            {S.jumpToLatest}
-          </button>
-        )}
+        {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
       </div>
     </div>
     </AccentContext.Provider>

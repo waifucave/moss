@@ -64,8 +64,7 @@ export interface BotMcpTool {
   /** The user turned it off (the tool setting): only a listing made to say why a call is refused carries it; no model is
    *  ever offered it. */
   off?: true;
-  /** The tool's own title, for the conversation only (`tool_call.displayTitle`): never in what the runtime lists to the
-   *  model, never on a card. */
+  /** The tool's own title, for the conversation and result-save cards. Never in the model listing or permission key. */
   title?: string;
   /** MCP Apps: the page this tool names (its `_meta.ui`), when it has one. */
   ui?: ToolUi;

@@ -336,6 +336,19 @@ fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit()
 }
 
 #[test]
+fn nested_action_and_result_keep_the_same_script_parent() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/protocol/generated/fixtures");
+    for (name, failed) in [("tool_call_nested", None), ("tool_result_nested", Some(false))] {
+        let bytes = std::fs::read(dir.join(format!("{name}.json"))).unwrap();
+        let event: Value = serde_json::from_slice(&bytes).unwrap();
+        let action = engine::session_item(&event).unwrap().action.unwrap();
+        assert_eq!(action.call_id, "action_1");
+        assert_eq!(action.parent_call_id.as_deref(), Some("script_1"));
+        assert_eq!(action.failed, failed);
+    }
+}
+
+#[test]
 fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
     let mut event = json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"child",
         "name":"read_file", "parentCallId":"outer", "argsJson":"not displayed"});
@@ -383,7 +396,10 @@ fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
             row["startedBy"] = json!({ "kind": "session", "session": "lead" });
         }
         let changed = json!({ "type": "session_changed", "session": row, "ts": 2 });
-        assert_eq!(engine::session_row(&changed["session"]).unwrap(), plain);
+        let mut decoded = engine::session_row(&changed["session"]).unwrap();
+        assert_eq!(decoded.project_id.take().as_deref(), Some("lead"));
+        assert_eq!(decoded.project_name.take().as_deref(), Some("Store"));
+        assert_eq!(decoded, plain);
         assert_eq!(plain.kind, SessionKind::Coding);
         assert!(plain.parent.is_none());
     }
@@ -394,4 +410,15 @@ fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
     let item = engine::session_item(&report).unwrap();
     assert_eq!(item.session, "lead");
     assert!(matches!(item.kind, ItemKind::AgentFinished { agent: Some(id), end: AgentEnd::EndTurn, .. } if id == "review"));
+}
+
+#[test]
+fn malformed_membership_leaves_the_session_readable() {
+    for project in [json!({"id":"bad id","name":"Store"}), json!({"id":"s1","name":" "}),
+        json!({"id":"s1","name":"a".repeat(121)}), json!({"id":"s1","name":"a\u{202e}b"}), Value::Null] {
+        let row = engine::session_row(&json!({"id":"s1","kind":"coding","project":project})).unwrap();
+        assert_eq!((row.project_id, row.project_name), (None, None));
+    }
+    assert!(engine::backend(&json!({"id":"codex","userStartable":true,"canOrchestrate":true})).unwrap().can_orchestrate);
+    assert!(!engine::backend(&json!({"id":"codex","userStartable":true})).unwrap().can_orchestrate);
 }

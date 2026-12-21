@@ -3,6 +3,7 @@ package com.waifucave.moss.android
 import android.util.Log
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
@@ -223,9 +224,15 @@ class MossEndToEndTest {
                 putExtra("startNew", true); putExtra("screen", "conversation"); putExtra("open", "$botId"); putExtra("newBotName", INJECTED)
             }
             val scenario = ActivityScenario.launch<MainActivity>(hostile)
-            compose.waitUntil(60_000) { compose.onAllNodes(hasContentDescription("Echo.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-            // The person opens the conversation, as the hostile scenario wanted: nothing is sent, typed or staged.
-            compose.onAllNodes(hasContentDescription("Echo.", substring = true))[0].performClick()
+            // MOSS restores a conversation on launch. Pick this bot from the side panel, even if it is already active.
+            val panel = hasContentDescription("Open the side panel") and hasClickAction()
+            compose.waitUntil(60_000) { compose.onAllNodes(panel).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(panel).performClick()
+            compose.waitForIdle()
+            compose.onNode(hasTestTag("rail-$botId"), useUnmergedTree = true).performClick()
+            val title = hasTestTag("bot-top-title") and hasContentDescription(bot.name)
+            compose.waitUntil(60_000) { compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
+            // The person opened the requested conversation: nothing was sent, typed or staged.
             delay(4_000)
             compose.waitForIdle()
             assertTrue("no injected draft", compose.onAllNodes(hasText(INJECTED, substring = true)).fetchSemanticsNodes().isEmpty())

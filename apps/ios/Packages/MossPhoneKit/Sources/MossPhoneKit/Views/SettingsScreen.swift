@@ -608,6 +608,14 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
+            // The environment may already have registered another phone. This build
+            // still needs push setup, even when the shared list has no setup row.
+            if entry.id == "push.enabled", model.entry(id: "push.setup") == nil,
+               Bundle.main.object(forInfoDictionaryKey: "MossPushEnvironment") == nil {
+                Text("Notifications need a set-up step")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
             if let hereLine {
                 Text(hereLine)
                     .font(.footnote)
@@ -868,39 +876,64 @@ extension EnvironmentValues {
     }
 }
 
-/// MOSS's app-icon faces (the alternate app icons AppIcon2...AppIcon6 beside the primary): shown in MOSS's
-/// Appearance tab only. iOS shows its own alert on every change, so this never changes the icon by itself.
+/// MOSS only. The choice is local to this phone, across all paired environments.
 private struct AppIconPickerRow: View {
-    @State private var selected: String? = UIApplication.shared.alternateIconName
-    private static let names: [String?] = [nil, "AppIcon2", "AppIcon3", "AppIcon4", "AppIcon5", "AppIcon6"]
+    @State private var selected = UIApplication.shared.alternateIconName
+    @State private var changing = false
+    @State private var failed = false
+
+    // UIKit remembers the alternate across updates. Only Auto passes nil, even
+    // when the person pins the same artwork as this build's primary icon.
+    private func select(_ name: String?) {
+        guard !changing, name != selected else { return }
+        changing = true
+        failed = false
+        Task { @MainActor in
+            defer { changing = false }
+            do {
+                try await UIApplication.shared.setAlternateIconName(name)
+                selected = UIApplication.shared.alternateIconName
+            } catch {
+                failed = true
+            }
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("App icon").font(.body)
-            HStack(spacing: 10) {
-                ForEach(Array(Self.names.enumerated()), id: \.offset) { index, name in
-                    Button {
-                        selected = name
-                        try? UIApplication.shared.setAlternateIconName(name)
-                    } label: {
+            Button { select(nil) } label: {
+                Label("Auto", systemImage: selected == nil ? "checkmark.circle.fill" : "circle")
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected == nil ? [.isSelected] : [])
+            .accessibilityIdentifier("app-icon-auto")
+            .accessibilityHint("Use the icon that comes with each update.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 8) {
+                ForEach(MossIconChoice.faces, id: \.self) { face in
+                    let name = MossIconChoice.name(for: face)
+                    Button { select(name) } label: {
                         VStack(spacing: 4) {
-                            Image("AppIconPreview\(index + 1)")
-                                .resizable()
-                                .scaledToFit()
+                            Image("AppIconPreview\(face)")
+                                .resizable().scaledToFit()
                                 .frame(width: 44, height: 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                            if selected == name {
-                                Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.accent)
-                            } else {
-                                Image(systemName: "circle").font(.caption).foregroundStyle(Theme.subtle)
-                            }
+                            Image(systemName: selected == name ? "checkmark.circle.fill" : "circle")
+                                .font(.caption).foregroundStyle(selected == name ? Theme.accent : Theme.subtle)
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("App icon \(index + 1)")
+                    .accessibilityLabel("App icon \(face)")
+                    .accessibilityIdentifier("app-icon-\(face)")
                     .accessibilityAddTraits(selected == name ? [.isSelected] : [])
                 }
             }
+            if failed {
+                Text("Couldn’t change the icon.").font(.footnote).foregroundStyle(Theme.subtle)
+            }
         }
+        .disabled(changing || !UIApplication.shared.supportsAlternateIcons)
         .padding(.vertical, 4)
     }
 }

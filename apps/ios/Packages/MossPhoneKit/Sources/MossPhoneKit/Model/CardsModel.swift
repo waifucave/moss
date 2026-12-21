@@ -14,7 +14,7 @@ public enum CardNote: Equatable, Sendable {
         case .expired: return "This card expired before it was answered."
         case .answeredElsewhere: return "Already answered on another device."
         case .failed: return "That didn't work. The card is still waiting."
-        case .refused(let why): return "Your computer didn't take that answer: \(why)"
+        case .refused(let why): return "Your environment didn't take that answer: \(why)"
         }
     }
 }

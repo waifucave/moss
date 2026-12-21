@@ -233,7 +233,7 @@ public enum SampleData {
     /// replies' (a bot's or a coding agent's).
     /// Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first.
     public static let notices: [EngineNotice] = [
-        EngineNotice(id: "n3", text: "A folder on another computer was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Projects/site\"", first: ago(600), at: ago(120)),
+        EngineNotice(id: "n3", text: "A folder on another environment was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Code/site\"", first: ago(600), at: ago(120)),
         EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
         EngineNotice(id: "n1", text: "A file was moved aside because another computer changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
@@ -248,6 +248,24 @@ public enum SampleData {
             ChatMessage(id: "d5", role: .user, text: "Then archive the old branch.", at: ago(120), delivery: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy)),
             ChatMessage(id: "d6", role: .note, text: DeliveryWords.interrupted, at: ago(100)),
             ChatMessage(id: "d7", role: .note, text: DeliveryWords.agentNotStarted(backend: "Codex", reason: "The tool was refused: the person declined it."), at: ago(60)),
+        ]
+    }
+
+    /// Each target starts at the top of the reading area. The following lines carry
+    /// the chart or outgoing bubble across the composer on the picture runner.
+    static func bottomEdgeConversation(role: MessageRole) -> [ChatMessage] {
+        func entries(_ count: Int) -> String {
+            (1...count).map { "Day \($0)  ·  Lunch and dinner" }.joined(separator: "\n")
+        }
+        let notes = String(repeating: "We took the coastal path to the harbour and stopped for lunch by the water. ", count: 28)
+        return [
+            ChatMessage(id: "intro", role: .user, text: "Can you check my notes?", at: ago(700)),
+            ChatMessage(id: "edge-long", role: role, text: notes, at: ago(600)),
+            ChatMessage(id: "edge-card", role: .user, text: entries(13), at: ago(500)),
+            ChatMessage(id: "bill", role: role, text: fenced(visualTip), at: ago(400)),
+            ChatMessage(id: "edge-user", role: .user, text: entries(19), at: ago(300)),
+            ChatMessage(id: "outgoing", role: .user, text: "Please include these stops as well.\n" + entries(16), at: ago(200)),
+            ChatMessage(id: "tail", role: role, text: notes, at: ago(100))
         ]
     }
 
@@ -312,7 +330,7 @@ public enum SampleData {
     static let codeReview = [
         ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),
         ChatMessage(id: "review-response", role: .agent, text: """
-        Start with the **folder picker**. Open a project you used yesterday, then return to the session list.
+        Start with the **folder picker**. Open a folder you used yesterday, then return to the session list.
 
         1. **Check the title.** A long name should fade before the buttons.
         2. **Change environments.** Only projects in the chosen environment should appear.
@@ -436,7 +454,7 @@ public enum SampleData {
              issuedAt: ago(600), expiresAt: now + 900_000, hash: String(repeating: "b", count: 64),
              fields: [
                 "title": .text("Delete a folder?"),
-                "what": .text("MOSS Code wants to remove the old form folder from the project."),
+                "what": .text("MOSS Code wants to remove the old form folder."),
                 "paths": .list(["src/settings/old-form/", "src/settings/old-form.test.ts"]),
                 "computer": .text(computerName),
                 "reason": .text("The settings page no longer uses it."),
@@ -630,7 +648,7 @@ public enum SampleData {
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     trait("shape", "shape", "drop", ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"]),
                     trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]),
-                    trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm"]),
+                    trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm", "capsule"]),
                     trait("temper", "temper", "steady", ["steady", "restless", "slow", "bright"]),
                     trait("material", "material", "flat", ["flat", "glow", "clay", "glass", "fold"]),
                     SettingsEntry(

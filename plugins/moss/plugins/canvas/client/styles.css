@@ -1068,24 +1068,6 @@
   color: var(--moss-color-text-muted);
 }
 
-/* ---- The tab's corner switch ---- */
-
-.cv-corner {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--moss-color-text-secondary);
-  cursor: pointer;
-}
-
-.cv-corner:hover {
-  background: var(--moss-color-hover);
-}
-
 /* ---- A narrow window ---- */
 
 @media (max-width: 640px) {

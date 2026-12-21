@@ -10,8 +10,9 @@
 //   that would go to the assistant becomes the person's next message through `onAction`, as plain words (the button's
 //   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
 import "./no-devtools";
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui";
 import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
-import { Component, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { safeLink } from "../links";
 import type { FenceBlock } from "../Markdown";
 import { AccentContext, BlockContext, type BlockApi } from "./block-context";
@@ -20,16 +21,23 @@ import { library } from "./library";
 import { TurnLiveContext } from "./press";
 import { UI } from "./strings";
 
-let parser: ReturnType<typeof createParser> | undefined;
+// Only the coding session entry supplies the richer library. A bot uses the default even
+// while streaming, before the finished block can be checked.
+export const ReplyLibrary = createContext(library);
+const parsers = new WeakMap<typeof library, ReturnType<typeof createParser>>();
 
 /** The most source one block may hold (characters). A longer block shows as its code, and the parser isn't run on it
  *  again at each streamed chunk. */
 export const MAX_BLOCK = 64 * 1024;
 
 /** Whether a whole block is a program this library can draw: it has an entry, and names only components it knows. */
-export function drawable(code: string): boolean {
+export function drawable(code: string, selected = library): boolean {
   try {
-    parser ??= createParser(library.toJSONSchema(), library.root);
+    let parser = parsers.get(selected);
+    if (!parser) {
+      parser = createParser(selected.toJSONSchema(), selected.root);
+      parsers.set(selected, parser);
+    }
     const result = parser.parse(code);
     if (result.root === null && result.rootExpression === undefined) return false;
     return !result.meta.errors.some((e) => e.code === "unknown-component" || (e.code as string) === "parse-failed");
@@ -67,7 +75,8 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   const live = streaming || turnLive || sent;
   const arriving = streaming && !closed;
   const tooBig = code.length > MAX_BLOCK;
-  const ok = useMemo(() => !tooBig && (arriving || drawable(code)), [code, arriving, tooBig]);
+  const selected = useContext(ReplyLibrary);
+  const ok = useMemo(() => !tooBig && (arriving || drawable(code, selected)), [code, arriving, tooBig, selected]);
   // What a press may still do, set only for the moment OpenUI runs that press's action: send its one message, open
   // its one link (a plan of several @OpenUrl steps opens the first that may open, never a tab per step).
   const pending = useRef<{ text?: string; open: boolean } | undefined>(undefined);
@@ -80,6 +89,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   const canSend = onAction !== undefined;
   const canOpen = onOpenLink !== undefined;
   const accent = useContext(AccentContext);
+  const paint = useMemo(() => accent && faceAccentPaint(accent), [accent]);
   // A link in a card's text opens through the host, by the link rule (`Link`); it is the host's own `onOpenLink`.
   const open = useCallback((url: string) => latest.current.onOpenLink?.(url), []);
   const api = useMemo<BlockApi>(
@@ -136,9 +146,10 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   if (!ok) return <>{fallback}</>;
   return (
     <Boundary code={code} fallback={fallback}>
-      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined} data-accent={accent}>
+      <section className="cl-conv-ui" aria-label={selected === library ? UI.region : "Interactive reply"} data-live={streaming || undefined} data-accent={accent}
+        data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
         <BlockContext.Provider value={api}>
-          <Renderer.Root response={code} library={library} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>
+          <Renderer.Root response={code} library={selected} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>
             <Renderer.Content className="cl-conv-ui__content" />
           </Renderer.Root>
         </BlockContext.Provider>

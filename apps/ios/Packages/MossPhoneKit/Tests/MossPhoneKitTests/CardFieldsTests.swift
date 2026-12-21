@@ -17,6 +17,7 @@ final class CardFieldsTests: XCTestCase {
 
     func testThePhonesFieldListIsTheProtocols() throws {
         XCTAssertEqual(Card.fieldNames, try protocolFieldNames())
+        XCTAssertEqual(CardView.labels["computer"], "Environment")
         // Every field under the heading has the desktop's label.
         for name in Card.bodyFields { XCTAssertNotNil(CardView.labels[name], "no label for \(name)") }
     }

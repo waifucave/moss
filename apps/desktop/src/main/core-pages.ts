@@ -156,6 +156,7 @@ export interface PageDeps {
   welcomeDone(first?: { model: string; effort?: string }): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
+  noticesMayFloat?(): boolean;
   closePage(): void;
   /** The key the app's own key dialog is for (`ui.secret` from the Plugins page): a plugin and one of its secret
    *  settings, named by main, never by the dialog. */
@@ -192,14 +193,15 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (!(PAGE_CALLS as readonly string[]).includes(name)) throw new Error("not a call the core's pages make");
   const p = (params !== null && typeof params === "object" ? params : {}) as Record<string, unknown>;
   if (name === "page.current") {
+    const placement = deps.noticesMayFloat ? { noticesFloating: deps.noticesMayFloat() } : {};
     // The root asks this when it (re)loads. A key dialog open then is gone with the old document: its target goes too,
     // so a later `ui.secret` isn't refused as "already open" until the app restarts. The user opens it again.
     // Only once a document has shown it: a window still opening for it (its first load) shows it, as asked.
     if (deps.page() === "key" && deps.keyTarget?.()?.shown === true) {
       deps.closePage();
-      return { page: null };
+      return { page: null, ...placement };
     }
-    return { page: deps.page() };
+    return { page: deps.page(), ...placement };
   }
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();

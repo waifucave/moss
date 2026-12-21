@@ -76,6 +76,32 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertNotEqual(before, after, "the new colour is drawn")
     }
 
+    func testDarkSleepingFacesKeepTheirEyesVisible() throws {
+        let engine = FaceEngine.shared
+        defer { engine.drop(key: "t-sleep") }
+        for (color, expected) in [("lime", "rgb(146,180,61)"), ("#000000", "rgb(120,120,122)")] {
+            engine.make(key: "t-sleep", name: "Onyx", face: BotFaceSpec(color: color), mood: "asleep")
+            _ = engine.pose(key: "t-sleep", dt: 1.5, px: 44, dark: true)
+            let pose = try XCTUnwrap(engine.pose(key: "t-sleep", dt: 1.5, px: 44, dark: true))
+            XCTAssertEqual(pose.fill, expected)
+            XCTAssertEqual(pose.eyes.count, 2)
+        }
+    }
+
+    func testCapsuleAndUnknownEyes() throws {
+        let engine = FaceEngine.shared
+        defer { engine.drop(key: "t-eyes") }
+        func eyes(_ kind: String?) throws -> [[Double]] {
+            engine.make(key: "t-eyes", name: "MOSS", face: BotFaceSpec(eyes: kind), mood: "idle")
+            return try XCTUnwrap(engine.pose(key: "t-eyes", dt: 0, px: 64, dark: false)).eyes
+        }
+        let original = try eyes(nil)
+        XCTAssertEqual(try eyes("future"), original)
+        let capsule = try eyes("capsule")
+        XCTAssertEqual(capsule.count, 2)
+        XCTAssertNotEqual(capsule, original)
+    }
+
     func testAFrameHasTheWholePose() throws {
         let engine = FaceEngine.shared
         engine.make(key: "t-whole", name: "MOSS", face: BotFaceSpec(shape: "cup", color: "coral"), mood: "idle")

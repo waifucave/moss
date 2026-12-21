@@ -28,11 +28,16 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.RandomAccessFile
 
-internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files }
+internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, FinishProject }
 
 @Composable
 internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
     if (action == null) return
+    if (action == CodeAction.FinishProject) {
+        if (row.isProjectLead) FinishProjectDialog(row, sessions, close)
+        else LaunchedEffect(row.id) { close() }
+        return
+    }
     var title by remember(action) { mutableStateOf(row.title.orEmpty()) }
     var edit by remember { mutableStateOf<SessionEdit?>(when (action) {
         CodeAction.Pin, CodeAction.Unpin -> SessionEdit.Pinned(action == CodeAction.Pin)

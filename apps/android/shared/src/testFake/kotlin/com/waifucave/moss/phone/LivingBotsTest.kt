@@ -20,6 +20,30 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LivingBotsTest {
+    @Test fun darkSleepingFacesKeepTheirEyesVisible() {
+        for ((color, expected) in listOf("lime" to "rgb(146,180,61)", "#000000" to "rgb(120,120,122)")) {
+            val bot = LivingBots.makeBot("Onyx", color = color)
+            val life = LivingBots.wake(bot, "asleep")
+            repeat(90) { LivingBots.step(bot, life, 1.0 / 30) }
+            val pose = LivingBots.poseOf(bot, life, 44.0, dark = true)
+            assertEquals(expected, pose.fill)
+            assertEquals(2, pose.eyes.size)
+        }
+    }
+
+    @Test fun capsuleAndUnknownEyes() {
+        val bot = LivingBots.makeBot("MOSS", eyes = "capsule")
+        val life = LivingBots.wake(bot).apply { yaw = 0.0; pitch = -0.15 }
+        val eyes = LivingBots.poseOf(bot, life).eyes
+        assertEquals(2, eyes.size)
+        val left = eyes.first()
+        near("straight side", left.first(), left[left.size - 2])
+        near("smaller eye", 0.9 * (left[0] - left[46]), eyes.last()[0] - eyes.last()[46])
+        val future = LivingBots.makeBot("MOSS", eyes = "future")
+        assertEquals(LivingBots.makeBot("MOSS").eye.kind, future.eye.kind)
+        assertEquals(2, LivingBots.poseOf(future, LivingBots.wake(future)).eyes.size)
+    }
+
     private fun near(what: String, want: Double, got: Double, tol: Double = 1e-3) {
         if (abs(want - got) > tol) throw AssertionError("$what: the kit says $want, the port $got")
     }

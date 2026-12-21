@@ -3,7 +3,7 @@ title: Install
 description: MOSS isn't released yet. Here is what the first release will hold for each system, how installing will work, and what to do until then.
 ---
 
-> **Not released yet.** There is nothing to download today. The first release brings both apps, MOSS and MOSS Code, to macOS, Windows and Linux at the same time, from the project's [releases on GitHub](https://github.com/waifucave/moss/releases). This page is ready for that day.
+> **Not released yet.** There is nothing to download today. The first release brings both apps, MOSS and MOSS Code, to macOS, Windows and Linux at the same time, from the [releases on GitHub](https://github.com/waifucave/moss/releases). This page is ready for that day.
 
 MOSS is for people 13 and older.
 
@@ -52,7 +52,7 @@ An AppImage needs FUSE. On a system without it, start the AppImage with `--appim
 
 ## Updates
 
-Both apps update themselves, on every system. They check the project's releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
+Both apps update themselves, on every system. They check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
 
 ## The engine
 

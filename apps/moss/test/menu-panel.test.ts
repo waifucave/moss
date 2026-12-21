@@ -6,18 +6,27 @@ const bots = ["A", "B"].map(name => ({ name, id: name, mood: "idle" as const, un
 const item = { x: 440, y: 0, width: 24, height: 24 };
 const area = { x: 0, y: 24, width: 900, height: 600 };
 
-test("the item shows the current bot and falls back when it goes away", () => {
+test("the panel selects the current bot and falls back when it goes away", () => {
   expect(currentBot(bots, "B")).toBe(bots[1]);
   expect(currentBot(bots, "missing")).toBe(bots[0]);
-  expect(botPixels({ ...bots[0]!, face: { shape: "ball" } }, false, false))
-    .not.toEqual(botPixels({ ...bots[0]!, face: { shape: "tile" } }, false, false));
 });
 
-test("an unread reply or a waiting card lights the dot", () => {
+test("attention fills the same monochrome circle and cuts the eyes out at both scales", () => {
   expect(needsAttention(bots, false)).toBe(false);
   expect(needsAttention([{ ...bots[0]!, unread: true }], false)).toBe(true);
   expect(needsAttention(bots, true)).toBe(true);
-  expect(botPixels(bots[0], true, false)[(48 * 17 + 41) * 4 + 3]).toBe(255);
+  for (const scale of [1, 2] as const) {
+    const normal = botPixels(false, false, scale);
+    const filled = botPixels(true, false, scale);
+    const at = (x: number, y: number) => ((18 * scale * y + x) * scale) * 4 + 3;
+    expect(normal.length).toBe(18 * 18 * scale * scale * 4);
+    expect(normal[at(9, 11)]).toBe(0);
+    expect(filled[at(9, 11)]).toBe(255);
+    expect(normal[at(8, 7)]).toBe(255);
+    expect(filled[at(8, 7)]).toBe(0);
+    expect(normal[at(1, 9)]).toBeGreaterThan(220);
+    expect(filled.every((value, i) => i % 4 === 3 || !value)).toBe(true);
+  }
 });
 
 test("the panel moves, grows and appears together, or just fades", () => {
@@ -79,5 +88,30 @@ test("the panel grows up from a bottom tray and stays on its display", async () 
   expect(panelMaterial("win32", "10.0.22621")).toHaveProperty("backgroundMaterial", "acrylic");
   expect(panelMaterial("win32", "10.0.19045")).not.toHaveProperty("backgroundMaterial");
   expect(panelMaterial("linux", "6.1")).not.toHaveProperty("vibrancy");
-  expect(panelMaterial("darwin", "25")).toHaveProperty("vibrancy", "hud");
+  expect(panelMaterial("darwin", "25")).toHaveProperty("vibrancy", "popover");
+});
+
+test("the mark starts at the tray and lands on the face even when the panel hits the screen edge", async () => {
+  const { markFrame } = await import("../../../packages/app-release/src/menu-motion");
+  for (const x of [-1450, -900, -474]) {
+    const icon = { x, y: -300, width: 24, height: 24 };
+    const target = panelTarget(icon, { x: -1450, y: -276, width: 1000, height: 720 }, 190);
+    const first = markFrame(icon, target, 0);
+    const last = markFrame(icon, target, 1);
+    expect([first.x + 9, first.y + 9]).toEqual([x + 12, -288]);
+    expect([last.x + 17, last.y + 17]).toEqual([target.x + 170, target.y + 25]);
+    expect(last.opacity).toBe(0);
+  }
+});
+
+test("every mount of a waiting card gets its height, with growth slack local to that frame", async () => {
+  const { CardFrameHeights } = await import("../src/main/press");
+  const heights = new CardFrameHeights();
+  expect(heights.report("conversation", 320)).toBe(320);
+  for (const mount of ["first", "second", "third"]) {
+    expect(heights.report(mount, 262)).toBe(262);
+    expect(heights.report(mount, 263)).toBeUndefined();
+    expect(heights.report(mount, 280)).toBe(280);
+  }
+  expect(heights.report("conversation", 319)).toBeUndefined();
 });

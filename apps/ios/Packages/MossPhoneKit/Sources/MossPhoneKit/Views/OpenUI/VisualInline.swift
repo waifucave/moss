@@ -60,7 +60,8 @@ enum VisualInline {
 struct VisualInlineText: View {
     let text: String
     var links = true
+    @Environment(\.visualAccent) private var accent
     var body: some View {
-        Text(VisualInline.attributed(text, links: links)).tint(Theme.link)
+        Text(VisualInline.attributed(text, links: links)).tint(CardPalette.reply(accent, .text))
     }
 }

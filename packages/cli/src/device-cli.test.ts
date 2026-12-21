@@ -218,10 +218,10 @@ describe("moss device key reset (lane XC, xc-6b)", () => {
   test("asks the engine for that program, and says what it did: opened, accepted, a card to answer, or no key yet", async () => {
     const cases: [Record<string, unknown>, RegExp][] = [
       [{ opened: true }, /MOSS can register a new key in the next 10 minutes: open MOSS now/],
-      [{ accepted: true }, /MOSS's new key is accepted on this computer/],
+      [{ accepted: true }, /MOSS's new key is accepted on this environment/],
       [{ card: "card_1" }, /MOSS's new key waits for your OK on its card: answer it in MOSS, or on another of your devices/],
       [{}, /waits for your OK on its card/],
-      [{ none: true }, /MOSS holds no key on this computer yet/],
+      [{ none: true }, /MOSS holds no key on this environment yet/],
     ];
     for (const [answer, says] of cases) {
       const d = answering(answer);

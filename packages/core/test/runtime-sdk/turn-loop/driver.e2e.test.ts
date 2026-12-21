@@ -2,6 +2,12 @@
 // a turn answers, core tools run under their plain names, MCP calls go to the router as the session, the pause holds a
 // tool call, the user's interrupt stops a turn and what folded in and wasn't taken goes back to the host, the turn ends release the holds, the
 // transcript resumes after a rebuild, and compaction runs on the host's word.
+import { botModelNames } from "../../../src/runtime-sdk/turn-loop/model-tool-names";
+import { MossApprovalBroker } from "../../../src/approvals/broker";
+import { botApprovalCheck } from "../../../src/approvals/bot-check";
+import { toolSettingFor } from "../../../src/approvals/tool-permissions";
+import { ruleKeyHash } from "../../../src/approvals/strings";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
 import { agentToolDefs } from "../../../src/agents/tools";
 import { InvocationTable } from "../../../src/plugin-host/invocations";
 import { modelApi } from "../../../src/plugin-host/api/model";
@@ -153,7 +159,11 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const ctx = context(home, "winter-test/echo", { shellMode: "attached" });
     const driver = new BotSessionDriver(ctx, deps(home, spawn, {
       execTool: (bot) => bot === "luna" && script,
-      query: (args) => { opened.push(args.options.execTool === true); return sdkQuery(args); },
+      query: (args) => {
+        expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
+        opened.push(args.options.execTool === true);
+        return sdkQuery(args);
+      },
     }));
     try {
       for (const value of [false, true, true, false]) {
@@ -525,6 +535,58 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       await driver.stop();
     }
   }, 90_000);
+
+  const sky: BotMcpServer = { plugin: "moss/opensky", server: "opensky",
+    tools: ["js", "js_reset"].map(name => ({ name, inputSchema: { type: "object" }, load: "preload" })) };
+
+  test("a harness's own cua_repl and other plugins keep their names", () => {
+    const own = botModelNames([sky], ["cua_repl__js"]);
+    expect(own.host("cua_repl__js")).toBe("cua_repl__js");
+    expect(own.model("mcp__opensky__js")).toBe("mcp__opensky__js");
+    expect(botModelNames([{ ...sky, plugin: "another" }], []).model("mcp__opensky__js")).toBe("mcp__opensky__js");
+  });
+
+  for (const script of [false, true]) test("cua_repl uses the saved opensky rule and original event names in " + (script ? "script" : "normal") + " mode", async () => {
+    const home = tempHome();
+    const ran: string[] = [], checked: string[] = [], decisions: string[] = [], observed: string[] = [];
+    const broker = new MossApprovalBroker({
+      clock: new FakeClock(), levels: () => "ask", localComputer: "Studio",
+      rules: { load: () => [{ keyHash: ruleKeyHash("tool:mcp__opensky__js"), display: "OpenSky", bot: "luna", computers: ["Studio"], cardId: "old", savedAt: 1 }], save() {} },
+    });
+    const check = botApprovalCheck({ request: async req => {
+      const decision = await broker.decideOnly(req);
+      decisions.push(decision?.by ?? "card");
+      return decision ?? { allowed: false, by: "cancelled" };
+    } }, { toolSetting: (_, tool) => {
+      checked.push(tool);
+      return toolSettingFor({ table: () => ({ opensky: { js_reset: "allow" } }), readOnly: () => undefined }, [sky], tool);
+    } });
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, {
+      execTool: () => script, canUseTool: check,
+      query: args => {
+        const server = args.options.mcpServers?.opensky;
+        expect(server?.type === "sdk" && server.toolNames).toEqual({ js: "cua_repl__js", js_reset: "cua_repl__js_reset" });
+        expect(args.options.systemPrompt).toContain('name="cua_repl"');
+        if (script) expect(args.options.topLevelNames).toMatchObject({ cua_repl__js: "cua_repl__js", cua_repl__js_reset: "cua_repl__js_reset" });
+        return sdkQuery(args);
+      },
+      observe: { toolResult: (_ctx, tool) => observed.push(tool) },
+      mcp: { servers: () => [sky], runner: { async run(server, tool) {
+        ran.push(server + "/" + tool);
+        return { result: { content: [{ type: "text", text: "done" }] }, computer: "Studio" };
+      } } },
+    }));
+    try {
+      const ctl = control();
+      const end = await driver.turn(user("CALL cua_repl__js {}\nCALL cua_repl__js_reset {}"), ctl);
+      expect(end.reason).toBe("end_turn");
+      expect(ran).toEqual(["opensky/js", "opensky/js_reset"]);
+      expect(decisions).toEqual(["rule"]);
+      expect(checked).toEqual(["mcp__opensky__js", "mcp__opensky__js_reset"]);
+      expect(observed).toEqual(checked);
+      expect(ctl.records.filter(r => r.type === "tool_call").map(r => r.name)).toEqual(checked);
+    } finally { await driver.stop(); }
+  }, 60_000);
 
   test("core tools run under their plain names; MCP calls go through the router as the session; holds go at the turn's end", async () => {
     const home = tempHome();

@@ -86,6 +86,8 @@ export interface MossView {
    *  its list again when this moves). Absent until the person starts a pairing, and until a device changes. */
   secretPrompts?: import("@waifucave/moss-protocol").SecretPrompt[];
   pairing?: PairingRow;
+  /** Last chat pairing outcome, with no pairing credentials. */
+  chatPairResult?: Pick<PairingRow, "bot" | "startedAt" | "ended">;
   devicesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
@@ -111,6 +113,7 @@ export interface RelayRow {
 /** A pairing of this computer with another device (spec §8.1): the code this computer shows (and the text a phone scans) with the time
  *  it stops working, then the step the engine's add card is at. The joining window shows the words for comparison. */
 export interface PairingRow {
+  startedAt?: number;
   bot?: string;
   joined?: true;
   /** The short code to enter on the other device, when the engine has one. */
@@ -344,6 +347,7 @@ export interface PluginRow {
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */
 export interface SettingsView {
+  phoneAlerts?: { id: string; title: string; help?: string; value: boolean }[];
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
@@ -479,6 +483,7 @@ export interface MossBridge {
   onPictureFrame(fn: (frame: PictureFrameView) => void): () => void;
   /** A card's sealed frame for this window: its single-use `moss-sealed://` URL, or undefined. */
   cardFrame(cardId: string): Promise<string | undefined>;
+  onCardPaint?(fn: (cardId: string) => void): () => void;
   onCardHeight(fn: (cardId: string, height: number) => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
@@ -507,7 +512,7 @@ export interface MossBridge {
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
-  setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
+  setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in

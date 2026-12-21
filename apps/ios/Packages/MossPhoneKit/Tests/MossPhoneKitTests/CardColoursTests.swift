@@ -92,7 +92,7 @@ final class CardColoursTests: XCTestCase {
         XCTAssertEqual(neutral, 1, "the one table row whose face colour is pinned as a hex")
     }
 
-    @MainActor func testAHexPinnedFaceColourLeavesTheCardsNeutral() {
+    @MainActor func testACustomPinIsSeparateFromTheTenNamedColours() {
         XCTAssertNil(CardPalette.botAccent(name: "Alpha", face: BotFaceSpec(color: "#12ab34")))
         XCTAssertEqual(CardPalette.botAccent(name: "Alpha", face: BotFaceSpec(color: "coral")), "coral")
         XCTAssertNotNil(CardPalette.botAccent(name: "Luna", face: nil))
@@ -265,9 +265,13 @@ final class CardColoursTests: XCTestCase {
         }
     }
 
-    @MainActor func testAHexPinnedFaceGivesANeutralCard() async throws {
-        let accent = CardPalette.botAccent(name: "Bot", face: BotFaceSpec(color: "#12ab34", eyes: "dot"))
+    @MainActor func testAHexPinFillsItsOwnReplyButton() async throws {
+        let accent = try XCTUnwrap(CardPalette.customPin("#12ab34"))
         let p = try await picture(#"root = Card([Buttons([Button("Go", null, "primary")]), Stat("Total", 4)])"#, accent: accent)
+        XCTAssertGreaterThan(count(p, CardPalette.uiColor(accent), dark: false), 40)
+        XCTAssertEqual(hex(UIColor(CardPalette.reply("#22765B", .ink)), dark: false), "#FFFFFF")
+        XCTAssertEqual(hex(UIColor(CardPalette.reply("#EEEEEE", .ink)), dark: true), "#000000")
+        XCTAssertNil(CardPalette.customPin("invalid"))
         XCTAssertFalse(showsAnyName(p))
     }
 

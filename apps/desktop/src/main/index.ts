@@ -53,7 +53,7 @@ import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
@@ -300,7 +300,7 @@ let runtime: UiRuntime;
 let pair: Pair;
 let browser: BrowserHost | undefined;
 // lane HS: MOSS Code's tray or the host's (the one menu-bar icon once a host runs).
-let tray: { show(state: TrayState): void; destroy(): void } | undefined;
+let tray: { show(state: TrayState): void; setShard(value?: string): void; destroy(): void } | undefined;
 let mainWindow: BrowserWindow | undefined;
 let leaving = false;
 let shuttingDown = false;
@@ -484,8 +484,19 @@ async function ready(): Promise<void> {
   if (process.platform === "darwin") {
     app.setActivationPolicy("accessory");
     if (headless) app.dock?.hide();
-    // MOSS Code Dev, unpackaged, would otherwise wear Electron's icon in the Dock (docs/moss-brand.md).
-    else if (devIcon.dock !== undefined) app.dock?.setIcon(join(here, "icons", devIcon.dock));
+    // Leave the native catalogue (including tinted and clear) in charge on
+    // current macOS. An unpackaged copy or older system needs a live fallback.
+    else if (!app.isPackaged || Number.parseInt(process.getSystemVersion(), 10) < 26) {
+      const updateDock = () => {
+        const dark = systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark";
+        const icon = join(here, "icons", dark ? "dock-dark.png" : "dock-light.png");
+        if (existsSync(icon)) app.dock?.setIcon(icon);
+        else if (devIcon.dock !== undefined) app.dock?.setIcon(join(here, "icons", devIcon.dock));
+      };
+      updateDock();
+      const observer = systemPreferences.subscribeNotification("AppleInterfaceThemeChangedNotification", updateDock);
+      app.once("will-quit", () => systemPreferences.unsubscribeNotification(observer));
+    }
   }
   powerMonitor.on("shutdown", () => {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
@@ -565,10 +576,10 @@ async function ready(): Promise<void> {
   // One place at a time (lane RT): the island is given a card's frames only for a card the engine's router placed on it.
   // lane HS: the host's island draws only what the router placed on it (`card_placed`), never a card it hasn't placed yet
   // (one the router then puts in MOSS Code's window would be drawn twice).
-  runtime.cardSurfaceMayDraw = (cardId) => (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
+  runtime.cardSurfaceMayDraw = (cardId) => !isOwnChange(cardId) && (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
   // A part's Review on a plugin's card: the app's own page for that card, shown now (a fallback already up stays).
   runtime.onCardPage = async (cardId) => {
-    if (sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
+    if (isOwnChange(cardId) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
     if (own?.win !== undefined && !own.win.isDestroyed()) {
       own.win.showInactive();
@@ -610,6 +621,11 @@ async function ready(): Promise<void> {
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
       shellStates.set(id, state);
+      const destination = menuDestinations.get(id);
+      if (destination) {
+        menuDestinations.delete(id);
+        sendMenuDestination(id, destination);
+      }
       // A session window shows its session, or none while Settings is open over it: a change is reported at once.
       if (sessionWindows.entries().some((e) => !e.win.isDestroyed() && e.win.id === id) && dialogBefore !== state.dialog) void reportPresence();
       // Each shell hears which sessions are in windows of their own (one place at a time), whenever it says where it is.
@@ -671,7 +687,9 @@ async function ready(): Promise<void> {
         const { heldBy, state } = parsed.data;
         return { ...settings, botsRun: { heldBy, paused: state === "unreachable" } };
       }
-      // An install or an update downloads (up to 30 minutes for a large one); everything else answers within 30 s.
+      // A local agent can wait for its normal start card, then replay a long conversation.
+      if (method === "agent.listOutside" || method === "agent.adoptOutside") return client.request(method, params ?? {}, 5 * 60_000);
+      // An install or an update downloads (up to 30 minutes for a large one).
       return client.request(method, params ?? {}, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
     },
     // The Plugins page's picker (tree-calls.ts `ui.pick`): main's own dialog over the window; a headless test-marked or
@@ -1592,7 +1610,10 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
-  if (now === "window" && program === "code") notifyOwnChange(cardId);
+  if (isOwnChange(cardId)) {
+    if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
+    return;
+  }
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
@@ -1637,7 +1658,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
-  if (program === "code" && !hostOwnsScreen(hostStateNow)) notifyOwnChange(card.id);
+  if (program === "code" && !hostOwnsScreen(hostStateNow) && enginePlaces.get(card.id)?.kind === "elsewhere") notifyOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -1661,7 +1682,15 @@ function disarmFallback(cardId: string): void {
 /** The surfaces standing down for a pending card, by ref (said once each way). */
 const stoodDown = new Set<string>();
 /** Every surface follows the stacking rule again (a card came, was answered, or its own card showed or went). */
+let noticesFloating: boolean | undefined;
 function restack(): void {
+  if (program === "code") {
+    const floating = !sealed.anyPending();
+    if (floating !== noticesFloating) {
+      noticesFloating = floating;
+      for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices-placement", floating });
+    }
+  }
   for (const s of surfaces.values()) applyVisibility(s);
   tellGuideAside();
   // lane HS (the reviewer's S): decided again at the earliest expiry, when a card stops being pending with no event.
@@ -1874,6 +1903,7 @@ function makePair(): Pair {
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
       void refreshBotNames(client);
+      void refreshMenuShard(client);
       sessionNames.clear();
       void client.request<{ sessions: { id: string; title?: string; backend?: string }[] }>("session.list", { kinds: ["coding", "agent"] })
         .then(({ sessions }) => {
@@ -2007,9 +2037,17 @@ function makePair(): Pair {
       },
     }, parsed.data));
   });
-  p.handle("app.show", (params) => {
+  p.handle("app.show", async (params) => {
     const parsed = APP_METHODS.appShow.params.safeParse(params);
     if (!parsed.success) throw new Error("app.show needs a place to show");
+    if (program === "code" && parsed.data.what.kind === "session") {
+      await openMenuDestination({ session: parsed.data.what.session });
+      return { ok: true };
+    }
+    if (program === "code" && parsed.data.newSession && parsed.data.what.kind === "window") {
+      await openMenuDestination({ newSession: true });
+      return { ok: true };
+    }
     return show(parsed.data.what);
   });
   // Every message from the daemon is checked against lane B's schemas before it changes anything.
@@ -2065,6 +2103,7 @@ function makePair(): Pair {
     // A plugin's setting changed (its key only): a surface of its that says `when.setting` reads them again.
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
+      if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
@@ -2128,10 +2167,9 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; when
-  // no window is in front, a silent notification tells the person to open MOSS Code instead of raising or opening the window.
-  // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
-  if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
+  // Both "strip" and timed fallback would create a separate BrowserWindow.
+  // Pairing uses only the embedded confirmation in MOSS or Code's Devices page.
+  if (isOwnChange(cardId)) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
 }
 
@@ -2155,13 +2193,44 @@ function hostDeps(): HostRuntimeDeps {
   };
 }
 
+let shardRead = 0;
+async function refreshMenuShard(client: DaemonClient) {
+  const item = tray;
+  if (!item) return;
+  const revision = ++shardRead;
+  try {
+    const data = await client.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/shell" }, 5000);
+    const value = data.settings.find(s => s.key === "appearance.shard")?.value;
+    if (item === tray && revision === shardRead) item.setShard(typeof value === "string" ? value : undefined);
+  } catch { /* Keep the last known design while settings are unavailable. */ }
+}
+
+type MenuDestination = { session: string } | { newSession: true };
+const menuDestinations = new Map<number, MenuDestination>();
+function sendMenuDestination(id: number, target: MenuDestination) {
+  if ("session" in target) runtime.command(id, "open-session", { session: target.session });
+  else runtime.command(id, "open-new-session");
+}
+
+async function openMenuDestination(target: MenuDestination) {
+  if ("session" in target) {
+    const own = sessionWindows.windowOf(target.session);
+    if (liveWin(own)) { bringSessionWindow(own); return; }
+  }
+  const win = await openMainWindow();
+  if (!win) throw new Error("MOSS Code is not ready");
+  if (shellStates.has(win.id)) sendMenuDestination(win.id, target);
+  else menuDestinations.set(win.id, target);
+}
+
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   if (runtime.safeMode) return item;
-  return item.withPanel(new CodePanel(here, () => pair?.client, sends, session => {
-    if (program === "host") { hostTrayActions().openCode(); return; }
-    const own = session ? sessionWindows.windowOf(session) : undefined;
-    if (liveWin(own)) { bringSessionWindow(own); return; }
-    void openMainWindow().then(win => { if (win && session) runtime.command(win.id, "open-session", { session }); });
+  return item.withPanel(new CodePanel(here, () => pair?.client, sends, async session => {
+    const target: MenuDestination = session === undefined ? { newSession: true } : { session };
+    if (program !== "host") return openMenuDestination(target);
+    const client = pair?.client;
+    if (!client) throw new Error("Not connected");
+    await client.request("host.menu", { action: "open-code", ...target }, 30000);
   }));
 }
 
@@ -2449,6 +2518,7 @@ const pageDeps = {
     }
   },
   page: () => corePage,
+  noticesMayFloat: () => !sealed.anyPending(),
   closePage: () => {
     corePage = null;
     keyTarget = undefined;
@@ -2799,6 +2869,8 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
   win.on("closed", () => {
     runtime.closeWindow(id);
+    menuDestinations.delete(id);
+    shellStates.delete(id);
     if (mainWindow === win) mainWindow = undefined;
     syncActivation();
   });
@@ -2830,11 +2902,9 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
       void win.webContents.executeJavaScript(`(() => { if (document.getElementById("moss-preview-line")) return; const e = document.createElement("div"); e.id = "moss-preview-line"; e.textContent = ${JSON.stringify(line)}; const s = e.style; s.position = "fixed"; s.right = "10px"; s.bottom = "6px"; s.zIndex = "2147483647"; s.font = "11px -apple-system, system-ui, sans-serif"; s.color = "rgba(128,128,128,0.95)"; s.pointerEvents = "none"; s.userSelect = "none"; document.body.appendChild(e); })()`).catch(() => undefined);
     });
   }
-  // The dev copy says which commit it runs the same way (the title bar draws no title on macOS).
+  // The dev copy keeps its title (no line drawn in the window: the owner, 2026-12-20, "remove this bottom strip").
   if (devCopy?.mark !== undefined) {
     win.on("page-title-updated", (event) => event.preventDefault());
-    const line = devCopyTitle(identity.productName, devCopy);
-    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
   }
   await win.loadURL("moss-core://app/");
   return win;

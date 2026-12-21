@@ -105,7 +105,7 @@ describe("addProjectMcpServer / removeProjectMcpServer (operate on the RAW `mcpS
 
   test("refuses to silently overwrite an existing project-scope name", () => {
     const servers = { existing: { command: "x" } };
-    expect(() => addProjectMcpServer(servers, "existing", { command: "y" })).toThrow(/already exists in this project's \.mcp\.json/);
+    expect(() => addProjectMcpServer(servers, "existing", { command: "y" })).toThrow(/already exists in this folder's \.mcp\.json/);
   });
 
   test("preserves every OTHER configured project server, in WHATEVER shape it was read in (not just the stdio shape)", () => {

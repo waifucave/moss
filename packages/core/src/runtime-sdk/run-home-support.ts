@@ -109,7 +109,7 @@ export function runHomeReportSummary(runHome: RunHome): string | undefined {
   if (r.externalUserLinks.length > 0) parts.push(`links outside the shared home: ${r.externalUserLinks.join(", ")}`);
   if (r.droppedMcpServers.length > 0) parts.push(`MCP servers dropped: ${r.droppedMcpServers.map((m) => `${m.name} (${m.reason})`).join(", ")}`);
   if (r.unconditionalRules.length > 0) parts.push(`rules without paths (always loaded): ${r.unconditionalRules.join(", ")}`);
-  if (r.droppedImports.length > 0) parts.push(`@imports dropped (outside the project): ${r.droppedImports.join(", ")}`);
+  if (r.droppedImports.length > 0) parts.push(`@imports dropped (outside the folder): ${r.droppedImports.join(", ")}`);
   const skippedAgents = r.skippedAgents ?? [];
   if (skippedAgents.length > 0) parts.push(`agents not copied: ${skippedAgents.map((a) => `${a.path} (${a.reason})`).join(", ")}`);
   // Router 3279a1d: entries the builder DROPPED — rules it would not widen (an allow re-anchored under an

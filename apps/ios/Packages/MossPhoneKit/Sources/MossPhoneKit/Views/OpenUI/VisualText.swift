@@ -11,7 +11,7 @@ enum VisualStrings {
     static let noValue = "(none)"
     static let yes = "Yes"
     /// A Select's empty choice when the bot gave no placeholder.
-    static let selectPlaceholder = "Choose\u{2026}"
+    static let selectPlaceholder = "Choose"
 
     enum ChartKind { case bar, line }
 

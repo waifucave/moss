@@ -1808,3 +1808,52 @@ button.cl-tab--start[data-selected] {
   font-size: inherit;
   color: var(--moss-color-text-muted);
 }
+
+/* Only the live main transcript borrows the composer's space. A sealed stack,
+   a plugin's controls or a delivery notice always gets a separate row. */
+.cl-window__content .cl-bot-tab:has(.cl-conv__viewport):has(.cl-composer__box):not(:has(.cl-conv__stack, iframe[data-moss-sealed], .cl-bot-tab__controls, .cl-conv__notice)) {
+  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-edge-display: block;
+  --cl-jump-height: 0px;
+  --cl-jump-align: flex-end;
+  --cl-control-blur: blur(var(--cl-bar-softness));
+  --cl-control-layer: backdrop-filter;
+  --cl-control-cover: var(--cl-control-weight);
+  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+}
+.cl-bot-tab__composer {
+  position: relative;
+}
+.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar,
+.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-panel-tabs {
+  background: color-mix(in srgb, var(--moss-plugin-moss-bar-tint) var(--cl-bar-cover), transparent);
+}
+.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar {
+  backdrop-filter: blur(var(--cl-bar-softness));
+  will-change: backdrop-filter;
+  transition: none;
+  box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--moss-color-surface) 84%, transparent);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }
+  .cl-window__content .cl-bot-tab {
+    --cl-underlap: 0px !important;
+    --cl-edge-display: none !important;
+    --cl-control-blur: none !important;
+    --cl-control-layer: auto !important;
+    --cl-control-cover: 100% !important;
+    --cl-control-rim: initial !important;
+    --cl-jump-height: auto !important;
+  }
+  .cl-window__main > .cl-window__bar, .cl-window .cl-panel-tabs {
+    background: var(--moss-color-surface) !important;
+    backdrop-filter: none !important;
+    will-change: auto !important;
+    box-shadow: none !important;
+  }
+}
+
+.cl-window__dialog:has([data-app-settings]) {
+  padding: var(--moss-plugin-moss-bar-height) 0 0;
+  background: var(--moss-color-surface);
+}

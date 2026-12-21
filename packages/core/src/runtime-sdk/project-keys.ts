@@ -53,7 +53,7 @@ export class ProjectKeysWorkerUnavailable extends Error {
 /** A start that couldn't get its keys: its one sentence is what the person is told. */
 export class ProjectKeysRefusal extends Error {
   constructor(readonly cwd: string, readonly reason: string) {
-    super(`this session can't start: MOSS couldn't work out the project's keys for ${cwd} (${reason}); nothing was written, and starting it again tries again`);
+    super(`this session can't start: MOSS couldn't work out the folder keys for ${cwd} (${reason}); nothing was written, and starting it again tries again`);
     this.name = "ProjectKeysRefusal";
   }
 }

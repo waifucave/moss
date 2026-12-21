@@ -1,7 +1,7 @@
 // What the components of one block share: whether the block is still arriving, what a press may do, and the press
 // itself (`Block.tsx`); a form's fields, for the message its buttons send; a field's label, from its FormControl.
 import { createContext, type SyntheticEvent } from "react";
-import type { ColourName } from "./palette";
+import type { ReplyAccent } from "./palette";
 
 export interface BlockApi {
   /** The block is still arriving: its fields and buttons wait. */
@@ -22,7 +22,7 @@ export const BlockContext = createContext<BlockApi>({ live: false, canSend: fals
 /** The accent a card wears by default: the colour of the bot whose reply it is, set by the host around the reply. Undefined
  *  is neutral (the text colour): an agent's reply has no bot face. This is also where a session's own colour would be
  *  given later (a host provides it here); a card's own `color` replaces it for that card. */
-export const AccentContext = createContext<ColourName | undefined>(undefined);
+export const AccentContext = createContext<ReplyAccent | undefined>(undefined);
 
 export interface FormApi {
   /** Adds a field (by its name) with its label and a reader of its value as words; returns its removal. */
@@ -37,3 +37,6 @@ export const FormContext = createContext<FormApi | undefined>(undefined);
 
 /** The label a FormControl gives the input inside it, and the id that names it. */
 export const FieldLabel = createContext<{ label: string; id: string } | undefined>(undefined);
+
+// A gallery can only show a preview that belongs to this very reply.
+export const ReplyPictures = createContext<readonly import("../types").ReplyFileView[]>([]);

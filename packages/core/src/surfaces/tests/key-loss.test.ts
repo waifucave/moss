@@ -66,6 +66,7 @@ describe("a program's new key with its old one lost: the card on this environmen
     expect(w.asked.applied).toBe(false);
     const card = w.broker.get(w.asked.card)!.card;
     expect(card.change).toBe("answer-key-lost");
+    expect(card.fields.detail?.type === "rows" && card.fields.detail.rows[0]?.label).toBe("Environment");
     expect(card.expiresAt).toBeNull();
     expect(card.options.map((o) => o.label)).toEqual(["Accept the new key", "Keep the old key"]);
     expect(w.held()).toBe(w.k1.publicKey);
@@ -141,6 +142,8 @@ describe("the person's terminal: moss device key reset (lane XC, xc-6b)", () => 
     expect(left).toHaveLength(1);
     expect(left[0]!.id).not.toBe(w.asked.card);
     expect(left[0]!.options.map((o) => o.label)).toEqual(["OK"]);
+    const detail = left[0]!.fields.detail;
+    expect(detail?.type === "rows" && detail.rows[0]?.label).toBe("Environment");
     expect(left[0]!.expiresAt).toBeNull();
   });
 

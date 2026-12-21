@@ -39,6 +39,7 @@ import {
   question,
   thinking,
   tool,
+  longConversation,
   user,
 } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
@@ -138,9 +139,11 @@ describe("the view", () => {
     const { items } = project([{ type: "tool_call", name: "Script", callId: "script", ts: NOW }, child, result]);
     expect(items).toHaveLength(1);
     const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Script · Read a file");
     expect(container.querySelector(".cl-conv-call")).toBeNull();
     fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
     expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
+    expect(container.querySelector(".cl-conv-call__children .cl-conv-call__name")?.textContent).toBe("Read a file");
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
@@ -158,7 +161,7 @@ describe("the view", () => {
     expect(onLoadEarlier).toHaveBeenCalledTimes(1);
   });
 
-  test("a reader who scrolled up keeps their place and gets Jump to latest; a follower is kept at the bottom", () => {
+  test("a reader who scrolled up keeps their place with no jump button; a follower is kept at the bottom", () => {
     const items = [user(at(0, 1, 0), "one")];
     const { container, rerenderWith } = renderView({ items });
     const viewport = container.querySelector(".cl-conv__viewport") as HTMLElement;
@@ -170,35 +173,13 @@ describe("the view", () => {
     // Following: new output scrolls to the bottom.
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two")] });
     expect(scrollTop).toBe(1600);
-    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 
-    // The reader scrolls up: new output leaves them there and offers the pill.
+    // The reader scrolls up: new output leaves them there. No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
     scrollTop = 200;
     fireEvent.scroll(viewport);
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two"), bot(at(0, 1, 2), "three")] });
     expect(scrollTop).toBe(200);
-    const jump = screen.getByRole("button", { name: "Jump to latest" });
-    // The pill sits below the scrolling area, never over the conversation.
-    expect(jump.closest(".cl-conv__footer")).toBeTruthy();
-    expect(jump.closest(".cl-conv__viewport")).toBeNull();
-
-    fireEvent.click(jump);
-    expect(scrollTop).toBe(1600);
     expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
-  });
-
-  test("starting at the top shows the pill when there is more below", () => {
-    const { container } = render(<div />);
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 3000 });
-    try {
-      renderView({ items: [user(at(0, 1, 0), "one")], initialFollow: false });
-      expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
-    } finally {
-      if (original) Object.defineProperty(HTMLElement.prototype, "scrollHeight", original);
-      else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
-    }
-    expect(container).toBeTruthy();
   });
 });
 
@@ -1152,4 +1133,39 @@ describe("reply files", () => {
     expect(chip.textContent).toContain("not found");
     expect((chip as HTMLButtonElement).disabled).toBe(true);
   });
+});
+
+test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
+  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const { container, rerenderWith } = renderView(props);
+  const log = screen.getByRole("log");
+  expect(container.querySelector(".cl-turns")).toBeNull();
+  Object.defineProperties(log, {
+    scrollHeight: { configurable: true, value: 1600 },
+    clientHeight: { configurable: true, value: 400 },
+    clientWidth: { configurable: true, value: 800 },
+  });
+  const rows = [...log.querySelectorAll<HTMLElement>('[data-unit="user"]')];
+  rows.forEach((row, i) => { row.getBoundingClientRect = () => ({ top: i * 400 - log.scrollTop } as DOMRect); });
+  log.scrollTop = 410;
+  fireEvent.scroll(log);
+  const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
+  expect(ticks.length).toBe(4);
+  expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  fireEvent.mouseEnter(ticks[0]!);
+  expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
+  expect(log.scrollTop).toBe(410);
+  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  rows[0]!.scrollIntoView = mock(() => {});
+  fireEvent.click(ticks[0]!);
+  expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
+  act(() => ticks[0]!.focus());
+  ticks[3]!.scrollIntoView = mock(() => {});
+  fireEvent.keyDown(ticks[0]!, { key: "End" });
+  expect(document.activeElement).toBe(ticks[3]!);
+  fireEvent.keyDown(ticks[3]!, { key: "Escape" });
+  expect(container.querySelector(".cl-turns__preview")).toBeNull();
+  rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
+  expect(container.querySelector(".cl-turns")).toBeNull();
 });

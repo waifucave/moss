@@ -17,6 +17,7 @@ public actor FakeEngineClient: EngineClient {
         case paleRail
         case seenSpacing
         case headerFade
+        case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         /// Not paired yet.
@@ -69,6 +70,7 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
         case composerControls
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
+        case projects
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
@@ -146,7 +148,7 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
-    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.sharedPhone = sharedPhone
         self.scenario = scenario
@@ -175,7 +177,7 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "seen1", role: .user, text: "Save the outline", at: SampleData.now - 6000, delivery: .taken),
                 ChatMessage(id: "seen2", role: .user, text: "Keep both drafts", at: SampleData.now - 5000, device: "Laptop", delivery: .taken),
                 ChatMessage(id: "seen3", role: .bot, text: "Done.", at: SampleData.now - 4000),
-                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the project folder so you can compare them before the meeting.", at: SampleData.now - 3000),
+                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the working folder so you can compare them before the meeting.", at: SampleData.now - 3000),
                 ChatMessage(id: "seen5", role: .user, text: "Can you also save a copy of the shorter introduction alongside the original?", at: SampleData.now - 2000, delivery: .taken),
                 ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
             ]
@@ -185,6 +187,11 @@ public actor FakeEngineClient: EngineClient {
                 if copy.role == .bot { copy.role = .agent }
                 return copy
             }
+        case .bottomEdge:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.bottomEdgeConversation(role: .bot)
+            conversations["c2"] = SampleData.bottomEdgeConversation(role: .agent)
         case .headerFade:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -228,6 +235,19 @@ public actor FakeEngineClient: EngineClient {
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if let replyPage, replyPage.hasPrefix("catalogue-") {
+                let key = String(replyPage.dropFirst("catalogue-".count))
+                let questions = ["report": "Can you put together a weekend by the coast?", "charts": "How does the weather look this weekend?",
+                                 "choices": "What can I change about the booking?", "fields": "What details do you need for the hotel?"]
+                if let program = ReplyGallery.programs[key], let question = questions[key] {
+                    for session in ["s_alpha", "c2"] {
+                        conversations[session] = [
+                            ChatMessage(id: "question", role: .user, text: question, at: SampleData.ago(90)),
+                            ChatMessage(id: "reply", role: session == "c2" ? .agent : .bot, text: SampleData.fenced(program), at: SampleData.ago(60)),
+                        ]
+                    }
+                }
+            }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .midTurn:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -313,6 +333,15 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
             efforts["c2"] = "high"
+        case .projects:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.projectSessions
+            cardList = cardList.filter { $0.session == "c2" }
+            conversations["c5"] = [
+                ChatMessage(id: "store-1", role: .user, text: "Check pairing and move the settings page to the new form.", at: SampleData.ago(940)),
+                ChatMessage(id: "store-2", role: .agent, text: "The pairing fix is running through 50 checks. Settings is ready for your approval to remove the old form folder. The review is complete.", at: SampleData.ago(120))
+            ]
+            conversations["c3"] = [ChatMessage(id: "review", role: .agent, text: "Reviewed the new settings form.", at: SampleData.ago(180))]
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -680,6 +709,10 @@ public actor FakeEngineClient: EngineClient {
         emit(.sessionChanged(sessionList[i]))
     }
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
+    public func memberActivity(session: String) async throws -> String? {
+        conversations[session]?.reversed().compactMap { $0.memberActivityLine }.first
+    }
+
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
         historyCalls.append(session)
@@ -890,6 +923,8 @@ public actor FakeEngineClient: EngineClient {
     private var switched = false
     private var switchArmed = false
     public func pendingQuestion(session: String) async throws -> AskQuestion? {
+        // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
+        if scenario == .projects && session == "c5" { return nil }
         try await maybeFail()
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {
@@ -971,6 +1006,11 @@ public actor FakeEngineClient: EngineClient {
         answered.append((card.id, option.id))
         cardList.removeAll { $0.id == card.id }
         emit(.cardResolved(id: card.id))
+        if scenario == .projects, let id = card.session, let i = sessionList.firstIndex(where: { $0.id == id }) {
+            sessionList[i].needsYou = nil
+            sessionList[i].updatedAt = clock()
+            emit(.sessionChanged(sessionList[i]))
+        }
     }
 
     /// Raises a card as if the computer had just asked.
@@ -991,7 +1031,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func backends() async throws -> [AgentBackend] {
         try await maybeFail()
-        return SampleData.backends
+        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true) }
     }
     public func startOptions(backend: String) async throws -> BackendOptions {
         try await maybeFail()
@@ -1006,8 +1046,10 @@ public actor FakeEngineClient: EngineClient {
         if root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)
         let id = "c\(100 + started.count)"
-        let row = SessionRow(id: id, computer: request.computer, title: "New session", status: .starting, startedAt: clock(), updatedAt: clock(),
-                             backend: request.backend, model: request.model, root: root)
+        let row = SessionRow(id: id, computer: request.computer, title: request.projectName ?? "New session",
+                             status: request.projectName == nil ? .starting : .ready, startedAt: clock(), updatedAt: clock(),
+                             backend: request.backend, model: request.model, root: root,
+                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) })
         sessionList.append(row)
         conversations[id] = []
         recent.last = .init(backend: request.backend, model: request.model, effort: request.effort)
@@ -1017,6 +1059,16 @@ public actor FakeEngineClient: EngineClient {
         recent.roots.insert(root, at: 0)
         emit(.sessionChanged(row))
         return id
+    }
+
+    public func finishProject(session: String) async throws {
+        try await maybeFail()
+        guard sessionList.contains(where: { $0.id == session && $0.isProjectLead }) else { throw SessionEditUnavailable() }
+        for i in sessionList.indices where sessionList[i].codingProject?.id == session {
+            sessionList[i].codingProject = nil
+            if sessionList[i].id == session { sessionList[i].status = .stopped }
+            emit(.sessionChanged(sessionList[i]))
+        }
     }
 
     // MARK: Tab bar: icons, live sessions, the link dropping and coming back
