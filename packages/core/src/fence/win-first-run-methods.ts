@@ -5,7 +5,7 @@ import type { FirstRunService } from "./win-first-run";
 
 export function firstRunMethods(service: FirstRunService): Record<string, MethodHandler> {
   return {
-    [SESSIONS_METHODS.sandboxState.name]: handler(SESSIONS_METHODS.sandboxState, () => service.state()),
+    [SESSIONS_METHODS.sandboxState.name]: handler(SESSIONS_METHODS.sandboxState, () => service.stateLater()),
     [SESSIONS_METHODS.sandboxSetup.name]: handler(SESSIONS_METHODS.sandboxSetup, () => service.start()),
   };
 }
