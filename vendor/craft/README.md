@@ -158,7 +158,9 @@ About dialog's last two, `0007-names-out.patch` the what's-new sentence, and `00
 its bridge hear the `lightcraft:theme` event, and `0009-theme-on-receipt.patch` paints the theme on receipt
 (the editor otherwise applies its theme only when its kind changes), `0010-no-welcome-in-panel.patch` opens
 the panel ready (no welcome tour or What's New at startup), and `0011-light-surround.patch` rests the light
-appearance on its near-white Paper tokens with the surround pins falling back through the panel surfaces.
+appearance on its near-white Paper tokens with the surround pins falling back through the panel surfaces, and
+`0013-names-out.patch` renames the product in every shipped text file (and drops the locale entries that named
+it): the release build keeps strings a trimmed build drops as dead code, so the sweep is by source.
 Its web build is
 upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
