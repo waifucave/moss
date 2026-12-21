@@ -23,7 +23,9 @@ for (const id of ["filmcraft", "effectcraft"] as const) {
       expect(button.querySelector("svg")?.getAttribute("data-moss-icon")).toBe(icon);
       expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     }
-    rerender(<Header app={app} ctl={ctl} view={{ ...ctl.view, busy: "Opening…" }} />);
+    const { name: _name, ...unnamed } = ctl.view;
+    rerender(<Header app={app} ctl={ctl} view={{ ...unnamed, busy: "Opening…" }} />);
+    expect(document.querySelector(".media__name")?.textContent).toBe("Untitled");
     for (const [name] of actions) expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
   });
 }

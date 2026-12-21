@@ -37,7 +37,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
-  useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
+  useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";

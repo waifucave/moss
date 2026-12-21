@@ -129,12 +129,17 @@ async function closeAllEditors(ctx: ExampleCtx): Promise<void> {
 }
 
 async function filesPanelOpen(ctx: ExampleCtx): Promise<void> {
-  // The Files tab in front of the side panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab,
-  // the panel button closes it first, and the Files shortcut then shows the panel with Files in front (as office-step.ts does).
+  // Use the visible controls. Hiding an editor after importing media asks whether to discard the
+  // current work. The panel's + opens Files alongside it and keeps that work in place.
   await until("the Files panel open", 30_000, async () => {
     if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
-    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
+    const tab = "[data-panel-tab=files] button[role=tab]";
+    const shortcut = "button.cl-panel-toggle[aria-label=Files]";
+    const option = "button[data-panel-option=files]";
+    if (await inTreeHas(ctx, shortcut)) await pressInTree(ctx, "the Files toggle", shortcut, undefined, 5_000);
+    else if (await inTreeHas(ctx, tab)) await pressInTree(ctx, "the Files tab", tab, undefined, 5_000);
+    else if (await inTreeHas(ctx, option)) await pressInTree(ctx, "Files in the tab picker", option, undefined, 5_000);
+    else if (await inTreeHas(ctx, "button.cl-panel-tabs__new")) await pressInTree(ctx, "the panel's new tab button", "button.cl-panel-tabs__new", undefined, 5_000);
     return undefined;
   });
 }

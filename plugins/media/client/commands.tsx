@@ -7,7 +7,7 @@ export function Header({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl
   return (
     <header className="media__bar">
       <div className="media__file">
-        <span className="media__name" title={view.target?.kind === "path" ? view.target.path : view.name}>{view.name ?? `Untitled ${app.untitled.toLowerCase()}`}</span>
+        <span className="media__name" title={view.target?.kind === "path" ? view.target.path : view.name}>{view.name ?? app.untitled}</span>
         {view.dirty ? <span className="media__dot" aria-label="Unsaved changes" title="Unsaved changes" data-media-dirty="" /> : null}
       </div>
       <div className="media__actions">
