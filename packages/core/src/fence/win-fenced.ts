@@ -88,6 +88,7 @@ import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
+import { windowsAccountHome } from "../startup-guard";
 import { launcherProblemLater } from "./windows-launcher";
 import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
 import { blocking, during, point } from "../loop-watch";
@@ -713,9 +714,20 @@ export interface WinFencedDeps {
 
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
 
+// The launcher grants the Windows logon profile. USERPROFILE can instead
+// name a redirected workspace. Never count that workspace's separate denies
+// as missing from a current logon-profile grant after an engine restart.
+let accountProfile: string | undefined;
+export function profileHomeForGrant(account: string | undefined, inherited: string | undefined): string | undefined {
+  return account && win32.isAbsolute(account) ? account : inherited;
+}
+
 /** The real machine's deps. */
 export function windowsDeps(mossHome: string, o: { ownerSid: string | null; programData: string | null }): WinFencedDeps {
   const env = minimalChildEnv();
+  const profileDir = process.platform === "win32"
+    ? profileHomeForGrant(accountProfile ??= windowsAccountHome(), process.env.USERPROFILE)
+    : undefined;
   // The pool's state lives where only SYSTEM and administrators write (`poolStateDir`); without the owner's SID or
   // ProgramData it is the old per-home folder, which no install has (every launch is then refused at `install`).
   const leasesDir = o.ownerSid !== null && o.programData !== null ? poolStateDir(o.programData, o.ownerSid) : sandboxLeasesDir(mossHome);
@@ -730,6 +742,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
   const launcher = override ?? (o.ownerSid === null ? srtWinPath() : win32.join(programFiles, "MOSS Sandbox", o.ownerSid, "srt-win.exe"));
   return {
     launcher,
+    ...(profileDir ? { profileDir } : {}),
     launcherProblem() { return launcherProblem(this.launcher, srtWinArch()); },
     launcherProblemLater() { return launcherProblemLater(this.launcher, srtWinArch()); },
     ownerSid: o.ownerSid,
@@ -1523,7 +1536,7 @@ export function winFencedSpawner(o: {
   // The profile grant covers the account's profile and nothing outside it: srt-win refuses an `--exclude` that is not inside it ("--exclude: 'X' is not
   // inside the profile 'P'") and then makes no grant at all. A folder outside the profile (a MOSS home on another drive) has nothing to exclude, so once
   // srt-win has named the profile, the list is cut to what is inside it (the first answer names the profile; the grant is asked once more).
-  // The root starts as the engine's own profile (it runs as the person: USERPROFILE) and is corrected by srt-win's own answer when that differs.
+  // Start with the process token’s account profile, falling back to USERPROFILE. The launcher can still correct it.
   let profileRoot: string | null = deps.profileDir ?? (process.platform === "win32" ? process.env.USERPROFILE ?? null : null);
   const insideProfile = (p: string): boolean => profileRoot === null || insideFolded(p, profileRoot);
   const profileExcludes = (): string[] => blocking("win fence: profile excludes look", () => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400));

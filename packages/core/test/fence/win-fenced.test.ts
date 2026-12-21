@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { profileHomeForGrant, personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -1430,6 +1430,12 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(g.calls.grants).toBe(2); // refused once with the list, then made without what is outside the profile
     rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
+  test("a redirected USERPROFILE does not change the account profile the launcher grants", () => {
+    const home = "D:\\work\\user";
+    expect(profileHomeForGrant("C:\\Users\\owner", home)).toBe("C:\\Users\\owner");
+    expect(profileHomeForGrant(undefined, home)).toBe(home);
+    expect(profileHomeForGrant("", home)).toBe(home);
+  });
   test.skipIf(process.platform === "win32")("a MOSS home outside the profile: a recorded grant that lacks its exclusions is still adopted, no grant is made", async () => {
     const g = grantMachine({ status: () => ({ state: "current", exclusions: [] }), grant: () => 24, extra: { pathExists: () => true, profileDir: "C:\\Users\\u" } });
     expect(await g.go()).not.toMatchObject({ kind: "refused" });
