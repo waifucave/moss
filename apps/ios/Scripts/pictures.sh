@@ -141,6 +141,11 @@ for AP in light dark; do
   for part in choices links session photos map; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
   done
+  if [ "$LABEL" = after ]; then
+    for part in controls progress calculator discovery draft mail study functions physics flow breakdown scatter markets time weather tracking places offers media reservation routes table compare gallery; do
+      shoot "$AP" code "$CODE" "widgets-$part" -screen session -scenario quiet -open c2 -settingsTab "widgets-$part"
+    done
+  fi
   for part in report charts fields choices; do
     shoot "$AP" moss "$MOSS" "catalogue-$part" -screen conversation -scenario quiet -open alpha -settingsTab "catalogue-$part"
     shoot "$AP" code "$CODE" "catalogue-$part" -screen session -scenario quiet -open c2 -settingsTab "catalogue-$part"

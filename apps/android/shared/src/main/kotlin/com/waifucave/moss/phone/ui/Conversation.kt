@@ -691,6 +691,7 @@ internal fun MessageRow(
             val segments = remember(body, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
             }
+            val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
             val basic = remember(segments, message.role) {
                 if (message.role == MessageRole.bot) segments.filterIsInstance<MarkdownParser.Segment.Visual>()
                     .filter { it.botPart }.associateWith { basicPart(it.code) } else emptyMap()
@@ -734,7 +735,10 @@ internal fun MessageRow(
                                     if (part != null && reply != null) BasicReply(part, message, reply, onOpenReplyFile)
                                     else MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
                                 } else VisualBlock(
-                                    code = segment.code, key = key,
+                                    code = segment.code, key = key, coding = style == ReplyStyle.FullWidth, files = message.files,
+                                    onOpenFile = onOpenReplyFile, onGallery = { tile, shown ->
+                                        if (shown.isEmpty()) galleryFiles.remove(tile) else galleryFiles[tile] = shown
+                                    },
                                     live = reply!!.running && reply.newestReplyId == message.id,
                                     canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
                                     fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
@@ -747,7 +751,8 @@ internal fun MessageRow(
                 message.file?.let { FileCard(it) }
                 if (message.files.isNotEmpty()) {
                     val claimed = basic.values.filterNotNull().filter { it.type == "photos" }.flatMap { it.rows }.mapNotNull { it.file }.toSet()
-                    val remaining = message.files.filterNot { it.picture && it.preview != null && it.n in claimed }
+                    val shown = claimed + galleryFiles.values.flatten()
+                    val remaining = message.files.filterNot { it.picture && it.preview != null && it.n in shown }
                     if (remaining.isNotEmpty()) ReplyFilesRow(message.copy(files = remaining), onOpenReplyFile)
                 }
                 if (answerActions) {

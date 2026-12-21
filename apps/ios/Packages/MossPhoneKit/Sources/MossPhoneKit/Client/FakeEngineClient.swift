@@ -236,6 +236,16 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if let replyPage, replyPage.hasPrefix("widgets-") {
+                let key = String(replyPage.dropFirst("widgets-".count))
+                if let example = CodeReplySamples.pages[key] {
+                    let files = key == "gallery" ? CodeReplySamples.artwork : []
+                    conversations["c2"] = [
+                        ChatMessage(id: "question", role: .user, text: example.question, at: SampleData.ago(90)),
+                        ChatMessage(id: "reply", role: .agent, text: SampleData.fenced(example.program), at: SampleData.ago(60), files: files),
+                    ]
+                }
+            }
             if let replyPage, replyPage.hasPrefix("catalogue-") {
                 let key = String(replyPage.dropFirst("catalogue-".count))
                 let questions = ["report": "Can you put together a weekend by the coast?", "charts": "How does the weather look this weekend?",
