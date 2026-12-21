@@ -510,14 +510,14 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
 
 /** A tiny transparent canvas over the bubble's own fill. No layout reads per frame.
  *  The bubble and the return pill use the same phase even when one scrolls out of sight. */
-function TurnDots() {
+function TurnDots({ still }: { still?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const calm = () => faceMotion.calm ?? reduced.matches;
+    const calm = () => still ?? reduced.matches;
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
     let visible = typeof IntersectionObserver !== "function";
     let frame = 0;
@@ -546,11 +546,13 @@ function TurnDots() {
       last = -1;
       draw(performance.now());
     };
-    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(([entry]) => {
-      visible = entry?.isIntersecting === true;
+    // A tall reply can finish laying out and scroll to its end in one delivery. The most recent
+    // intersection tells us whether the whole status indicator is back on screen.
+    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+      visible = entries.at(-1)?.isIntersecting === true;
       sync();
     }) : undefined;
-    observer?.observe(canvas);
+    observer?.observe(canvas.parentElement ?? canvas);
     document.addEventListener("visibilitychange", sync);
     document.addEventListener("moss:visibilitychange", sync);
     reduced.addEventListener("change", sync);
@@ -564,7 +566,7 @@ function TurnDots() {
       reduced.removeEventListener("change", sync);
       scheme.removeEventListener("change", sync);
     };
-  }, []);
+  }, [still]);
   return <canvas ref={ref} data-turn-dots width={62} height={36} aria-hidden="true" />;
 }
 
@@ -584,7 +586,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
             {props.bot.mood === "working" && props.bot.tool
               ? <ToolIcon name={toolIcon(props.bot.tool)} running size={18} calm={faceMotion.calm} />
               : null}
-            <TurnDots />
+            <TurnDots still={faceMotion.calm} />
           </div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>

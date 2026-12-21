@@ -235,6 +235,8 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
     if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
       throw new Error("Expected one animated indicator and its spoken status");
     const expected = ${JSON.stringify(toolIcon ?? "")};
+    let activeLoop;
+    let initialTime;
     if (expected) {
       const svg = line.querySelector("[data-moss-icon]");
       if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
@@ -244,6 +246,8 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
         const loop = part?.getAnimations()[0];
         if (!loop || loop.playState !== "running") throw new Error("Missing running cursor for " + expected + " " +
           JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
+        activeLoop = loop;
+        initialTime = loop.currentTime;
       }
     }
     const first = faces.map((c) => c.toDataURL());
@@ -252,7 +256,11 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       await new Promise((resolve) => setTimeout(resolve, 130));
       faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
     }
-    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still: " + JSON.stringify({ moved, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
+    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still: " + JSON.stringify({
+      moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
+    }));
+    if (activeLoop && !(activeLoop.currentTime > initialTime)) throw new Error("The running cursor stood still for " + expected);
   })()`;
 }
 

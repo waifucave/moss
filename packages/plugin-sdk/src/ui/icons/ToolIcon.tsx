@@ -28,12 +28,13 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
     const target = part.current;
     const host = target?.ownerDocument.defaultView;
     if (!target || !host?.matchMedia || !target.animate) return;
+    const doc = target.ownerDocument;
     const reduce = host.matchMedia("(prefers-reduced-motion: reduce)");
     let play: Animation | undefined;
     let visible = typeof host.IntersectionObserver !== "function";
     const update = () => {
       play?.cancel();
-      if (!visible || (calm ?? reduce.matches)) return;
+      if (!visible || (calm ?? reduce.matches) || doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-moss-paused")) return;
       play = target.animate(frames.map(([ms, x, y, opacity, length]) => ({
         offset: ms! / motion.duration, transform: `translate(${x}px, ${y}px)`, opacity: opacity!,
         ...(name === "terminal" ? { strokeDashoffset: String(1 - length!) } : {}),
@@ -42,13 +43,21 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
     // A long conversation, or a panel in the background, can have many mounted tools.
     // Keep only visible calls on the browser's animation timeline.
     const observer = typeof host.IntersectionObserver === "function" ? new host.IntersectionObserver(entries => {
-      visible = entries[0]?.isIntersecting === true;
+      visible = entries.at(-1)?.isIntersecting === true;
       update();
     }) : undefined;
     observer?.observe(target.ownerSVGElement ?? target);
     update();
     reduce.addEventListener("change", update);
-    return () => { observer?.disconnect(); reduce.removeEventListener("change", update); play?.cancel(); };
+    doc.addEventListener("visibilitychange", update);
+    doc.addEventListener("moss:visibilitychange", update);
+    return () => {
+      observer?.disconnect();
+      reduce.removeEventListener("change", update);
+      doc.removeEventListener("visibilitychange", update);
+      doc.removeEventListener("moss:visibilitychange", update);
+      play?.cancel();
+    };
   }, [name, frames, calm]);
 
   return (
