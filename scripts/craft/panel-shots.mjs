@@ -2,8 +2,10 @@
 // by this job are served. There is no app account or external document in the test.
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { createReadStream, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { extname, resolve, sep } from "node:path";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "picture-craft")
   throw new Error("Run the canvas pictures on the CI runner");
@@ -11,22 +13,30 @@ const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/pac
 const client = resolve(process.argv[2]);
 const dist = resolve(process.argv[3]);
 const { id, name, files } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
-console.log(id, files, "wasm SHA-256", createHash("sha256").update(readFileSync(resolve(dist, files.wasm))).digest("hex"));
+// Stream large editors directly into Chromium. Sending a wasm file through
+// Playwright's JSON protocol first requires a full extra base64 copy.
+const binary = resolve(dist, files.wasm);
+const digest = createHash("sha256");
+for await (const chunk of createReadStream(binary)) digest.update(chunk);
+console.log(id, files, statSync(binary).size, "bytes, wasm SHA-256", digest.digest("hex"));
 
-const origin = "http://127.0.0.1:8129";
 const pageHTML = `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;width:100%;height:100%;outline:none}</style><body></body>`;
-async function serve(route) {
-  const { pathname, origin: requested } = new URL(route.request().url());
-  if (requested !== origin) return route.abort();
+const mime = {
+  ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json",
+  ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf", ".png": "image/png", ".svg": "image/svg+xml",
+};
+function serve(req, res) {
   const headers = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
-  if (pathname === "/") return route.fulfill({ contentType: "text/html", body: pageHTML, headers });
-  if (pathname === "/sample" || pathname === "/page.js")
-    return route.fulfill({ path: resolve(client, pathname.slice(1)), headers });
-  const path = resolve(dist, decodeURIComponent(pathname.replace(/^\/build\//, "")));
-  if (!pathname.startsWith("/build/") || !path.startsWith(dist + sep) || !existsSync(path) || !statSync(path).isFile())
-    return route.fulfill({ status: 404, headers });
-  return route.fulfill({ path, headers, ...(path.endsWith(".wasm") ? { contentType: "application/wasm" } : {}) });
+  const path = new URL(req.url, "http://127.0.0.1").pathname;
+  if (path === "/") return res.writeHead(200, { ...headers, "Content-Type": "text/html" }).end(pageHTML);
+  const local = path === "/sample" || path === "/page.js";
+  const file = local ? resolve(client, path.slice(1)) : resolve(dist, decodeURIComponent(path.slice("/build/".length)));
+  if (!local && (!path.startsWith("/build/") || !file.startsWith(dist + sep))) return res.writeHead(404, headers).end();
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return res.writeHead(404, headers).end();
+  res.writeHead(200, { ...headers, "Content-Type": mime[extname(file)] ?? "application/octet-stream", "Content-Length": stat.size });
+  createReadStream(file).on("error", () => res.destroy()).pipe(res);
 }
 
 function printPicture(filename, png) {
@@ -37,15 +47,22 @@ function printPicture(filename, png) {
 }
 
 const browser = await chromium.launch();
+const server = createServer(serve).listen(0, "127.0.0.1");
+await once(server, "listening");
+const origin = "http://127.0.0.1:" + server.address().port;
 const chrome = new Map();
 try {
   for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({ colorScheme: theme, viewport: { width: 1240, height: 800 }, locale: "en-US" });
-    await context.route("**/*", serve);
+    await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
     let drawn = false;
     const errors = [];
-    page.on("console", message => { if (message.text() === "MOSS panel icon drawn") drawn = true; });
+    page.on("console", message => {
+      if (message.text() === "MOSS panel icon drawn") drawn = true;
+      if (/^MOSS preview (starting|ready|opened|appearance)$/.test(message.text())) console.log(id, theme, message.text());
+    });
+    page.on("crash", () => console.error(id, theme, "canvas page crashed"));
     page.on("pageerror", e => errors.push(e.name));
     await page.goto(origin);
     await page.evaluate(async ({ id, files, name }) => {
@@ -91,5 +108,6 @@ try {
   if (chrome.get("light") - chrome.get("dark") < 0.1)
     throw new Error(id + " did not show both toolbar appearances");
 } finally {
+  server.close();
   await browser.close();
 }

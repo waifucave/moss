@@ -31,9 +31,11 @@ export async function show(id: Panel, files: Files, documentName: string) {
   const panel = client(id, files);
   const bytes = new Uint8Array(await (await fetch("/sample")).arrayBuffer());
   const base = new URL("/build/", location.href).href;
+  console.info("MOSS preview starting");
   panel.attach(document.body);
   await panel.start(base, (file: string) => import(new URL(file, base).href));
   if (panel.status !== "ready") throw new Error(id + " did not start");
+  console.info("MOSS preview ready");
   if (panel instanceof LightEditor) {
     const row = await panel.add(documentName, bytes);
     if (row.fileName !== documentName) throw new Error("Missing photo");
@@ -44,6 +46,7 @@ export async function show(id: Panel, files: Files, documentName: string) {
     const result = await panel.open(documentName, bytes);
     if (!result.opened) throw new Error(id + " did not show its sample file");
   }
+  console.info("MOSS preview opened");
   // Some editors start with a fixed palette even when Chromium requests the
   // other one. Select their built-in preference in this fresh preview only.
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
@@ -57,6 +60,7 @@ export async function show(id: Panel, files: Files, documentName: string) {
   } else {
     await panel.call("execute", ["view.theme." + mode, {}]);
   }
+  console.info("MOSS preview appearance");
   // Wait for the accepted document to pass through the browser's paint loop.
   await document.fonts.ready;
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
