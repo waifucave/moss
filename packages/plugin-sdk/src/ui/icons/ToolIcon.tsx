@@ -41,13 +41,15 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
         offset: ms! / motion.duration, transform: `translate(${x}px, ${y}px)`, opacity: opacity!,
         ...(name === "terminal" ? { strokeDashoffset: String(1 - length!) } : {}),
       })), { duration: motion.duration, iterations: Infinity, easing: "linear" });
-      // An infinite animation ends by cancellation when the tool finishes or goes offscreen.
-      // Its finished promise rejects on cancel, including during React's unmount.
-      let stopped = false;
-      void loop.finished.catch((error: unknown) => {
-        if (!stopped || (error as { name?: string })?.name !== "AbortError") throw error;
-      });
-      stop = () => { stopped = true; loop.cancel(); };
+      // An infinite loop has no completion to await. Take the current promise only when
+      // cancelling it ourselves. A still capture can independently cancel and restart
+      // the same animation, replacing its finished promise while the tool stays mounted.
+      stop = () => {
+        void loop.finished.catch((error: unknown) => {
+          if ((error as { name?: string })?.name !== "AbortError") throw error;
+        });
+        loop.cancel();
+      };
     };
     // A long conversation, or a panel in the background, can have many mounted tools.
     // Keep only visible calls on the browser's animation timeline.

@@ -567,7 +567,7 @@ const browser = await chromium.launch();
 const problems = [];
 async function openGallery(only, capture = "windows") {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
-  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's

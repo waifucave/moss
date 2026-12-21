@@ -82,6 +82,12 @@ export async function captureToolMotion(page, sheet, file) {
   }
   if (poses.some(set => set.size < 3)) throw new Error("A running tool did not move at control size");
   writeFileSync(file, animation(frames, ms / frames.length));
+  // The conversation gallery takes ordinary stills while a tool is live. Chromium cancels
+  // infinite loops for that frame, then plays them again. Exercise that path before unmount.
+  await sheet.screenshot({ scale: "css", animations: "disabled" });
+  if (!await parts.evaluateAll(nodes => nodes.every(n => n.getAnimations().length === 1))) {
+    throw new Error("A running tool did not recover after a still capture");
+  }
   // The host pauses the layer even if its web contents remain mounted. A resume must create
   // one fresh animation per visible part, with no pending loops left on the previous timeline.
   await page.evaluate(() => {
