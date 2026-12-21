@@ -3,6 +3,9 @@ package com.waifucave.moss.phone.ui
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -129,7 +132,8 @@ private fun Photos(items: List<BasicItem>, files: List<ChatReplyFile>, openFile:
     val pager = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
-    HorizontalPager(pager, Modifier.fillMaxWidth().height(200.dp)) { page ->
+    HorizontalPager(pager, Modifier.fillMaxWidth().height(220.dp), pageSpacing = 12.dp,
+        contentPadding = PaddingValues(end = if (items.size > 1) 68.dp else 0.dp)) { page ->
         val item = items[page]
         val file = files.firstOrNull { it.n == item.file && it.picture }
         val picture = remember(file) { file?.preview?.let { encoded ->
@@ -139,7 +143,7 @@ private fun Photos(items: List<BasicItem>, files: List<ChatReplyFile>, openFile:
             }.getOrNull()
         } }
         if (file != null && picture != null) Image(picture, item.title.ifEmpty { file.name },
-            Modifier.fillMaxSize().clickable(enabled = openFile != null, role = Role.Button) { openFile?.invoke(file) })
+            Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(c.softButton).clickable(enabled = openFile != null, role = Role.Button) { openFile?.invoke(file) })
         else Text("Photo unavailable", color = c.secondary)
     }
     val page = pager.currentPage.coerceIn(items.indices)

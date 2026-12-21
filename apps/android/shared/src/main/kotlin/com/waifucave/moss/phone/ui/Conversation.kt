@@ -665,7 +665,8 @@ internal fun MessageRow(
             }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                val grouped = style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
+                val media = basic.values.any { it?.type == "photos" || it?.type == "map" }
+                val grouped = !media && style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
                 val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp) else Modifier
                 Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
                     var named = false

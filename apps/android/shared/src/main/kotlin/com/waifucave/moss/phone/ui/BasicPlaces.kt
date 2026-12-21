@@ -21,6 +21,17 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.waifucave.moss.phone.ui.openui.*
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.rememberUpdatedMarkerState
+import com.google.maps.android.compose.rememberCameraPositionState
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -85,8 +96,26 @@ internal fun BasicPlaces(rows: List<BasicItem>) {
     var request by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var tiles by remember { mutableStateOf(emptyList<Tile>()) }
-    BoxWithConstraints(Modifier.widthIn(max = 448.dp).fillMaxWidth().height(210.dp)
-        .clip(RoundedCornerShape(12.dp)).background(c.softButton)) {
+    val hasGoogleMap = remember(context) {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+        !info.metaData?.getString("com.google.android.geo.API_KEY").isNullOrBlank() &&
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == 0
+    }
+    var alternate by remember { mutableStateOf(false) }
+    val native = hasGoogleMap && !alternate
+    if (native) {
+        val point = LatLng(rows[selected].lat, rows[selected].lon)
+        val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(point, zoom.toFloat()) }
+        GoogleMap(Modifier.fillMaxWidth().height(236.dp).clip(RoundedCornerShape(20.dp)), cameraPositionState = camera) {
+            rows.forEachIndexed { index, place ->
+                Marker(state = rememberUpdatedMarkerState(position = LatLng(place.lat, place.lon)),
+                    title = place.title, snippet = place.caption, onClick = { selected = index; false })
+            }
+        }
+        LaunchedEffect(point) { camera.animate(CameraUpdateFactory.newLatLng(point)) }
+    } else BoxWithConstraints(Modifier.widthIn(max = 448.dp).fillMaxWidth().height(236.dp)
+        .clip(RoundedCornerShape(20.dp)).background(c.softButton)) {
         val x = maxWidth.value / 2
         val y = maxHeight.value / 2
         LaunchedEffect(center, zoom, request, x, y) {
@@ -125,7 +154,9 @@ internal fun BasicPlaces(rows: List<BasicItem>) {
             FilledTonalIconButton(onClick = { zoom-- }, enabled = zoom > 1, modifier = Modifier.semantics { contentDescription = "Zoom out" }) { Text("−") }
         }
     }
-    if (tiles.isNotEmpty()) {
+    if (native) {
+        TextButton(onClick = { alternate = true }) { Text("Use OpenStreetMap") }
+    } else if (tiles.isNotEmpty()) {
         TextButton(onClick = { uri.openUri("https://www.openstreetmap.org/copyright") }) {
             Text("© OpenStreetMap contributors", style = MossType.footnote)
         }
@@ -134,6 +165,15 @@ internal fun BasicPlaces(rows: List<BasicItem>) {
             Text(if (loading) "Loading streets" else if (request == 0) "Show streets with OpenStreetMap" else "Streets unavailable · Try again")
         }
     }
+    TextButton(onClick = {
+        val place = rows[selected]
+        val coords = "${place.lat},${place.lon}"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$coords?q=$coords"))
+        if (runCatching { context.startActivity(Intent(intent).setPackage("com.google.android.apps.maps")) }.isFailure &&
+            runCatching { context.startActivity(intent) }.isFailure) {
+            runCatching { uri.openUri("https://www.google.com/maps/search/?api=1&query=$coords") }
+        }
+    }) { Text("Open in Maps ↗") }
     rows.forEachIndexed { i, item ->
         TextButton(onClick = { selected = i }, modifier = Modifier.fillMaxWidth().semantics { this.selected = selected == i }) {
             Text("${i+1}", color = accentText())
