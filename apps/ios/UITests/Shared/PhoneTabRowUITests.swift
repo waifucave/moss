@@ -108,7 +108,7 @@ final class PhoneTabRowUITests: XCTestCase {
         let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
         let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
         for appearance in ["light", "dark"] {
-            app.launchArguments = ["-screen", code ? "home" : "conversation", "-scenario", "quiet"]
+            app.launchArguments = ["-screen", code ? "home" : "conversation", "-scenario", "quiet", "-stillMotion"]
                 + (appearance == "dark" ? ["-dark"] : [])
             app.launch()
             let row = app.segmentedControls["phone-tabs"]
@@ -122,7 +122,7 @@ final class PhoneTabRowUITests: XCTestCase {
             let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5))
             let marker = folder.appendingPathComponent("moss-native-row-hold-\(appearance)")
             try Data().write(to: marker)
-            from.press(forDuration: 0.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 12)
+            from.press(forDuration: 0.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 18)
             try FileManager.default.removeItem(at: marker)
             XCTAssertTrue(row.buttons.element(boundBy: 1).wait(for: \.isSelected, toEqual: true, timeout: 10))
             app.terminate()

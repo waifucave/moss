@@ -1,41 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Clear only the control's own backing. UIKit retains the selection,
-/// highlight, and glass layers, including during a drag.
-private final class PageSegments: UISegmentedControl {
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if let fill = layer.backgroundColor, fill.alpha > 0 {
-            layer.backgroundColor = nil
-        }
-    }
-}
-
-/// UIKit owns segment tracking, selection, appearance and accessibility traits.
-struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
+/// The picker owns selection, touch tracking, and the glass effect.
+struct PhoneTabRow<Choice: Hashable>: View {
     @Binding var selection: Choice
     let items: [(Choice, String, String)]
     var shardChoice: Choice? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
     @Environment(\.personalShard) private var design
-
-    @MainActor final class Coordinator: NSObject {
-        var row: PhoneTabRow
-        var renderedScheme: ColorScheme?
-        var renderedScale: CGFloat?
-        var renderedDesign: ShardDesign?
-        init(_ row: PhoneTabRow) { self.row = row }
-
-        @objc func changed(_ sender: UISegmentedControl) {
-            let index = sender.selectedSegmentIndex
-            guard row.items.indices.contains(index) else { return }
-            row.selection = row.items[index].0
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     private func icon(at index: Int) -> UIImage {
         let (choice, title, symbol) = items[index]
@@ -53,34 +26,20 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         return image
     }
 
-    func makeUIView(context: Context) -> UISegmentedControl {
-        let control = PageSegments(items: items.indices.map { icon(at: $0) })
-        control.accessibilityIdentifier = "phone-tabs"
-        control.isOpaque = false
-        control.backgroundColor = .clear
-        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
-        context.coordinator.renderedScheme = scheme
-        context.coordinator.renderedScale = scale
-        context.coordinator.renderedDesign = design
-        return control
-    }
-
-    func updateUIView(_ control: UISegmentedControl, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.row = self
-        if scheme != coordinator.renderedScheme || scale != coordinator.renderedScale || design != coordinator.renderedDesign {
-            for i in items.indices { control.setImage(icon(at: i), forSegmentAt: i) }
-            coordinator.renderedScheme = scheme
-            coordinator.renderedScale = scale
-            coordinator.renderedDesign = design
+    var body: some View {
+        Picker("Tabs", selection: $selection) {
+            ForEach(items.indices, id: \.self) { index in
+                Image(uiImage: icon(at: index))
+                    .accessibilityLabel(items[index].1)
+                    .tag(items[index].0)
+            }
         }
-        if !control.isTracking, let index = items.firstIndex(where: { $0.0 == selection }), control.selectedSegmentIndex != index {
-            control.selectedSegmentIndex = index
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISegmentedControl, context: Context) -> CGSize? {
-        CGSize(width: min(proposal.width ?? 252, 252), height: 44)
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .controlSize(.large)
+        .backgroundStyle(.clear)
+        .frame(width: 252, height: 44)
+        .accessibilityIdentifier("phone-tabs")
     }
 }
 
