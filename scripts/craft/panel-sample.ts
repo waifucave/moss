@@ -39,7 +39,12 @@ if (import.meta.main) {
   const files = previewFiles(id, readdirSync(dist));
   const [name, data] = sample(id);
   mkdirSync(out, { recursive: true });
-  const result = await Bun.build({ entrypoints: [join(import.meta.dir, "panel-page.ts")], target: "browser", format: "esm" });
+  const result = await Bun.build({
+    entrypoints: [join(import.meta.dir, "panel-page.ts")],
+    target: "browser",
+    format: "esm",
+    ...{ macros: false },
+  });
   if (!result.success || result.outputs.length !== 1) throw new AggregateError(result.logs, "The preview page did not build");
   await Bun.write(join(out, "page.js"), result.outputs[0]!);
   writeFileSync(join(out, "sample"), data);
