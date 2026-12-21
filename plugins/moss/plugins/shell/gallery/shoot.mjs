@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
-import { measureIcons } from "./icon-measures.mjs";
+import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
@@ -933,6 +933,19 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const base = id.replaceAll("/", "--");
       const files = [base + ".png", base + "-1x.png"];
       if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png");
+      if (id === "icons/all") {
+        const study = await frame.locator("[data-icon-sheet]").evaluateHandle(weightStudy, art.stroke);
+        try {
+          for (const scale of ["css", "device"]) {
+            const file = scale === "css" ? "icons--weights-1x.png" : "icons--weights.png";
+            await study.asElement().screenshot({ scale, path: join(out, theme, file) });
+            files.push(file);
+          }
+        } finally {
+          await study.evaluate(el => el.remove());
+          await study.dispose();
+        }
+      }
       for (const file of files) {
         const bytes = readFileSync(join(out, theme, file));
         const data = bytes.toString("base64");

@@ -71,3 +71,80 @@ export function inspectIconControls({ required, art }) {
   for (const name of required) if (!seen.has(name)) throw new Error(`Missing MOSS icon: ${name}`);
   return [...seen].sort();
 }
+
+// Review the same controls under three pens. Clone the live vectors after the
+// normal sheet has been measured, without changing a single production path.
+export function weightStudy(sheet, master) {
+  const cases = [
+    ["sidebar", "Sidebar"], ["list", "List"], ["browser", "Browser"], ["attach", "Attach"],
+    ["terminal", "Terminal"], ["computer-use", "Computer use"], ["search", "Search"], ["folder", "Folder"],
+    ["copy", "Copy"], ["paste", "Paste"], ["pen-nib", "Pen"], ["cube", "3D"], ["gear", "Settings"],
+  ];
+  const sizes = [32, 24, 18, 16];
+  const weights = [...new Set([master, 1.875, 1.75, 1.625])];
+  const panel = document.createElement("section");
+  const style = getComputedStyle(sheet);
+  const border = "1px solid " + style.getPropertyValue("--moss-color-hairline");
+  Object.assign(panel.style, {
+    position: "fixed", zIndex: "9999", top: "0", left: "0", padding: "20px 24px",
+    backgroundColor: style.backgroundColor, color: style.color, font: "14px " + style.fontFamily,
+    display: "grid", gridTemplateColumns: "152px repeat(" + weights.length + ", 240px)",
+  });
+  const cell = (text, height, heading = false) => {
+    const el = document.createElement("div");
+    el.textContent = text;
+    Object.assign(el.style, {
+      height: height + "px", display: "grid", alignItems: "center",
+      borderTop: heading ? "none" : border, fontSize: heading ? "17px" : "14px",
+      fontWeight: heading ? "600" : "450",
+    });
+    panel.append(el);
+    return el;
+  };
+  const group = height => {
+    const row = cell("", height);
+    row.style.gridTemplateColumns = "repeat(4, 1fr)";
+    row.style.justifyItems = "center";
+    return row;
+  };
+  cell("Line weight", 42, true);
+  for (const weight of weights) {
+    const head = cell(String(weight) + (weight === master ? " · Current" : ""), 42, true);
+    head.style.textAlign = "center";
+  }
+  cell("Size in px", 32);
+  for (const _ of weights) {
+    const row = group(32);
+    for (const size of sizes) {
+      const label = document.createElement("span");
+      label.textContent = String(size);
+      label.style.fontSize = "12px";
+      row.append(label);
+    }
+  }
+  for (const [id, label] of cases) {
+    const original = sheet.querySelector(`[data-icon-masters] svg[data-moss-icon="${id}"]`);
+    if (!original) throw new Error("Missing weight reference: " + id);
+    cell(label, 48);
+    for (const weight of weights) {
+      const row = group(48);
+      for (const size of sizes) {
+        const sample = original.cloneNode(true);
+        sample.setAttribute("width", String(size));
+        sample.setAttribute("height", String(size));
+        sample.querySelector("path").setAttribute("stroke-width", String(weight));
+        row.append(sample);
+      }
+    }
+  }
+  document.body.append(panel);
+  const samples = [...panel.querySelectorAll("svg")];
+  for (const [index, icon] of samples.entries()) {
+    const box = icon.getBoundingClientRect();
+    const width = Math.floor(index / sizes.length) % weights.length;
+    const pen = Number.parseFloat(getComputedStyle(icon.querySelector("path")).strokeWidth);
+    if (pen !== weights[width] || box.width !== sizes[index % sizes.length] || box.height !== box.width)
+      throw new Error("Weight sample changed during layout");
+  }
+  return panel;
+}
