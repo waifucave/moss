@@ -75,7 +75,8 @@ try {
       // The Photo library opens its first-run tour over the imported picture.
       // Press its Skip button on this version's fixed 1240 × 800 canvas.
       await canvas.click({ position: { x: 701, y: 474 }, delay: 80 });
-      await page.mouse.move(10, 790);
+      // Rest over the sample image so no toolbar tooltip covers the controls.
+      await page.mouse.move(460, 340);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     }
     const png = await canvas.screenshot({ scale: "css" });
