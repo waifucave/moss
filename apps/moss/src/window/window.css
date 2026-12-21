@@ -458,13 +458,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 }
 
 [data-turn-dots] { display: block; width: 31px; height: 18px; color: var(--bot-text); }
-/* Keep the live turn's small repaints local. In particular, changing the three
-   dots or the tool cursor needn't repaint the rest of the scrolling log. */
+/* Keep the live tool on its own layer alongside the dots and active faces. */
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-moss-paused]) :is(
-    .face[data-mood="thinking"], .face[data-mood="working"],
-    [data-turn-dots], .status-line svg:has([data-tool-motion])
-  ) { will-change: transform; }
+  :root:not([data-moss-paused]) .status-line svg:has([data-tool-motion]) { will-change: transform; }
 }
 
 .status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; user-select: none; pointer-events: none; cursor: default; }

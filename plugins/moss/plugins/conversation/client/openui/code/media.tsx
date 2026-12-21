@@ -1,4 +1,4 @@
-import { BookOpen, Calendar, Code, MapPin, Package, User } from "lucide-react";
+import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { useContext, useEffect, useRef, useState } from "react";
 import { safeAsset } from "../../links";
 import { BlockContext, ReplyPictures } from "../block-context";
@@ -37,11 +37,14 @@ function Gallery({ props }: RenderProps) {
   return props.mode === "carousel" ? <Carousel slides={slides} /> : <div className="cl-code-grid">{slides}</div>;
 }
 
-const icons = new Map([["book", BookOpen], ["place", MapPin], ["person", User], ["package", Package], ["event", Calendar], ["code", Code]]);
+const icons = new Map<string, MossIconName>([
+  ["book", "book"], ["place", "location"], ["person", "account"], ["package", "cube"],
+  ["event", "calendar"], ["code", "code"],
+]);
 function Entity({ props }: RenderProps) {
-  const Icon = icons.get(words(props.icon)) ?? BookOpen;
+  const icon = icons.get(words(props.icon)) ?? "book";
   return <details className="cl-code-entity">
-    <summary><Icon size={16} aria-hidden="true" /> {words(props.title)}</summary>
+    <summary><MossIcon name={icon} size={16} /> {words(props.title)}</summary>
     <InlineText text={words(props.detail)} /> <Source url={props.url} />
   </details>;
 }
