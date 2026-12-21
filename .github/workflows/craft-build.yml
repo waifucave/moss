@@ -65,7 +65,7 @@ jobs:
           git -C .craft-work/lightcraft add -A && git -C .craft-work/lightcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
           bun scripts/craft/light-diff.ts .craft-work/lightcraft
           echo "--remaining-lightcraft"
-          grep -rn 'LightCraft' .craft-work/lightcraft/crates .craft-work/lightcraft/apps .craft-work/lightcraft/docs --include='*.rs' --include='*.js' --include='*.md' --include='*.json' 2>/dev/null | grep -v 'target/' | head -20 | cut -c1-260 || true
+          grep -rn 'LightCraft' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v 'target/' | head -40 | cut -c1-260 || true
           echo "==PATCH-BEGIN"
           git -C .craft-work/lightcraft add -A
           git -C .craft-work/lightcraft diff --cached --stat

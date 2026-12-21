@@ -480,6 +480,7 @@ function sweep(dir: string): number {
       const before = readFileSync(abs, "utf8");
       // Word-boundary only: identifiers like LightCraftApp are code, not names a person reads.
       const after = before
+        .split("LightCraftData").join("PhotoLibraryData")
         .replace(/(?<![A-Za-z0-9_])LightCraft(?![A-Za-z0-9_])/g, "Photo library")
         .replace(/\\nLightCraft(?![A-Za-z0-9_])/g, "\\nPhoto library");
       if (after !== before) {
