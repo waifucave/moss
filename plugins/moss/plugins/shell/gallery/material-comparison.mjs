@@ -113,10 +113,14 @@ async function checkInputEdges(page, name) {
     const area = await page.evaluate(() => {
       const field = document.querySelector('[data-moss-material="composer"]');
       const r = field.getBoundingClientRect();
-      const edge = document.querySelector(".cl-conversation-edge").getBoundingClientRect();
-      const paint = document.querySelector(".cl-conversation-footer");
-      const footer = paint.getBoundingClientRect();
+      const paint = document.querySelector(".cl-conversation-edge");
+      const edge = paint.getBoundingClientRect();
       const glass = getComputedStyle(paint);
+      for (const layer of ["::before", "::after"]) {
+        const sample = getComputedStyle(paint, layer);
+        if (!sample.backdropFilter.includes("blur(") || !sample.maskImage.includes("linear-gradient") ||
+            sample.pointerEvents !== "none") throw new Error("Missing soft edge " + layer);
+      }
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const column = log.querySelector(".cl-conv__column") ?? log;
       const style = getComputedStyle(column);
@@ -124,23 +128,22 @@ async function checkInputEdges(page, name) {
       const right = left + column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const pane = log.getBoundingClientRect();
       for (const k of ["left", "right"]) {
-        if (Math.abs(edge[k] - pane[k]) > .5 || Math.abs(footer[k] - pane[k]) > .5) throw new Error("Blur missed pane " + k);
+        if (Math.abs(edge[k] - pane[k]) > .5) throw new Error("Blur missed pane " + k);
       }
-      if (Math.abs(edge.top - r.top) > .5 || Math.abs(footer.top - r.bottom) > .5 ||
-          Math.abs(footer.bottom - edge.bottom) > .5 || Math.abs(footer.bottom - innerHeight) > 1 ||
-          footer.height <= 0 || glass.visibility !== "visible" || glass.pointerEvents !== "none" ||
-          !glass.backdropFilter.includes("blur(") || !glass.backgroundImage.includes("linear-gradient")) {
-        throw new Error("Expected a continuous, non-interactive blur from the input through the footer");
+      if (Math.abs(edge.top - (r.top - 38)) > .5 || Math.abs(edge.bottom - innerHeight) > 1 ||
+          edge.bottom <= r.bottom || glass.visibility !== "visible" || glass.pointerEvents !== "none" ||
+          !getComputedStyle(paint, "::after").backgroundImage.includes("linear-gradient")) {
+        throw new Error("Expected one continuous soft edge through the footer");
       }
-      if (Math.abs(left - r.left) > 1 || Math.abs(right - r.right) > 1) {
+      if (Math.abs(left - r.left - 12) > 1 || Math.abs(right - r.right + 12) > 1) {
         throw new Error(`Transcript ${left}–${right}, input ${r.left}–${r.right}`);
       }
-      if (Math.abs(pane.bottom - footer.bottom) > 1) {
+      if (Math.abs(pane.bottom - edge.bottom) > 1) {
         throw new Error("The transcript must reach the bottom of the footer");
       }
-      const x = Math.ceil(pane.left), y = Math.floor(r.top) - 4;
+      const x = Math.ceil(pane.left), y = Math.floor(edge.top) - 4;
       return { clip: { x, y, width: Math.floor(pane.right) - x, height: innerHeight - y },
-        left: r.left - x, top: r.top - y, width: r.width, bottom: r.bottom - y,
+        left: r.left - x, start: edge.top - y, top: r.top - y, width: r.width, bottom: r.bottom - y,
         radius: parseFloat(getComputedStyle(field).borderTopLeftRadius) };
     });
     const shot = async css => {
@@ -163,10 +166,10 @@ async function checkInputEdges(page, name) {
       }
     `;
     const backing = await shot(noInput);
-    const bare = await shot(noInput + `
-      .cl-conversation-edge, .cl-conversation-footer {
-        background: none !important;
-        backdrop-filter: none !important;
+    const bare = await shot(noInput + ".cl-conversation-edge { visibility: hidden !important }");
+    const broad = await shot(noInput + `
+      .messages, .cl-conv__viewport {
+        background: repeating-linear-gradient(90deg, black 0 24px, white 24px 48px) !important;
       }
     `);
     const diff = await page.evaluate(async ({ area: a, shots }) => {
@@ -181,7 +184,7 @@ async function checkInputEdges(page, name) {
         ctx.drawImage(img, 0, 0);
         return ctx.getImageData(0, 0, img.width, img.height);
       }));
-      const [raw, base, finished, blank] = images;
+      const [raw, base, finished, blank, broad] = images;
       const scale = raw.width / a.clip.width;
       const centre = a.left + a.width / 2;
       const range = (image, row, column = centre, radius = 12) => {
@@ -193,6 +196,12 @@ async function checkInputEdges(page, name) {
         for (let x = first; x < last; x++) values.push(image.data[(y * image.width + x) * 4]);
         return Math.max(...values) - Math.min(...values);
       };
+      // A translucent wash dims both patterns equally. A soft scroll edge
+      // loses the letter-sized strokes before it loses the wider shapes.
+      const ramp = Array.from({ length: 19 }, (_, j) => {
+        const y = a.start + j * 2;
+        return [range(base, y), range(broad, y, centre, 40)];
+      });
       const rim = range(finished, Math.round(a.bottom) - .5);
       const middle = (a.top + a.bottom) / 2, lower = (a.bottom + a.clip.height) / 2;
       const traces = [a.top + 3, middle, a.bottom - 3, a.bottom + 3, lower, a.clip.height - 2].map(row => ({
@@ -216,7 +225,7 @@ async function checkInputEdges(page, name) {
         let change = 0;
         for (let c = i; c < i + 3; c++) {
           change = Math.max(change, Math.abs(finished.data[c] - base.data[c]));
-          if (py < a.top - 1) above = Math.max(above, Math.abs(finished.data[c] - raw.data[c]));
+          if (py < a.start - 1) above = Math.max(above, Math.abs(finished.data[c] - raw.data[c]));
           // In an empty footer, crossing either former side of the square
           // must leave the colour unchanged. Compare 3px inside and outside.
           if (py > a.bottom + 1 && Math.abs(fromX) < .5) {
@@ -234,9 +243,14 @@ async function checkInputEdges(page, name) {
           corners[k] = Math.max(corners[k], change);
         }
       }
-      return { edges, seams, corners, covered, incoming, footer, rim, above, traces, gutters };
-    }, { area, shots: [bare, backing, normal, blank] });
+      return { edges, seams, corners, covered, incoming, footer, rim, above, traces, gutters, ramp };
+    }, { area, shots: [bare, backing, normal, blank, broad] });
     console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
+    const fine = diff.ramp.map(([v]) => v);
+    const largestStep = Math.max(...fine.slice(1).map((v, i) => Math.abs(v - fine[i])));
+    console.log(`MATERIAL_RAMP ${name} fine/wide every 2px ${JSON.stringify(diff.ramp)} max step ${largestStep}`);
+    if (fine[0] < 240 || fine[10] < 70 || fine[10] > 215 || diff.ramp[10][1] - fine[10] < 30 ||
+        fine.at(-1) > 20 || largestStep > 50) throw new Error("Expected progressive diffusion before the input");
     if (diff.rim > 1) throw new Error("Transcript shows through the bottom border " + diff.rim);
     if (diff.traces.some(({before, after}) => before < 200 || after > 8)) {
       throw new Error("Input stripes " + JSON.stringify(diff.traces));
@@ -255,8 +269,8 @@ async function checkInputEdges(page, name) {
   }
 }
 
-// Hold a real reply at the point where its first line meets the input.
-// The left edge of the reply must reach the top of the frost.
+// Hold a normal paragraph with its last line running behind the field,
+// the previous line partway through the fade, and the rest still crisp.
 export async function captureCrossing(page, app, capture) {
   const reply = page.locator(".cl-conv-md").filter({ hasText: "A small list at the back would work." }).first();
   await reply.scrollIntoViewIfNeeded();
@@ -265,13 +279,16 @@ export async function captureCrossing(page, app, capture) {
     const box = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
     const line = document.createRange();
     line.selectNodeContents(node.querySelector("p") ?? node);
-    log.scrollTop += line.getClientRects()[0].bottom - box.top + 2;
+    const last = Array.from(line.getClientRects()).at(-1);
+    log.scrollTop += (last.top + last.bottom) / 2 - box.top - 1;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const r = node.getBoundingClientRect();
-    if (r.top >= box.top || r.bottom <= box.top || Math.abs(r.left - box.left) > 1) {
+    if (r.top >= box.top || r.bottom <= box.top || Math.abs(r.left - box.left - 12) > 1) {
       throw new Error("Missing left-aligned reply at the input");
     }
-    return { x: Math.floor(box.left) - 12, y: Math.floor(box.top) - 42, width: 310, height: Math.ceil(box.height) + 52 };
+    const pane = log.getBoundingClientRect();
+    const y = Math.floor(box.top) - 132;
+    return { x: Math.ceil(pane.left), y, width: Math.floor(pane.width), height: innerHeight - y };
   });
   await capture(`material--${app}-curve.png`, page, clip);
 }
@@ -320,23 +337,17 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
       }
     }
     const ctx = document.createElement("canvas").getContext("2d");
-    // Composite the actual paints in the browser, including its rounding.
-    const opacity = (...paints) => {
+    const opacity = paint => {
       ctx.clearRect(0, 0, 1, 1);
-      for (const paint of paints) {
-        ctx.fillStyle = paint.backgroundColor;
-        ctx.fillRect(0, 0, 1, 1);
-      }
+      ctx.fillStyle = paint.backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
       return ctx.getImageData(0, 0, 1, 1).data[3] / 255;
     };
-    const backing = getComputedStyle(document.querySelector(".cl-conversation-edge"));
-    const field = getComputedStyle(input, input.matches(".cl-composer__box") ? "::before" : null);
-    const alpha = opacity(style), base = opacity(backing), extra = opacity(field);
-    const weight = opacity(backing, field);
-    if (!base || !extra || base >= weight || extra >= weight) throw new Error("Missing one of the two input tints");
+    const alpha = opacity(style);
+    const weight = opacity(getComputedStyle(input, input.matches(".cl-composer__box") ? "::before" : null));
     const r = title.getBoundingClientRect();
     const palette = document.querySelector(".garden-palette").getBoundingClientRect();
-    return { alpha, weight, base, extra, left: r.left, width: r.width, bottom: r.bottom, x: palette.x + palette.width * .14 };
+    return { alpha, weight, left: r.left, width: r.width, bottom: r.bottom, x: palette.x + palette.width * .14 };
   });
   const old = await page.addStyleTag({ content: `
     .conversation, .cl-window { --cl-bar-cover: 96% !important }
@@ -412,19 +423,20 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     const field = await page.locator('[data-moss-material="composer"]').boundingBox();
     const pane = await page.locator(".cl-conversation-edge").boundingBox();
     await capture(`material--${app}-footer.png`, page, {
-      x: pane.x, y: field.y - 20, width: pane.width, height: page.viewportSize().height - field.y + 20,
+      x: pane.x, y: field.y - 76, width: pane.width, height: page.viewportSize().height - field.y + 76,
     });
     // The sample continues behind the row. Its colour must fade on the
     // way to the bottom, without a new border or a shadow.
     const fade = await page.evaluate(() => {
-      const row = document.querySelector(".cl-conversation-footer");
+      const row = document.querySelector(".cl-conversation-edge");
       const style = getComputedStyle(row);
       if (style.boxShadow !== "none" || parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth)) {
         throw new Error("Unexpected footer outline or shadow");
       }
-      const r = row.getBoundingClientRect();
+      const end = row.getBoundingClientRect().bottom;
+      const start = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect().bottom;
       const p = document.querySelectorAll(".garden-palette")[1].getBoundingClientRect();
-      return [.18, .82].map(t => [p.left + p.width * .14, r.top + r.height * t]);
+      return [.18, .82].map(t => [p.left + p.width * .14, start + (end - start) * t]);
     });
     const [start, end] = await page.evaluate(readPatches, { data: pair[1].toString("base64"), points: fade });
     console.log(`MATERIAL_FADE ${app} ${theme} ${start} to ${end}`);
@@ -480,13 +492,15 @@ export async function compareMaterials(browser, page, app, theme, capture) {
 // The blank log is only a measuring fixture. No test paint enters the film.
 export async function checkRest(page, name) {
   await page.waitForFunction(() => document.querySelector("[data-dock-clear]") &&
-    getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility === "hidden" &&
-    getComputedStyle(document.querySelector(".cl-conversation-footer")).visibility === "hidden");
+    getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility === "hidden");
   const box = await page.evaluate(() => {
     const field = document.querySelector('[data-moss-material="composer"]');
     const bar = document.querySelector('[data-moss-material="bar"]');
     const sidebar = document.querySelector('[data-moss-material="sidebar"]');
     if ([field, bar, sidebar].some(el => !el)) throw new Error("Missing material surface");
+    const rows = document.querySelectorAll(".messages > .bubble-row, .cl-conv__column > .cl-conv__unit");
+    const gap = field.getBoundingClientRect().top - rows[rows.length - 1].getBoundingClientRect().bottom;
+    if (gap < 37) throw new Error("The last message rests inside the fade: " + gap);
     if ([getComputedStyle(field), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
       throw new Error("Composer casts a shadow");
     }
@@ -494,7 +508,7 @@ export async function checkRest(page, name) {
       const r = el.getBoundingClientRect();
       return [r.left + (el === sidebar ? 6 : r.width * .72), r.top + r.height / 2];
     });
-    return { points, ground: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
+    return { points, gap, ground: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
   });
   const hide = await page.addStyleTag({ content: `
     .messages > *, .cl-conv__column > * { visibility: hidden !important }
@@ -504,11 +518,11 @@ export async function checkRest(page, name) {
     for (const mode of ["normal", "edge-off"]) {
       if (mode === "edge-off") {
         await hide.evaluate(el => { el.textContent += ".conversation, .cl-bot-tab { --cl-edge-display: none !important }"; });
-        if (await page.locator(".cl-conversation-edge, .cl-conversation-footer").evaluateAll(els => els.some(el => el.offsetHeight !== 0))) throw new Error("Edge still active");
+        if (await page.locator(".cl-conversation-edge").evaluate(el => el.offsetHeight !== 0)) throw new Error("Edge still active");
       }
       const data = (await page.screenshot({ caret: "hide" })).toString("base64");
       const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
-      console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")}`);
+      console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")} end gap ${box.gap}px`);
       if (Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
     }
   } finally {
@@ -572,7 +586,7 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
           // and footer in view. This is the same frame as the wider still.
           const box = await frames[0].locator('[data-moss-material="composer"]').boundingBox();
           const pane = await frames[0].locator(".cl-conversation-edge").boundingBox();
-          const clip = { x: pane.x, y: box.y - 14, width: pane.width, height: 840 - 16 - box.y + 14 };
+          const clip = { x: pane.x, y: box.y - 102, width: pane.width, height: 840 - 16 - box.y + 102 };
           const detail = `material--${app}-input.png`;
           await capture(detail, await page.screenshot({ clip, path: join(out, theme, detail), caret: "hide" }));
         }
@@ -583,11 +597,25 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
     await capture(still, readFileSync(join(out, theme, still)));
     execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(fps), "-i", join(dir, "%d.png"),
       "-c:v", "libx264", "-crf", "15", "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", target]);
-    const measured = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0",
-      "-show_entries", "stream=width,height,nb_read_frames,duration", "-of", "json", target], { encoding: "utf8" })).streams[0];
+    const probe = path => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0",
+      "-show_entries", "stream=width,height,nb_read_frames,duration", "-of", "json", path], { encoding: "utf8" })).streams[0];
+    const measured = probe(target);
     console.log(`MATERIAL_FILM ${app} ${theme} ${both} simultaneous crossings ${JSON.stringify(measured)}`);
     if (Number(measured.nb_read_frames) !== count || measured.width !== 1920 || measured.height !== 840) throw new Error("Incomplete comparison movie");
     await capture(file, readFileSync(target));
+    // A close view of the same scroll at native pixel size. Keep the
+    // whole pane, including the margins and everything below the input.
+    const pane = await frames[0].locator(".cl-conversation-edge").boundingBox();
+    const close = `material--${app}-edge.mp4`;
+    const crop = `crop=${Math.floor(pane.width)}:292:${Math.ceil(pane.x)}:${Math.round(pane.y + pane.height) - 292}`;
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(fps), "-i", join(dir, "%d.png"),
+      "-vf", crop + ",pad=ceil(iw/2)*2:ih", "-c:v", "libx264", "-crf", "12", "-preset", "fast",
+      "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(out, theme, close)]);
+    const detail = probe(join(out, theme, close));
+    if (Number(detail.nb_read_frames) !== count || detail.height !== 292 || Math.abs(detail.width - pane.width) > 1) {
+      throw new Error("Incomplete close-up movie");
+    }
+    await capture(close, readFileSync(join(out, theme, close)));
     // Decode the finished file at three positions for visual review.
     const filmstrip = `material--${app}-frames.png`;
     const preview = join(out, theme, filmstrip);

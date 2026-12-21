@@ -160,7 +160,7 @@
   padding: 0 var(--moss-space-s) 2px;
 }
 
-/* The permission and model labels stay on top of the SDK's footer paint. */
+/* Keep the permission and model labels above the transcript's soft edge. */
 .cl-composer__under:not([data-inside]) {
   position: relative;
   z-index: 1;

@@ -6,13 +6,15 @@ export const conversationBar = "ultra-thin";
 export function conversationChrome(weight: "thin" | "ultra-thin" = conversationBar): CSSProperties {
   return {
     "--cl-input-width": "768px",
+    "--cl-transcript-inset": "12px",
+    // The soft scroll edge on the phone starts about 38pt above the field.
+    "--cl-scroll-fade": "38px",
     // One tint for the entire input and the conversation's title.
     "--cl-control-weight": "85%",
     "--cl-bar-cover": weight === "thin" ? "97%" : "var(--cl-control-weight)",
     "--cl-bar-softness": weight === "thin" ? "20px" : "38px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
-    // The 16px pane blur and 34px input blur together give about 38px.
-    "--cl-input-softness": weight === "thin" ? "20px" : "34px",
+    "--cl-input-softness": weight === "thin" ? "20px" : "22px",
     "--cl-input-contrast": weight === "thin" ? ".905" : ".78",
   } as CSSProperties;
 }
@@ -28,7 +30,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     // At the end the log's own padding clears the entire dock. Keep the
     // input's material but stop filtering an empty strip on every paint.
     // Only crossing the boundary changes style. No React work while scrolling.
-    const viewport = ".messages, .cl-conv__viewport";
+    const viewport = "[data-moss-transcript]";
     const updateEdge = (log: Element) => {
       const top = log.scrollTop;
       pane.toggleAttribute("data-title-clear", top <= 0);
@@ -45,8 +47,8 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
         pane.style.removeProperty("--cl-" + key);
       }
     };
-    // Match the reading column to the input. The scrollport and the
-    // blur behind it use the whole width of the conversation pane.
+    // Centre the reading column on the field. The scrollport and the
+    // soft edge use the whole width of the conversation pane.
     const measure = () => {
       const log = pane.querySelector(viewport);
       if (observed !== log) {
@@ -96,10 +98,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
   return ref;
 }
 
-/** Sample the log behind the input and footer. Neither layer contains a control. */
+/** An empty backdrop behind the dock. All controls stay in the foreground. */
 export function ConversationEdge() {
-  return <>
-    <div aria-hidden="true" className="cl-conversation-edge" />
-    <div aria-hidden="true" className="cl-conversation-footer" />
-  </>;
+  return <div aria-hidden="true" className="cl-conversation-edge" />;
 }

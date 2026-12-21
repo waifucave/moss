@@ -36,10 +36,9 @@
   min-height: 0;
   padding-left: var(--cl-axis-shift, 0px);
   overflow-y: auto;
-  scrollbar-width: none;
   overscroll-behavior: contain;
   scroll-padding-top: var(--cl-inset-top, 0px);
-  scroll-padding-bottom: var(--cl-underlap, 0px);
+  scroll-padding-bottom: calc(var(--cl-underlap, 0px) + var(--cl-scroll-space, 0px));
   margin-bottom: calc(0px - var(--cl-underlap, 0px));
   isolation: isolate;
   /* Its size is its pane's, never what it holds, and nothing inside it lays out anything outside it: a streamed word
@@ -60,7 +59,7 @@
   gap: var(--moss-space-l);
   max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(var(--moss-space-l) + var(--cl-underlap, 0px));
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
 }
 
 /* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
@@ -379,7 +378,7 @@
     max-width: none;
     margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
     margin-right: 0;
-    padding-inline: 0;
+    padding-inline: var(--cl-transcript-inset, 0px);
   }
 }
 

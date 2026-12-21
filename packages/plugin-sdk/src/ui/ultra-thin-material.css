@@ -64,55 +64,66 @@
 :where([data-dock-clear]) [data-moss-material="composer"] {
   --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray);
 }
-.cl-conversation-edge, .cl-conversation-footer { display: none; }
-.cl-conversation-edge:has(~ [data-dock-clear]),
-.cl-conversation-footer:has(+ [data-dock-clear]) { visibility: hidden; }
+/* Only the transcript hides its indicator. The draft, sidebar, menus
+   and Settings retain the host's scrollbar style. */
+[data-moss-transcript] { scrollbar-width: none; }
+
+.cl-conversation-edge { display: none; }
+.cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
 @container style(--cl-edge-display: block) {
-  /* The first pass spans the pane. Only add the remaining tint inside
-     the rounded field and in the fade below it: 50% + (1 - 50%) × 70%
-     gives the same 85% as the title. No second coat in the side gutters. */
-  .cl-conversation-edge, .cl-conversation-footer, [data-moss-material="composer"] {
-    --cl-base-alpha: .5;
-    --cl-extra-weight: calc((var(--cl-control-weight, 85%) - 100% * var(--cl-base-alpha)) / (1 - var(--cl-base-alpha)));
+  /* Leave the last line entirely above the fade at rest. */
+  [data-moss-transcript] {
+    --cl-scroll-space: max(0px, var(--cl-scroll-fade) - var(--cl-edge-top, 0px));
   }
-  /* Zero net height lets the transcript run all the way to the window
-     bottom without moving the editor, including when its height changes. */
-  .cl-conversation-edge, .cl-conversation-footer {
+
+  /* One soft scroll edge behind the floating input. It measures from
+     the field, including when a draft grows or a menu opens above it.
+     Its margins cancel its height, so the log still fills the pane. */
+  .cl-conversation-edge {
+    --cl-edge-start: calc(var(--cl-edge-top, 0px) - var(--cl-scroll-fade));
+    --cl-edge-lip: calc(var(--cl-input-bottom, 0px) - var(--cl-edge-start));
     display: block;
     pointer-events: none;
     position: relative;
     flex: none;
     align-self: stretch;
     z-index: 0;
+    height: calc(var(--cl-underlap) - var(--cl-edge-start));
+    margin-block: var(--cl-edge-start) calc(0px - var(--cl-underlap));
   }
-  .cl-conversation-edge {
-    height: calc(var(--cl-underlap, 0px) - var(--cl-edge-top, 0px));
-    margin-block: var(--cl-edge-top, 0px) calc(0px - var(--cl-underlap, 0px));
-    backdrop-filter: blur(16px);
-    background-color: color-mix(in srgb, var(--cl-glass-plane) calc(100% * var(--cl-base-alpha)), transparent);
+
+  /* A single masked large blur leaves a sharp ghost of each letter.
+     Diffuse fine strokes first, then larger shapes. Keep both samples
+     on sibling paint layers so each can see the scrolling content. */
+  .cl-conversation-edge::before, .cl-conversation-edge::after {
+    content: "";
+    position: absolute;
+    inset: 0;
   }
-  /* Fade the entire lower edge into the same plane. No contrast shift
-     across the empty margins on either side of the footer controls. */
-  .cl-conversation-footer {
-    --cl-footer-size: calc(var(--cl-underlap, 0px) - var(--cl-input-bottom, 0px));
-    height: var(--cl-footer-size);
-    margin-block: var(--cl-input-bottom, 0px) calc(0px - var(--cl-underlap, 0px));
-    backdrop-filter: blur(clamp(5px, var(--cl-footer-size) / 3, 16px)) saturate(var(--cl-input-colour, 1.2));
+  .cl-conversation-edge::before {
+    height: calc(var(--cl-scroll-fade) + 32px);
+    backdrop-filter: blur(2px);
+    mask-image: linear-gradient(transparent, rgb(0 0 0 / 6%) 10px, rgb(0 0 0 / 50%) 21px,
+      black 34px, black 48px, transparent);
+  }
+  .cl-conversation-edge::after {
+    backdrop-filter: blur(14px);
+    mask-image: linear-gradient(transparent 15px, rgb(0 0 0 / 12%) 23px,
+      rgb(0 0 0 / 65%) 32px, black 42px);
+    /* Dissolve into the conversation's own background. Nothing starts
+       or ends at the sides of the editor or the model controls. */
     background: linear-gradient(
-      color-mix(in srgb, var(--cl-glass-plane) var(--cl-extra-weight), transparent),
+      transparent 15px,
+      color-mix(in srgb, var(--cl-glass-plane) 25%, transparent) var(--cl-scroll-fade),
+      color-mix(in srgb, var(--cl-glass-plane) 57%, transparent) calc(var(--cl-scroll-fade) + 22px),
+      color-mix(in srgb, var(--cl-glass-plane) 82%, transparent) min(var(--cl-edge-lip), 96px),
       var(--cl-glass-plane)
     );
   }
-  [data-dock-clear] [data-moss-material="composer"] {
-    /* With the base hidden, the input supplies the entire tint. */
-    --cl-base-alpha: 0;
-    --cl-input-softness: 4px;
-  }
+  [data-dock-clear] [data-moss-material="composer"] { --cl-input-softness: 4px; }
   [data-moss-material="composer"] {
-    /* Keep the same neutral lift with or without the first pass. */
-    --cl-extra-contrast: calc(1 - (1 - var(--cl-input-contrast, .78)) * (1 - var(--cl-base-alpha)));
-    --cl-material-filter: blur(var(--cl-input-softness, 34px)) contrast(var(--cl-extra-contrast)) saturate(var(--cl-input-colour, 1.2));
-    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-extra-weight), transparent);
+    --cl-material-filter: blur(var(--cl-input-softness, 22px)) contrast(var(--cl-input-contrast, .78)) saturate(var(--cl-input-colour, 1.35));
+    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 85%), transparent);
   }
 }
 

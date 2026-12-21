@@ -33,7 +33,7 @@ const turns = [
   "What would a weekly entry look like?",
   "Monday, north bed. The first beans have sprouted. Two empty spots near the gate. Check those again on Thursday before sowing more.",
   "Could we keep a separate list of seeds I need to order?",
-  "A small list at the back would work. Add the variety, how much is left and the month you plan to sow it. Then you can sort the list by the next planting date.",
+  "A small list at the back would work. Add the variety, how much is left and the month you plan to sow it. Leave space beside each entry for the bed you’ve chosen. Before you order the seeds, look back at last year’s notes to see which varieties grew well and which ones you’d like to replace.",
   "What should I photograph this afternoon?",
   "Take one wide picture of each bed, then a close-up of the first blossoms. A label in the corner makes it easier to match the photos to your notes later.",
   "Can I share just the herb bed with my neighbour?",
