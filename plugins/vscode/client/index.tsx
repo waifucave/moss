@@ -68,6 +68,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const [primedKey, setPrimedKey] = useState("");
   const frameKey = `${round}-${frame}-${view.kind === "ready" ? view.src : ""}`;
   const primed = primedKey === frameKey;
+  const [loadedKey, setLoadedKey] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -128,13 +129,16 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     return () => { live = false; clearInterval(t); };
   }, [api]);
 
-  // MOSS's look changed (light or dark, a theme, the accent): the running workbench reads the new settings live.
+  // Apply changes before navigation or after this page loads. During navigation the
+  // workbench can already have read the initial settings but not yet be watching them.
+  // Keep the latest look in React until the new frame can receive the change.
   const looked = JSON.stringify(look.current.settings);
+  const loadingPage = primed && loadedKey !== frameKey;
   useEffect(() => {
-    if (view.kind !== "ready" || lookGiven.current === looked) return;
+    if (view.kind !== "ready" || loadingPage || lookGiven.current === looked) return;
     lookGiven.current = looked;
     void api.host.call("look", { settings: look.current.settings }).catch(() => undefined);
-  }, [api, looked, view.kind]);
+  }, [api, looked, view.kind, loadingPage]);
 
   // The token's load always ends (a load event, or an error page): if neither comes, the page is framed after a few seconds anyway.
   useEffect(() => {
@@ -169,7 +173,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
         {/* The server's address with the token sets its token cookie and sends the person on; the app's frames can't follow that redirect, so it
             is loaded first, out of sight, and the page the frame shows is the one it sends them to, which the cookie lets in. */}
         {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" title="" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
-        {primed && <iframe key={frameKey} data-vscode="frame" title="MOSS Editor" src={view.page} style={{ flex: 1, width: "100%", border: 0 }} />}
+        {primed && <iframe key={frameKey} data-vscode="frame" title="MOSS Editor" src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
       </div>
     );
   }

@@ -248,6 +248,27 @@ describe("the MOSS Editor panel", () => {
     });
   });
 
+  test("the visible editor receives the latest icon palette when its own page loads", async () => {
+    const f = fakes(READY);
+    mount(f);
+    await flush();
+    await primed();
+    const page = document.querySelector('iframe[data-vscode="frame"]')!;
+    const part = document.documentElement.getAttribute("data-moss-part")!;
+    const change = (appearance: string) => act(async () => {
+      emitLayerMessage({ type: "tokens", tokens: { [part]: { appearance } } });
+    });
+    await change("dark");
+    expect(f.calls.filter(c => c.name === "look")).toHaveLength(0);
+    await act(async () => { fireEvent.load(page); });
+    expect(f.calls.filter(c => c.name === "look").map(c => c.args.settings["workbench.colorTheme"]))
+      .toEqual(["Default Dark Modern"]);
+    await change("light");
+    expect(f.calls.filter(c => c.name === "look").map(c => c.args.settings["workbench.colorTheme"]))
+      .toEqual(["Default Dark Modern", "Default Light Modern"]);
+    expect(document.querySelector('iframe[data-vscode="frame"]')).toBe(page);
+  });
+
   test("in a narrow panel the look it opens with folds the editor's bars whole; measured wide, it keeps them", async () => {
     const f = fakes(READY);
     const realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");

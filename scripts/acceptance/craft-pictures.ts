@@ -695,7 +695,7 @@ async function codeTextOf(ctx: ExampleCtx, e: EditorSpec, rect: Rect): Promise<R
 
 /** Check the pseudo-elements in the running workbench. A selected theme alone won't
  * catch an invalid font or a file type that silently fell back to the editor default. */
-async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme) {
+async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme, opening = false) {
   let why = "the workbench has no visible controls";
   const found = await until("MOSS Editor icon fonts on screen", 20_000, async () => {
     for (const d of await ctx.cdp.documents()) {
@@ -718,7 +718,8 @@ async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme) {
       if (typeof result !== "string" || !result) continue;
       const facts = JSON.parse(result);
       why = result;
-      if (facts.theme === scheme && facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles) return d.session;
+      if (facts.theme === scheme && facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles &&
+          (!opening || (facts.files > 0 && facts.fonts >= 2))) return d.session;
     }
     return undefined;
   }).catch(() => undefined);
@@ -1059,6 +1060,18 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       const doc = await openDocument(ctx, run, e, m.facts);
       row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
+      if (e.ready === "vscode") {
+        // On a warm open, the panel's "ready" means only that it has requested a page.
+        // Require the real workbench and file tree in the current appearance before
+        // switching it. Each later switch has its own check and the original budget.
+        const opening = await inLayer<Scheme>(ctx, e.plugin, `matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'`);
+        if (!opening) taken.problems.push("MOSS Editor's initial appearance was missing");
+        else {
+          const first = await workbenchIcons(ctx, opening, true);
+          say(`MOSS Editor on open, expected ${opening}, drew ${first.why}`);
+          if (!first.found) taken.problems.push(`MOSS Editor didn't open in ${opening}: ${first.why}`);
+        }
+      }
       await sleep(2_500);
       // A file opened and not touched: no unsaved dot, no Save as… offered, and the editor's view where the file left it.
       if (e.key === "sheets") for (const p of await untouched(ctx, run, e.plugin)) taken.problems.push(`sheets: ${p}`);
