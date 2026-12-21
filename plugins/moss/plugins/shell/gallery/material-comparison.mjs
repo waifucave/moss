@@ -139,6 +139,19 @@ async function checkInputEdges(page, name) {
     const normal = await shot("");
     const wide = await shot(".cl-conversation-edge { margin-inline: 0 !important; border-radius: 0 !important }");
     const bare = await shot('.cl-conversation-edge, [data-moss-material="composer"] { visibility: hidden !important }');
+    // Chromium snaps the painted rectangle to pixels. A half-pixel origin
+    // can put a sample outside it even when the DOM rectangle contains it.
+    // Paint the same footprint flat to locate its edge without guessing or
+    // dropping the boundary pixels. Keep the stripes outside for comparison.
+    const flat = await shot(`
+      [data-moss-material="composer"] { visibility: hidden !important }
+      .cl-conversation-edge {
+        border-radius: 0 !important;
+        backdrop-filter: none !important;
+        background: var(--cl-glass-plane) !important;
+      }
+      .cl-conversation-edge::after { display: none !important }
+    `);
     const diff = await page.evaluate(async ({ area: a, shots }) => {
       const images = await Promise.all(shots.map(async data => {
         const img = new Image();
@@ -151,7 +164,7 @@ async function checkInputEdges(page, name) {
         ctx.drawImage(img, 0, 0);
         return ctx.getImageData(0, 0, img.width, img.height);
       }));
-      const [reference, ...samples] = images;
+      const [reference, ground, ...samples] = images;
       const scale = reference.width / a.clip.width;
       // Sample inside the glass, then check every pixel outside it. In
       // particular the corners should show the pane, not a blurred stripe.
@@ -167,6 +180,8 @@ async function checkInputEdges(page, name) {
       }));
       const plane = a.plane.match(/\d+/g).slice(0, 3).map(Number);
       const corners = [0, 0, 0, 0];
+      const covered = [0, 0, 0, 0];
+      const boundary = [0, 0, 0, 0];
       let footer = 0;
       const edges = samples.map(sample => {
         const max = [0, 0];
@@ -184,7 +199,9 @@ async function checkInputEdges(page, name) {
             if (fromX > 0 && fromY > 0 && fromX < a.radius && fromY < a.radius &&
                 Math.hypot(a.radius - fromX, a.radius - fromY) > a.radius + 1) {
               const k = side + (py > (a.top + a.bottom) / 2 ? 2 : 0);
-              for (let c = 0; c < 3; c++) corners[k] = Math.max(corners[k], Math.abs(sample.data[i + c] - plane[c]));
+              if (plane.every((value, c) => Math.abs(ground.data[i + c] - value) <= 1)) covered[k]++;
+              else boundary[k]++;
+              for (let c = 0; c < 3; c++) corners[k] = Math.max(corners[k], Math.abs(sample.data[i + c] - ground.data[i + c]));
             }
           }
           if (Math.abs(dx) <= a.width / 2 + 1) continue;
@@ -192,12 +209,13 @@ async function checkInputEdges(page, name) {
         }
         return max;
       });
-      return { edges, traces, corners, footer };
-    }, { area, shots: [bare, wide, normal] });
+      return { edges, traces, corners, covered, boundary, footer };
+    }, { area, shots: [bare, flat, wide, normal] });
     console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
     if (diff.traces.some(({before, after}) => before < 200 || after > 8)) {
       throw new Error("Input stripes " + JSON.stringify(diff.traces));
     }
+    if (diff.covered.some(n => n < 20)) throw new Error("Missing flat corner reference " + JSON.stringify(diff));
     if (diff.edges[0].some(n => n < 20) || Math.max(...diff.edges[1], ...diff.corners, diff.footer) > 1) {
       throw new Error("Composer spill " + JSON.stringify(diff));
     }
