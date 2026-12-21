@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assetSources, iconSources, toolSources } from "./ui-icons";
 import { toolIcon, toolIconNames } from "../packages/plugin-sdk/src/ui/icons/tool";
@@ -7,6 +7,42 @@ import groups from "../packages/plugin-sdk/src/ui/icons/tool-icons.json" with { 
 import motion from "../packages/plugin-sdk/src/ui/icons/tool-motion.json" with { type: "json" };
 import art from "../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import sessions from "../packages/plugin-sdk/src/ui/session-icons/session-icons.json" with { type: "json" };
+
+test("app controls and built-in plugin clients do not import a second icon set", () => {
+  const root = join(import.meta.dir, "..");
+  const seen = new Set<string>();
+  const imports: string[] = [];
+  function visit(path: string) {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const file = join(path, entry.name);
+      if (entry.isDirectory()) {
+        if (!["node_modules", "vendor", "test", "gallery", "dist", "build"].includes(entry.name)) visit(file);
+        continue;
+      }
+      if (!entry.isFile() || !/\.(?:[jt]sx?|swift|kt)$/.test(file) || /\.test\./.test(file)) continue;
+      const source = readFileSync(file, "utf8");
+      const ext = entry.name.split(".").at(-1)!;
+      seen.add(ext);
+      const foreign = ext === "swift"
+        ? /\b(?:systemImage|systemName):\s*"/
+        : ext === "kt" ? /^import androidx\.compose\.material\.icons\./m
+        : /\b(?:from\s+|import\s*\(\s*|require\s*\(\s*)["'](?:lucide-react|@fortawesome\/|react-icons\/|@heroicons\/|@phosphor-icons\/|@tabler\/icons|@radix-ui\/react-icons|@mui\/icons-material)/;
+      if (foreign.test(source)) imports.push(file.slice(root.length + 1));
+    }
+  }
+  for (const dir of ["apps/desktop/src", "apps/moss/src", "packages/plugin-sdk/src/ui", "apps/ios/Packages/MossPhoneKit/Sources", "apps/android/shared/src/main/kotlin"]) visit(join(root, dir));
+  for (const home of ["plugins", "plugins/moss/plugins"]) {
+    for (const plugin of readdirSync(join(root, home), { withFileTypes: true })) {
+      if (!plugin.isDirectory()) continue;
+      for (const sub of ["client", "src/ui"]) {
+        const path = join(root, home, plugin.name, sub);
+        if (existsSync(path)) visit(path);
+      }
+    }
+  }
+  for (const ext of ["tsx", "kt", "swift"]) expect(seen.has(ext), ext).toBe(true);
+  expect(imports).toEqual([]);
+});
 
 test("the native and plugin icon names, ink and paths match the UI kit byte for byte", () => {
   for (const [file, text] of [...iconSources(), ...toolSources(), ...assetSources()]) {
