@@ -39,95 +39,7 @@ env:
   CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
-  # Temporary look-fix derivation (deleted once the patches are saved).
-  b2-look:
-    if: startsWith(inputs.targets, 'b2-look')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: wasm32-unknown-unknown
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - name: LightCraft software-tag hunt
-        if: inputs.targets == 'b2-look-light-softtag'
-        run: |
-          set -uo pipefail
-          set +e
-          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
-          echo "--sensor"
-          grep -rn 'sensor-anchored' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v target/ | head -12 | cut -c1-400
-          echo "--software-tag-lines"
-          grep -rn 'Software tag' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v target/ | head -12 | cut -c1-400
-          echo "--quoted-lightcraft"
-          grep -rn '"LightCraft"' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v target/ | head -20 | cut -c1-400
-          echo "--sensor-all"
-          grep -rn 'sensor' .craft-work/lightcraft/crates/raw/src 2>/dev/null | grep -i 'anchored\|Software' | head -12 | cut -c1-400
-          echo "--libs-sensor"
-          grep -rn 'sensor-anchored\|Software tag' .craft-work/libs/crates 2>/dev/null | head -12 | cut -c1-400
-          echo "--libs-quoted"
-          grep -rn '"LightCraft"' .craft-work/libs/crates 2>/dev/null | head -12 | cut -c1-400
-      - name: LightCraft libs names derivation (print patch)
-        if: inputs.targets == 'b2-look-libs-derive'
-        run: |
-          set -uo pipefail
-          set +e
-          bun scripts/craft/prepare.ts fetch --libs-only --libs-rev b2d2a1e948c43d95aa769d4f0a06fe6b869edc39 --into .craft-work
-          git -C .craft-work/libs add -A && git -C .craft-work/libs -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
-          python3 - <<'PY'
-          import os, re
-          root = ".craft-work/libs"
-          count = 0
-          for base in ["crates/raw", "crates/update"]:
-              for dirpath, _, files in os.walk(os.path.join(root, base)):
-                  for fn in files:
-                      if not (fn.endswith(".rs") or fn.endswith(".md")): continue
-                      p = os.path.join(dirpath, fn)
-                      s = open(p, encoding="utf-8").read()
-                      a = s.replace("LightCraftData", "PhotoLibraryData")
-                      a = re.sub(r'(?<![A-Za-z0-9_])LightCraft(?![A-Za-z0-9_])', "Photo library", a)
-                      a = a.replace("\\nLightCraft", "\\nPhoto library")
-                      if a != s:
-                          open(p, "w", encoding="utf-8").write(a); count += 1
-          print("libs sweep files:", count)
-          PY
-          echo "--remaining-libs"
-          grep -rn 'LightCraft' .craft-work/libs/crates/raw .craft-work/libs/crates/update 2>/dev/null | head -20 | cut -c1-300 || true
-          echo "==PATCH-BEGIN"
-          git -C .craft-work/libs add -A
-          git -C .craft-work/libs diff --cached
-          echo "==PATCH-END"
-          (cd .craft-work/libs && cargo check -p craft-raw --target wasm32-unknown-unknown) 2>&1 | tail -15
-      - name: LightCraft look derivation (print patch, cargo check)
-        if: inputs.targets == 'b2-look-light-derive'
-        run: |
-          set -uo pipefail
-          set +e
-          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
-          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
-          git -C .craft-work/lightcraft add -A && git -C .craft-work/lightcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
-          bun scripts/craft/light-diff.ts .craft-work/lightcraft
-          echo "--remaining-lightcraft"
-          grep -rn 'LightCraft' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v 'target/' | head -60 | cut -c1-260 || true
-          echo "--software-tag"
-          grep -rn 'Software tag' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | head -10 | cut -c1-400 || true
-          echo "==PATCH-BEGIN"
-          git -C .craft-work/lightcraft add -A
-          git -C .craft-work/lightcraft diff --cached --stat
-          git -C .craft-work/lightcraft diff --cached > /tmp/light-0013.patch
-          wc -l /tmp/light-0013.patch
-          cat /tmp/light-0013.patch
-          echo "==PATCH-END"
-          (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -80
-
   prepare:
-    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -383,7 +295,6 @@ jobs:
           if-no-files-found: error
 
   two-revs:
-    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
