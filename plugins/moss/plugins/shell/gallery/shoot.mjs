@@ -651,10 +651,13 @@ const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e
 broken.push(...await kit.$$eval("[data-story-error]", (els) => els.map(e => e.getAttribute("data-story-error"))));
 console.log(`${ids.length} stories`);
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
-// The card-stack stories also take real presses. Keep the two themes of each
-// stack on the same page so the restore press is checked on the next visit.
+// The card stack and the browser device selector take real presses. Isolate
+// each from the shared document's focus and scroll changes, like the reply
+// buttons above. Keep both appearances together to exercise closing the menu.
+const browserDeviceStory = "shell/tabs-browser-1024";
 for (const [position, id] of ids.entries()) {
-  if ((id.startsWith("screen/cards-three-") || id === "icons/tool-motion") && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
+  const needsWindow = id.startsWith("screen/cards-three-") || id === "icons/tool-motion" || id === browserDeviceStory;
+  if (needsWindow && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
     interactive.set(id, await openGallery(id));
   }
 }
@@ -942,13 +945,15 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
-    if (id === "shell/tabs-browser-1024") {
+    if (id === browserDeviceStory) {
       // Keep the normal tabs picture. Also show the controls a person sees after
       // pressing Device, using the active page and the panel's own toggle.
-      const opener = frame.locator(".cl-browser__button[aria-expanded]");
+      const opener = frame.getByRole("button", { name: "Device", exact: true });
+      if (await opener.getAttribute("aria-expanded") !== "false") throw new Error(`${theme}/${id}: Device didn't start closed`);
       await opener.click({ timeout: 5000 });
       const menu = frame.locator(".cl-browser__device");
       await menu.waitFor({ state: "visible", timeout: 5000 });
+      if (await opener.getAttribute("aria-expanded") !== "true") throw new Error(`${theme}/${id}: Device didn't announce the menu`);
       const buttons = await menu.locator("button").evaluateAll(items => items.map(b => {
         const svg = b.querySelector("svg[data-moss-icon]");
         const r = svg?.getBoundingClientRect();
