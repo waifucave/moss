@@ -153,15 +153,19 @@ async function checkInputEdges(page, name) {
       const scale = reference.width / a.clip.width;
       // Check the strip between the model and permission controls, below
       // the rounded box. A sharp line here means we stopped at the input.
-      const range = image => {
-        const y = Math.floor((a.bottom + (a.clip.height - a.bottom) / 2) * scale);
+      const range = (image, row) => {
+        const y = Math.floor(row * scale);
         const mid = Math.floor(image.width / 2);
         const values = [];
         for (let x = mid - 24; x < mid + 24; x++) values.push(image.data[(y * image.width + x) * 4]);
         return Math.max(...values) - Math.min(...values);
       };
-      if (range(reference) < 200 || range(samples[1]) > 8) throw new Error("Unblurred footer: " + range(samples[1]));
-      return samples.map(sample => {
+      const traces = [a.bottom + (a.clip.height - a.bottom) / 2, a.clip.height - 2].map(row => {
+        const before = range(reference, row), after = range(samples[1], row);
+        if (before < 200 || after > 8) throw new Error(`Footer stripes at ${row}: ${before} to ${after}`);
+        return after;
+      });
+      const edges = samples.map(sample => {
         const max = [0, 0];
         for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
           const dx = (x + .5) / scale - a.left - a.width / 2;
@@ -172,9 +176,10 @@ async function checkInputEdges(page, name) {
         }
         return max;
       });
+      return { edges, traces };
     }, { area, shots: [bare, wide, normal] });
-    console.log(`MATERIAL_EDGES ${name} left/right before ${diff[0]} after ${diff[1]}`);
-    if (diff[0].some(n => n < 20) || diff[1].some(n => n > 1)) throw new Error("Composer spill " + JSON.stringify(diff));
+    console.log(`MATERIAL_EDGES ${name} left/right before ${diff.edges[0]} after ${diff.edges[1]}, footer centre/bottom ${diff.traces}`);
+    if (diff.edges[0].some(n => n < 20) || diff.edges[1].some(n => n > 1)) throw new Error("Composer spill " + JSON.stringify(diff));
   } finally {
     await control.evaluate(el => el.remove());
     await pattern.evaluate(el => el.remove());
