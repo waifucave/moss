@@ -6,7 +6,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,9 +15,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 internal enum class PhoneTab(val title: String, val icon: ImageVector) {
-    Chat("Chat", Icons.Outlined.ChatBubbleOutline),
+    Chat("Chat", MossIcon.Chat.vector),
     Routines("Routines", Icons.Outlined.EventRepeat),
-    Files("Files", Icons.Outlined.FolderOpen),
+    Files("Files", MossIcon.Folder.vector),
     Home("Home", Icons.Outlined.Home),
     Canvas("Canvas", Icons.Outlined.Hub),
     Environments("Environments", Icons.Outlined.Dns)
@@ -75,5 +74,5 @@ internal val LocalTabSpace = compositionLocalOf { 0.dp }
 
 @Composable
 internal fun PanelButton(open: () -> Unit) {
-    RoundButton(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", onClick = open)
+    RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = open)
 }

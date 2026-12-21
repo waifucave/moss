@@ -44,7 +44,7 @@ struct EnvironmentList: View {
                 ForEach(groups) { group in
                     if let first = group.sessions.first {
                         HStack {
-                            Image(systemName: "folder")
+                            MossGlyph(.folder)
                             Text(first.project.isEmpty ? "No folder" : first.project)
                                 .font(.headline).fadesWhenLong(wrapLines: 1)
                             Spacer()
@@ -80,7 +80,7 @@ struct EnvironmentList: View {
         }
         .overlay {
             if sessions.loaded && groups.isEmpty {
-                ContentUnavailableView(sessions.errorText ?? "No sessions", systemImage: "folder")
+                ContentUnavailableView { Label(sessions.errorText ?? "No sessions", moss: .folder, size: 48) }
             }
         }
         .safeAreaBar(edge: .top, spacing: 0) {

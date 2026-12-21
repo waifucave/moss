@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -73,13 +72,13 @@ private val ICON_PATHS: Map<String, List<Path>> by lazy {
     SessionIcons.all.associate { d -> d.id to d.paths.map { PathParser().parsePathString(it).toPath() } }
 }
 
-/** A session's icon, stroked like the bar's reference: 1.75 on the 24 grid, round caps and joins. Hidden from TalkBack (the item names the session). */
+/** The kit's stroke and round caps and joins. Hidden from TalkBack (the item names the session). */
 @Composable
 fun SessionIcon(id: String, size: Dp, color: Color, modifier: Modifier = Modifier) {
     val def = remember(id) { SessionIcons.def(id) }
     Canvas(modifier.size(size).clearAndSetSemantics {}) {
-        val s = this.size.minDimension / 24f
-        val stroke = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val s = this.size.minDimension / MossIcon.GRID
+        val stroke = Stroke(width = MossIcon.STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round)
         scale(s, s, pivot = Offset.Zero) {
             ICON_PATHS[id]?.forEach { drawPath(it, color, style = stroke) }
             def?.circles?.forEach { drawCircle(color, radius = it.r.toFloat(), center = Offset(it.cx.toFloat(), it.cy.toFloat()), style = stroke) }
@@ -228,7 +227,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).background(c.softButton, CircleShape).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Search, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+                Icon(MossIcon.Search.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("Search sessions", style = MossType.body, color = c.secondary, maxLines = 1)

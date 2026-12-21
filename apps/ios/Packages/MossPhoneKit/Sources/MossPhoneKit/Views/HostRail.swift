@@ -59,7 +59,7 @@ struct HostMark: View {
 struct ProfileMark: View {
     var size: CGFloat = 40
     var body: some View {
-        Image(systemName: "person").font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(.primary)
+        MossGlyph(.account, size: size * 0.55).foregroundStyle(.primary)
             .frame(width: size, height: size).background(Color.primary.opacity(0.1), in: Circle())
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
@@ -200,7 +200,7 @@ struct HostRail: View {
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
                             .safeAreaInset(edge: .bottom, spacing: 0) {
                                 VStack(spacing: 4) {
-                                    Button(action: onSearch) { Image(systemName: "magnifyingglass") }
+                                    Button(action: onSearch) { MossGlyph(.search) }
                                         .buttonStyle(.plain)
                                         .railButton("Search bots and messages", id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }
@@ -279,14 +279,14 @@ struct FirstScreenBar: ViewModifier {
             .toolbar {
                 if let onDrawer {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onDrawer) { Image(systemName: "chevron.backward.2") }
+                        Button(action: onDrawer) { MossGlyph(.sidebar, size: 22) }
                             .accessibilityLabel("Open the side panel")
                             .accessibilityIdentifier("drawer-open")
                     }
                 }
                 if waiting > 0 {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: onBell) { Image(systemName: "bell") }
+                        Button(action: onBell) { MossGlyph(.bell, size: 22) }
                             .badge(waiting)
                             .accessibilityLabel(waiting == 1 ? "1 thing needs you" : "\(waiting) things need you")
                             .accessibilityIdentifier("bell")

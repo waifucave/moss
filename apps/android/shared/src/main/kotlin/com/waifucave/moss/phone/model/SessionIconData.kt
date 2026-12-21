@@ -6,7 +6,7 @@ package com.waifucave.moss.phone.model
 internal object SessionIconData {
     const val VERSION = 1
     val icons: List<SessionIconDef> = listOf(
-        SessionIconDef("terminal", listOf("M6 4 H18 Q20 4 20 6 V18 Q20 20 18 20 H6 Q4 20 4 18 V6 Q4 4 6 4 Z", "M7.5 9.5 L11 12.5 L7.5 15.5", "M13 15.5 H16.5"), listOf()),
+        SessionIconDef("terminal", listOf("M9 3.7 H15 C18.8 3.7 20.3 5.2 20.3 9 V15 C20.3 18.8 18.8 20.3 15 20.3 H9 C5.2 20.3 3.7 18.8 3.7 15 V9 C3.7 5.2 5.2 3.7 9 3.7 Z M7.6 8.8 L10.8 11.8 L7.6 14.8 M13.1 15 H16.5"), listOf()),
         SessionIconDef("code", listOf("M9 7 L4 12 L9 17", "M15 7 L20 12 L15 17", "M13.5 5 L10.5 19"), listOf()),
         SessionIconDef("bug", listOf("M8.5 9.5 Q8.5 7 12 7 Q15.5 7 15.5 9.5 V14 Q15.5 19 12 19 Q8.5 19 8.5 14 Z", "M8.5 11.5 H4", "M15.5 11.5 H20", "M8.5 15.5 L5 17.5", "M15.5 15.5 L19 17.5", "M12 7 V19", "M10 7 L8.5 4.5", "M14 7 L15.5 4.5"), listOf()),
         SessionIconDef("flask", listOf("M9.5 4 H14.5", "M10.5 4 V10 L5.5 18.2 Q4.8 20 6.7 20 H17.3 Q19.2 20 18.5 18.2 L13.5 10 V4", "M7.8 14.5 H16.2"), listOf()),
@@ -17,7 +17,7 @@ internal object SessionIconData {
         SessionIconDef("star", listOf("M12 3.5 L14.6 9.1 L20.7 9.8 L16.2 14 L17.4 20 L12 17 L6.6 20 L7.8 14 L3.3 9.8 L9.4 9.1 Z"), listOf()),
         SessionIconDef("heart", listOf("M12 20 C5 15 3.5 11.5 3.5 8.8 C3.5 6.3 5.4 4.5 7.7 4.5 C9.5 4.5 11.1 5.5 12 7 C12.9 5.5 14.5 4.5 16.3 4.5 C18.6 4.5 20.5 6.3 20.5 8.8 C20.5 11.5 19 15 12 20 Z"), listOf()),
         SessionIconDef("book", listOf("M4 5.5 Q8 4 12 6 Q16 4 20 5.5 V18.5 Q16 17 12 19 Q8 17 4 18.5 Z", "M12 6 V19"), listOf()),
-        SessionIconDef("globe", listOf("M3 12 H21", "M12 3 C8.5 7 8.5 17 12 21", "M12 3 C15.5 7 15.5 17 12 21"), listOf(SessionIconCircle(12.0, 12.0, 9.0))),
+        SessionIconDef("globe", listOf("M12 3.45 A8.55 8.55 0 1 1 12 20.55 A8.55 8.55 0 1 1 12 3.45 Z M7.2 5 Q6.9 9 10.3 9.5 C14 10 14.4 12.2 12.1 14.2 Q9.9 16.1 10.4 17.2 M18.9 7 L16.8 9.2 Q15.3 10.9 17.7 12.2 L20.4 13.6"), listOf()),
         SessionIconDef("cube", listOf("M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z", "M4 7.5 L12 12 L20 7.5", "M12 12 V21"), listOf()),
         SessionIconDef("gear", listOf("M9.87 5.12 L10.39 2.64 L13.61 2.64 L14.13 5.12 L15.36 5.63 L17.48 4.24 L19.76 6.52 L18.37 8.64 L18.88 9.87 L21.36 10.39 L21.36 13.61 L18.88 14.13 L18.37 15.36 L19.76 17.48 L17.48 19.76 L15.36 18.37 L14.13 18.88 L13.61 21.36 L10.39 21.36 L9.87 18.88 L8.64 18.37 L6.52 19.76 L4.24 17.48 L5.63 15.36 L5.12 14.13 L2.64 13.61 L2.64 10.39 L5.12 9.87 L5.63 8.64 L4.24 6.52 L6.52 4.24 L8.64 5.63 Z"), listOf(SessionIconCircle(12.0, 12.0, 2.8))),
         SessionIconDef("wrench", listOf("M15.5 4 C12.8 4 10.8 6.4 11.3 9 L4.8 15.5 C3.9 16.4 3.9 17.8 4.8 18.7 C5.7 19.6 7.1 19.6 8 18.7 L14.5 12.2 C17.1 12.7 19.5 10.7 19.5 8 C19.5 7.6 19.4 7.2 19.3 6.8 L16.6 9.5 L14.5 9.2 L14.2 7.1 L16.9 4.4 C16.5 4.1 16 4 15.5 4 Z"), listOf()),
@@ -27,7 +27,7 @@ internal object SessionIconData {
         SessionIconDef("music", listOf("M9 18 V6.5 L19 4.5 V16"), listOf(SessionIconCircle(6.5, 18.0, 2.5), SessionIconCircle(16.5, 16.0, 2.5))),
         SessionIconDef("camera", listOf("M4 8 H8 L9.5 5.5 H14.5 L16 8 H20 V19 H4 Z"), listOf(SessionIconCircle(12.0, 13.2, 3.4))),
         SessionIconDef("pencil", listOf("M4 20 L5 15.5 L16.5 4 L20 7.5 L8.5 19 Z", "M14 6.5 L17.5 10"), listOf()),
-        SessionIconDef("folder", listOf("M3.5 6.5 Q3.5 5 5 5 H9.5 L11.5 7.5 H19 Q20.5 7.5 20.5 9 V17.5 Q20.5 19 19 19 H5 Q3.5 19 3.5 17.5 Z"), listOf()),
+        SessionIconDef("folder", listOf("M3.4 7.4 Q3.4 3.5 7.3 3.5 H8.3 C10.9 3.5 10.9 6.3 13.5 6.3 H16.6 Q20.6 6.3 20.6 10.3 V16.4 Q20.6 20.5 16.5 20.5 H7.5 Q3.4 20.5 3.4 16.4 Z M7.3 10.5 H12.4"), listOf()),
         SessionIconDef("spark", listOf("M12 3 C12.5 8.5 15.5 11.5 21 12 C15.5 12.5 12.5 15.5 12 21 C11.5 15.5 8.5 12.5 3 12 C8.5 11.5 11.5 8.5 12 3 Z"), listOf()),
         SessionIconDef("moon", listOf("M20 14.5 A8.5 8.5 0 1 1 9.5 4 A6.5 6.5 0 0 0 20 14.5 Z"), listOf()),
     )

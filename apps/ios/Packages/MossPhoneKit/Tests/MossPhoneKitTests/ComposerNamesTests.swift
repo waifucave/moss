@@ -27,9 +27,14 @@ final class ComposerNamesTests: XCTestCase {
     func testTheIconsStayInsideTheirSlotsAtEverySize() {
         for size in sizes {
             let c = capped(size, at: ComposerMetrics.iconCapCategory)
-            // The plus and the microphone: a callout glyph, large scale, in a 36 pt slot (left a little room).
-            for name in ["plus", "mic"] {
-                let g = glyph(name, style: .callout, weight: .medium, scale: .large, category: c)
+            // Both the plus and the kit's microphone leave room in the same 36 pt slot.
+            let plus = glyph("plus", style: .callout, weight: .medium, scale: .large, category: c)
+            let mic = ImageRenderer(content: MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .callout)
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .environment(\.dynamicTypeSize, DynamicTypeSize(size) ?? .large))
+            let drawn = mic.uiImage?.size ?? .zero
+            for (name, g) in [("plus", plus), ("mic", drawn)] {
+                XCTAssertGreaterThan(min(g.width, g.height), 0, name)
                 XCTAssertLessThanOrEqual(max(g.width, g.height), ComposerMetrics.iconSlot * 0.85, "\(name) at \(size.rawValue): \(g)")
             }
             // Send, stop and the voice orb sit in a dark circle (36 pt, the orb 34): the glyph stays well inside it.

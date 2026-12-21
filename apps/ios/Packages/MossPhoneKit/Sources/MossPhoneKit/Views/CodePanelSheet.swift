@@ -129,7 +129,7 @@ private struct SessionFolder: View {
                         if item.folder {
                             NavigationLink {
                                 SessionFolder(session: session, path: child).navigationTitle(item.name)
-                            } label: { Label(item.name, systemImage: "folder").fadesWhenLong(wrapLines: 1) }
+                            } label: { Label(item.name, moss: .folder).fadesWhenLong(wrapLines: 1) }
                         } else {
                             Button { selection = item.name } label: {
                                 Label(item.name, systemImage: AttachmentSymbol.forName(item.name)).fadesWhenLong(wrapLines: 1)
@@ -140,7 +140,7 @@ private struct SessionFolder: View {
                 }
                 .overlay {
                     if loading { ProgressView() }
-                    else if entries.isEmpty { ContentUnavailableView("Empty folder", systemImage: "folder") }
+                    else if entries.isEmpty { ContentUnavailableView { Label("Empty folder", moss: .folder, size: 48) } }
                 }
                 .disabled(loading)
             } else if failed {

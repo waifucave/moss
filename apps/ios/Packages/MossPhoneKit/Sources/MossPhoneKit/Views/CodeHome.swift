@@ -89,7 +89,8 @@ struct CodeHome: View {
                     .lineLimit(1...(focused ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
                 if compact && model.firstMessage.isEmpty {
-                    Image(systemName: "mic").font(.title3).frame(width: 44, height: 44).accessibilityHidden(true)
+                    MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .title3)
+                        .dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).accessibilityHidden(true)
                 }
                 if !model.firstMessage.isEmpty {
                     Button {
@@ -174,7 +175,7 @@ struct CodeHome: View {
                             model.pickedFolder = path
                             model.typedFolder = ""
                             folderPicker = false
-                        } label: { Label(path, systemImage: "folder").fadesWhenLong(wrapLines: 2) }
+                        } label: { Label(path, moss: .folder).fadesWhenLong(wrapLines: 2) }
                     }
                 }.padding(22)
             }

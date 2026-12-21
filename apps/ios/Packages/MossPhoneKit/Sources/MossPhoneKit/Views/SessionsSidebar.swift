@@ -98,10 +98,10 @@ struct SessionsSidebar: View {
                                 Button("New project", systemImage: "person.2.badge.plus", action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", systemImage: "magnifyingglass") { searching = true }
+                            Button("Search", moss: .search) { searching = true }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
-                                Button("Needs you (\(cards.waitingCount))", systemImage: "bell", action: onBell)
+                                Button("Needs you (\(cards.waitingCount))", moss: .bell, action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
                                 Section("Environments") {
@@ -186,7 +186,7 @@ struct SessionsSidebar: View {
                 if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
                 else if rows.isEmpty {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
-                    else { ContentUnavailableView("No sessions", systemImage: "terminal") }
+                    else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
                 } else if order != .project {
                     ForEach(rows) { row in
                         sessionButton(row, waiting: waiting.contains(row.id))
@@ -263,7 +263,7 @@ struct SessionsSidebar: View {
     private func project(_ group: Project, duplicate: Bool) -> some View {
         // A 24 pt folder and 12 pt gap align the name with its children.
         HStack(spacing: 12) {
-            Image(systemName: "folder").font(.title3).frame(width: 24).accessibilityHidden(true)
+            MossGlyph(.folder, size: 23, relativeTo: .title3).frame(width: 24).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.project).font(.body.weight(.medium)).fadesWhenLong(alwaysFade: true)
                 if duplicate {

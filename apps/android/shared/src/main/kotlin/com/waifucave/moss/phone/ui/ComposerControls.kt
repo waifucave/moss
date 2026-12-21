@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
@@ -83,7 +82,7 @@ object Controls {
 fun PermissionLevel.icon(): ImageVector = when (this) {
     PermissionLevel.ReadOnly -> Icons.Outlined.Visibility
     PermissionLevel.Ask -> Icons.Outlined.PanTool
-    PermissionLevel.AskRisky -> Icons.Outlined.VerifiedUser
+    PermissionLevel.AskRisky -> MossIcon.Shield.vector
     PermissionLevel.AcceptEdits -> Icons.Outlined.Assignment
     PermissionLevel.Automatic -> Icons.Outlined.Bolt
 }

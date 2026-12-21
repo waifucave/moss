@@ -2,14 +2,14 @@ import SwiftUI
 
 /// A light round button, as in the owner's reference: glass, 40 pt, with a 44 pt touch area.
 struct RoundButton: View {
-    let symbol: String
+    let icon: MossIcon
     let label: String
     var badge: Int = 0
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
+            MossGlyph(icon, size: 22)
+                .dynamicTypeSize(...DynamicTypeSize.large)
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
@@ -65,7 +65,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                MossGlyph(.search, size: 18).foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField(prompt, text: $text).focused($focused).submitLabel(.search).autocorrectionDisabled()
             }
             .padding(.horizontal, 12).padding(.vertical, 10)

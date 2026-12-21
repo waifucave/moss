@@ -28,7 +28,7 @@ struct BotTabs: View {
                     ConversationScreen(model: model, cards: cards)
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
-            } label: { Image(systemName: "bubble.left").accessibilityLabel("Chat") }
+            } label: { MossGlyph(.chat, size: 22).accessibilityLabel("Chat") }
             Tab(value: BotTab.routines) {
                 BotRoutines(bot: bot, client: client, onChat: { tab = .chat })
                 .toolbarVisibility(.hidden, for: .tabBar)
@@ -39,7 +39,7 @@ struct BotTabs: View {
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
-            } label: { Image(systemName: "folder").accessibilityLabel("Files") }
+            } label: { MossGlyph(.folder, size: 22).accessibilityLabel("Files") }
         }
         .tint(Color.primary)
         .phoneTabs($tab, items: [(.chat, "Chat", "bubble.left"), (.routines, "Routines", "calendar"), (.files, "Files", "folder")])
@@ -116,7 +116,7 @@ private struct BotFiles: View {
             if !model.loaded { DaybreakConnecting(loading: "Opening files", retry: { await model.load() }) }
             else if fetching || paging { ProgressView() }
             else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
-                ContentUnavailableView(model.errorText ?? "No files", systemImage: "folder")
+                ContentUnavailableView { Label(model.errorText ?? "No files", moss: .folder, size: 48) }
             }
         }
         .task(id: model.loaded) {

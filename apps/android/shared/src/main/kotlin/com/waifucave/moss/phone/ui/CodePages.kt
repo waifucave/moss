@@ -61,7 +61,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             navigationIcon = { PanelButton(open) },
             actions = {
                 RoundButton(Icons.Outlined.GroupAdd, "New project", onClick = newProject)
-                RoundButton(Icons.Outlined.Tune, "Session options", onClick = options)
+                RoundButton(MossIcon.Controls.vector, "Session options", onClick = options)
             })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
@@ -77,7 +77,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             }, plus = {
                 IconButton(onClick = options, modifier = Modifier.size(44.dp)) { Icon(Icons.Filled.Add, "Choose session options", tint = c.text) }
             }, trailing = {
-                if (model.prompt.isBlank()) Icon(Icons.Outlined.Mic, null, tint = c.text, modifier = Modifier.size(44.dp).padding(10.dp))
+                if (model.prompt.isBlank()) Icon(MossIcon.Microphone.vector, null, tint = c.text, modifier = Modifier.size(44.dp).padding(10.dp))
                 else InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, start) {
                     Icon(Icons.Filled.ArrowUpward, null, tint = c.onInverse)
                 }
@@ -275,7 +275,7 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                         if (!key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
                             Icon(Icons.Outlined.Edit, "New session in " + sessions.first().project)
                         }
-                        Icon(if (group in folded) Icons.Outlined.Folder else Icons.Outlined.FolderOpen, null)
+                        Icon(if (group in folded) MossIcon.Folder.vector else Icons.Outlined.FolderOpen, null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             NameText(sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)

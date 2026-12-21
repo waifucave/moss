@@ -33,6 +33,7 @@ enum ComposerMetrics {
     static let fieldCapCategory: UIContentSizeCategory = .accessibilityLarge
     /// The slot an icon sits in, and the send and stop slot.
     static let iconSlot: CGFloat = 36
+    static let microphoneSize: CGFloat = 24
     static let primarySlot: CGFloat = 44
     static let side: CGFloat = 22
     static let chatSide: CGFloat = 24
@@ -317,9 +318,13 @@ struct ComposerView: View {
             .frame(width: slot, height: slot).contentShape(.circle)
     }
 
-    /// A bare 36 pt decorative glyph slot (the microphone): hidden from VoiceOver so it never presents as a dead control.
-    private func mockIcon(_ symbol: String, font: Font) -> some View {
-        composerIcon(symbol, font: font).accessibilityHidden(true)
+    /// Decorative on both rows. The coding composer uses a wider slot.
+    private func microphone(slot: CGFloat) -> some View {
+        MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .callout)
+            .foregroundStyle(.primary)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: slot, height: slot)
+            .accessibilityHidden(true)
     }
 
     /// The plus. `slot` is its touch target: the bots' pill keeps its 36 pt slot, a coding session's second row a full 44.
@@ -423,10 +428,7 @@ struct ComposerView: View {
     private var codingTrailing: some View {
         HStack(spacing: 0) {
             if !isStreaming {
-                Image(systemName: "mic").font(Font.callout.weight(.medium)).imageScale(.large).foregroundStyle(.primary)
-                    .dynamicTypeSize(...ComposerMetrics.iconCap)
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
+                microphone(slot: 44)
             }
             if isStreaming || hasContent { primarySlot }
         }
@@ -434,7 +436,7 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if text.isEmpty && !isStreaming { mockIcon("mic", font: Font.callout.weight(.medium)) }
+            if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
     }

@@ -24,13 +24,11 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.CodeEnvironment
 import com.waifucave.moss.phone.model.projectGroups
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
-import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,7 +38,6 @@ import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SentimentSatisfied
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -115,7 +112,7 @@ private fun BottomSearch(query: String, prompt: String, change: (String) -> Unit
     OutlinedTextField(query, change, singleLine = true, shape = CircleShape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("panel-search"),
         placeholder = { NameText(prompt, MossType.body, MossTheme.colors.secondary) },
-        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        leadingIcon = { Icon(MossIcon.Search.vector, null) },
         trailingIcon = if (query.isBlank()) null else ({ IconButton(onClick = { change("") }) { Icon(Icons.Filled.Close, "Clear search") } }))
 }
 
@@ -236,7 +233,7 @@ private fun ProfileButton(open: () -> Unit) {
     val c = MossTheme.colors
     FilledTonalIconButton(onClick = open, modifier = Modifier.size(48.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = if (c.dark) Color(0xff393939) else Color(0xffd9d9d9))) {
-        Icon(Icons.Outlined.PersonOutline, "Settings", tint = c.text)
+        Icon(MossIcon.Account.vector, "Settings", tint = c.text)
     }
 }
 
@@ -649,7 +646,7 @@ fun SessionsScreen(
                     when {
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         archived && rows.isEmpty() && !restoreFailed -> Text("No archived sessions", modifier = Modifier.align(Alignment.Center))
-                        !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
+                        !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, "No sessions", "Start one here, or on your environment.",
                             "New session" to onNew, Modifier.align(Alignment.Center))
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                             modifier = Modifier.align(Alignment.Center))
@@ -663,7 +660,7 @@ fun SessionsScreen(
         }
         else Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
             if (drawer.isClosed) TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
-            EmptyState(Icons.Outlined.Terminal, "No session open", "Start one, or pick one from your sessions.",
+            EmptyState(MossIcon.Terminal.vector, "No session open", "Start one, or pick one from your sessions.",
                 "Sessions" to { scope.launch { drawer.open() } }, Modifier.align(Alignment.Center))
         }
     }

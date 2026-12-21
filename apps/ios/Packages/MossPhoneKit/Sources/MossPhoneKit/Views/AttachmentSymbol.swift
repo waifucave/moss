@@ -43,7 +43,7 @@ struct SiteMark: View {
             if let image = Self.thumbnail(icon) {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
             } else {
-                Image(systemName: "globe")
+                MossGlyph(.browser, size: 20).dynamicTypeSize(...DynamicTypeSize.large)
             }
         }
         .frame(width: 20, height: 20)

@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material3.*
@@ -258,7 +257,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                     Group {
                         model.folders.forEach { f ->
                             ChoiceRow(f, model.typedFolder.isEmpty() && model.pickedFolder == f, { model.pickedFolder = f; model.typedFolder = "" }) {
-                                Icon(Icons.Outlined.Folder, null, tint = c.text, modifier = Modifier.size(24.dp))
+                                Icon(MossIcon.Folder.vector, null, tint = c.text, modifier = Modifier.size(24.dp))
                             }
                             Spacer(Modifier.height(2.dp))
                         }

@@ -81,7 +81,7 @@ struct BotTopBar: View {
 
             HStack(spacing: 8) {
                 if let controls {
-                    RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: controls.open)
+                    RoundButton(icon: .sidebar, label: "Open the side panel", action: controls.open)
                         .accessibilityIdentifier("drawer-open")
                         .railBaseline("top")
                 }
@@ -94,7 +94,7 @@ struct BotTopBar: View {
                         .accessibilityIdentifier("browser-button")
                 }
                 if let controls {
-                    RoundButton(symbol: "bell", label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
+                    RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
                                 badge: controls.count, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }

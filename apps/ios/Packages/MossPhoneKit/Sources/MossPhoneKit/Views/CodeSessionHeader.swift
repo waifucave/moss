@@ -27,7 +27,7 @@ struct CodeSessionHeader: View {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
         HStack(spacing: 12) {
-            RoundButton(symbol: "chevron.backward", label: "Sessions", action: session.open)
+            RoundButton(icon: .sidebar, label: "Sessions", action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title ?? "Session").font(.subheadline.weight(.semibold))
@@ -69,8 +69,8 @@ struct CodeSessionHeader: View {
                     Button("Archive", systemImage: "archivebox", role: .destructive) { change(.archived(true)) }
                 }
                 Section {
-                    Button("Changes", systemImage: "arrow.triangle.branch") { panel = .changes }
-                    Button("Files", systemImage: "folder") { panel = .files }
+                    Button("Changes", moss: .branch) { panel = .changes }
+                    Button("Files", moss: .folder) { panel = .files }
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.body.bold()).frame(width: 44, height: 44)

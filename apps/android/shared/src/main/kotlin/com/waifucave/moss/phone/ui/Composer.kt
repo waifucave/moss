@@ -31,12 +31,10 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
@@ -161,7 +159,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
                     scope.launch { if (model.send()) focusManager.clearFocus() }
                 }) { Icon(Icons.Filled.ArrowUpward, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
-                ComposerRules.Primary.microphone -> Icon(Icons.Outlined.Mic, null, tint = c.text,
+                ComposerRules.Primary.microphone -> Icon(MossIcon.Microphone.vector, null, tint = c.text,
                     modifier = Modifier.size(44.dp).padding(10.dp).clearAndSetSemantics {})
             }
         }
@@ -252,7 +250,7 @@ private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, onRemove: 
         Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Description, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+        Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
             Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,

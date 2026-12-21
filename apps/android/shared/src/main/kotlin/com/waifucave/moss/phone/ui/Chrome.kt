@@ -15,10 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.WindowInsets
@@ -74,7 +71,7 @@ fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () 
             if (onDrawer != null) PanelButton(onDrawer)
         },
         actions = {
-            if (waiting > 0) RoundButton(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
+            if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
             RoundButton(Icons.Filled.Add, plusLabel, onClick = onPlus)
         },
     )
@@ -89,7 +86,7 @@ fun SearchField(text: String, onText: (String) -> Unit, prompt: String, onCancel
             Modifier.weight(1f).background(c.softButton, CircleShape).padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Search, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+            Icon(MossIcon.Search.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 if (text.isEmpty()) Text(prompt, style = MossType.body, color = c.secondary, maxLines = 1)

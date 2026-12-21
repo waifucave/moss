@@ -223,7 +223,7 @@ public struct SidebarButton: View {
     let action: () -> Void
     public init(label: String = "Open the side panel", action: @escaping () -> Void) { self.label = label; self.action = action }
     public var body: some View {
-        Button(action: action) { Image(systemName: "chevron.backward.2") }
+        Button(action: action) { MossGlyph(.sidebar, size: 22) }
             .accessibilityLabel(label)
             .accessibilityIdentifier("sidebar-open")
     }

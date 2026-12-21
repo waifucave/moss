@@ -1207,14 +1207,14 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
     val c = MossTheme.colors
     val icon = when (id.substringBefore(':')) {
         "" -> Icons.Outlined.PhoneAndroid
-        "account" -> Icons.Outlined.Person
+        "account" -> MossIcon.Account.vector
         "keys" -> Icons.Outlined.Key
         "devices" -> Icons.Outlined.Devices
         "appearance" -> Icons.Outlined.Palette
-        "notifications" -> Icons.Outlined.Notifications
+        "notifications" -> MossIcon.Bell.vector
         "plugins", "plugin" -> Icons.Outlined.Extension
         "tools" -> Icons.Outlined.Build
-        "levels" -> Icons.Outlined.VerifiedUser
+        "levels" -> MossIcon.Shield.vector
         "bot" -> Icons.Outlined.SentimentSatisfied
         else -> Icons.Outlined.Settings
     }

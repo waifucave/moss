@@ -70,7 +70,7 @@ public struct NewSessionScreen: View {
                                 model.pickedFolder = f; model.typedFolder = ""
                             } label: {
                                 HStack {
-                                    Image(systemName: "folder")
+                                    MossGlyph(.folder)
                                     Text(f).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                                     Spacer()
                                     if model.typedFolder.isEmpty, model.pickedFolder == f { Image(systemName: "checkmark").foregroundStyle(.primary) }
