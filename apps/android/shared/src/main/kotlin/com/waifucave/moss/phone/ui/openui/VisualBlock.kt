@@ -86,6 +86,8 @@ fun VisualBlock(
     fallback: @Composable () -> Unit,
     /** How wide the block is drawn: MOSS's bubbles fill their column; MOSS Code's reading column lets a form and a small card be narrower. */
     width: VisualWidth = VisualWidth.Fill,
+    coding: Boolean = false,
+    files: List<com.waifucave.moss.phone.model.ChatReplyFile> = emptyList(),
 ) {
     if (code.length > VisualLibrary.MAX_BLOCK || blocks.verdict(key) == false) {
         fallback()
@@ -103,13 +105,13 @@ fun VisualBlock(
     val api = remember(gate, live, gate.sent, canSend) { VisualBlockApi(live = live || gate.sent, canSend = canSend, press = gate::press, plain = gate::plain) }
     // The bot's colour: given here, else the conversation's (null in a coding session, whose replies have no bot face).
     val botAccent = accent ?: LocalReplyInterface.current?.accent
-    CompositionLocalProvider(LocalVisualBlock provides api, LocalCardAccent provides botAccent, LocalNeutralReply provides neutralReply()) {
+    CompositionLocalProvider(LocalCodeFiles provides files, LocalVisualBlock provides api, LocalCardAccent provides botAccent, LocalNeutralReply provides neutralReply()) {
         val drawn: @Composable () -> Unit = {
-            Box(Modifier.fillMaxWidth().semantics { contentDescription = VisualStrings.REGION; isTraversalGroup = true }) {
+            Box(Modifier.fillMaxWidth().semantics { contentDescription = if (coding) "Interactive reply" else VisualStrings.REGION; isTraversalGroup = true }) {
                 OpenUIView(
                     source = code,
                     isStreaming = false,
-                    library = VisualLibrary.library,
+                    library = if (coding) CodeLibrary.library else VisualLibrary.library,
                     state = blocks.state(key),
                     onAction = gate::handle,
                     onError = { errors -> blocks.judge(key, VisualLibrary.drawable(errors)) },
@@ -138,7 +140,7 @@ enum class VisualWidth {
 
         /** Read from the program's own components (a table or chart wins over a form). */
         fun of(code: String): VisualWidth = when {
-            uses(code, listOf("Table", "BarChart", "LineChart")) -> Fill
+            uses(code, listOf("Table", "BarChart", "LineChart") + CodeLibrary.wide) -> Fill
             uses(code, listOf("Form")) -> Readable
             else -> Content
         }

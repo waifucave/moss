@@ -616,6 +616,7 @@ struct MessageRow: View {
                         }
                     } else {
                         visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
+                            .environment(\.codeReplyFiles, message.files)
                     }
                 }
             }

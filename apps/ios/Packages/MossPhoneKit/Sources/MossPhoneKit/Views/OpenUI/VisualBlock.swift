@@ -28,7 +28,7 @@ struct VisualBlock<Fallback: View>: View {
     @Environment(\.botControls) private var botControls
 
     var body: some View {
-        if VisualLibrary.drawable(code) {
+        if VisualLibrary.drawable(code, coding: style == .fullWidth) {
             let gate = self.gate
             let _ = configure(gate)
             let width = style == .fullWidth ? VisualWidth.of(code) : .fill
@@ -48,7 +48,7 @@ struct VisualBlock<Fallback: View>: View {
 
     private func drawn(_ gate: VisualPressGate, extra: CGFloat = 0) -> some View {
         OpenUIView(code, isStreaming: false, state: $state)
-            .openUILibrary(VisualLibrary.library)
+            .openUILibrary(style == .fullWidth ? CodeLibrary.library : VisualLibrary.library)
             .onOpenUIAction { gate.handle($0) }
             .environment(\.visualAccent, CardPalette.customPin(botControls?.bot.face?.color) ?? accent)
             .environment(\.visualBlock, VisualBlockAPI(
@@ -59,7 +59,7 @@ struct VisualBlock<Fallback: View>: View {
             .onChange(of: live) { gate.turnChanged() }
             .environment(\.visualInset, inset + extra)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(VisualStrings.region)
+            .accessibilityLabel(style == .fullWidth ? "Interactive reply" : VisualStrings.region)
     }
 
     /// The gate's latest send and open (a redraw brings new closures), and how it tells this view a send went.
@@ -116,7 +116,7 @@ enum VisualWidth: Equatable {
 
     /// Read from the program's own components (a table or chart wins over a form).
     static func of(_ code: String) -> VisualWidth {
-        if uses(code, ["Table", "BarChart", "LineChart"]) { return .fill }
+        if uses(code, ["Table", "BarChart", "LineChart"] + CodeLibrary.wide) { return .fill }
         if uses(code, ["Form"]) { return .readable }
         return .content
     }

@@ -619,7 +619,7 @@ fun VaSlider(name: String, min: Double, max: Double, step: Double? = null, value
 // ─── Shared pieces ─────────────────────────────────────────────────────────
 
 @Composable
-private fun fieldColors() = MossTheme.colors.let { c ->
+internal fun fieldColors() = MossTheme.colors.let { c ->
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = c.text, unfocusedTextColor = c.text, disabledTextColor = c.text.copy(alpha = WAITING),
         focusedContainerColor = c.card, unfocusedContainerColor = c.card, disabledContainerColor = c.softButton,
@@ -630,7 +630,7 @@ private fun fieldColors() = MossTheme.colors.let { c ->
 
 /** Writes the field's "Label: value" words into its form (nothing outside a form). */
 @Composable
-private fun VisualFieldLine(slot: VisualFieldSlot?, fallbackLabel: String, words: String) {
+internal fun VisualFieldLine(slot: VisualFieldSlot?, fallbackLabel: String, words: String) {
     val form = LocalVisualForm.current ?: return
     val index = slot?.index ?: 0
     val label = slot?.label ?: fallbackLabel

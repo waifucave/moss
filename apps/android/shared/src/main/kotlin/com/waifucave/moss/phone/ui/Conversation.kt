@@ -734,7 +734,7 @@ internal fun MessageRow(
                                     if (part != null && reply != null) BasicReply(part, message, reply, onOpenReplyFile)
                                     else MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
                                 } else VisualBlock(
-                                    code = segment.code, key = key,
+                                    code = segment.code, key = key, coding = style == ReplyStyle.FullWidth, files = message.files,
                                     live = reply!!.running && reply.newestReplyId == message.id,
                                     canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
                                     fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
