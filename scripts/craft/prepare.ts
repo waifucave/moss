@@ -63,9 +63,12 @@ export interface FontRow {
 export interface Pins {
   pins: 1;
   craftFonts?: CraftFonts;
-  libs: PatchSet & { rev: string; revisions?: Record<string, string> };
+  /** `patches` is the catalogue (every shared patch file and its SHA-256); `apply` is the set a build at `libs.rev` (or an
+   *  editor with no `libsPatches` of its own) applies, in order. An editor whose web shell doesn't speak the host protocol
+   *  opts out of the patches it doesn't use (`libsPatches`), so a patch need only apply at the revs that take it. */
+  libs: PatchSet & { rev: string; revisions?: Record<string, string>; apply?: string[] };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean; libsPatches?: string[] }>;
   twoRevs: { rev: string; from: string };
 }
 
@@ -123,6 +126,34 @@ export function webFaces(rows: readonly FontRow[]): FontRow[] {
     && (["Inter", "Noto Sans Georgian", "Noto Sans Arabic"].includes(r.family) || (r.family === "Archivo" && r.style === "SemiBold")));
 }
 
+/** The faces `editor`'s web (wasm) build embeds, by the rule of its font crate's build.rs at the pinned commit: FigCraft's
+ *  own rule ([`webFaces`]); VectorCraft's crates/text (BIZ UDPGothic Regular only, the rest fetched beside the wasm);
+ *  PdfCraft's crates/fonts (that face and any Arab, Telugu, Hebrew, Thai or Devanagari face); LightCraft's crates/engine
+ *  (that face and Noto Sans Thai, Georgian and Hebrew Regular). The fetched faces of VectorCraft's are shipped beside its
+ *  build instead (stage-web.ts). */
+export function embeddedFaces(editor: string, rows: readonly FontRow[]): FontRow[] {
+  const biz = (r: FontRow): boolean => r.family === "BIZ UDPGothic" && r.style === "Regular";
+  switch (editor) {
+    case "figcraft":
+      return webFaces(rows);
+    case "vectorcraft":
+      return rows.filter(biz);
+    case "pdfcraft":
+      return rows.filter((r) => biz(r) || ["Arab", "Telu", "Hebr", "Thai", "Deva"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
+    case "lightcraft":
+      return rows.filter((r) => biz(r) || (r.style === "Regular" && ["Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Hebrew"].includes(r.family)));
+    default:
+      return webFaces(rows);
+  }
+}
+
+/** The shared craft-libs patches a build of `editorId` applies at its rev (the editor's `libsPatches`, else the default
+ *  set, else the whole catalogue), in the order they apply. */
+export function libsPatchesFor(pins: Pins, editorId?: string): string[] {
+  const list = (editorId !== undefined ? pins.editors[editorId]?.libsPatches : undefined) ?? pins.libs.apply ?? Object.keys(pins.libs.patches);
+  return [...list].sort();
+}
+
 /** What is wrong with the craft-fonts pin, one line each. */
 export function craftFontsProblems(c: CraftFonts | undefined, editors: Pins["editors"]): string[] {
   const wanted = Object.entries(editors ?? {}).filter(([, e]) => e.craftFonts === true).map(([id]) => id);
@@ -153,6 +184,12 @@ export function pinProblems(pins: Pins, root = ROOT): string[] {
     if (typeof rev !== "string" || !SHA1.test(rev)) out.push(`${what} is not a full commit sha`);
   }
   out.push(...craftFontsProblems(pins.craftFonts, pins.editors));
+  const catalog = Object.keys(pins.libs?.patches ?? {});
+  for (const [what, list] of [["libs.apply", pins.libs?.apply], ...Object.entries(pins.editors ?? {}).map(([id, e]) => [`editors.${id}.libsPatches`, e.libsPatches] as const)] as const) {
+    if (list === undefined) continue;
+    if (new Set(list).size !== list.length) out.push(`${what} names a patch twice`);
+    for (const name of list) if (!catalog.includes(name)) out.push(`${what}: ${name} is not a shared patch in the catalogue`);
+  }
   if (pins.twoRevs?.rev === pins.libs?.rev) out.push("twoRevs.rev is the pinned craft-libs rev: a second rev proves nothing then");
   const sets: [string, PatchSet][] = [["libs", pins.libs], ...Object.entries(pins.editors ?? {})];
   for (const [id, editor] of Object.entries(pins.editors ?? {})) {
@@ -243,8 +280,8 @@ async function putAssets(dir: string, a: Assets): Promise<void> {
 }
 
 /** craft-fonts at its pinned commit in `dir`: each manifest checked against its pin, every face and licence file it names
- *  present, and every face against the manifest's SHA-256. Says the faces a web build embeds. */
-export function putCraftFonts(dir: string, c: CraftFonts): void {
+ *  present, and every face against the manifest's SHA-256. Says the faces `editorId`'s web build embeds. */
+export function putCraftFonts(dir: string, c: CraftFonts, editorId: string): void {
   checkout(c.repo, c.commit, dir);
   let faces = 0;
   const web: FontRow[] = [];
@@ -259,7 +296,7 @@ export function putCraftFonts(dir: string, c: CraftFonts): void {
       if (!existsSync(join(dir, r.licenceFile))) throw new Error(`${c.repo}@${c.commit}: ${r.licenceFile} (${r.family}'s licence) is missing`);
       faces++;
     }
-    web.push(...webFaces(rows));
+    web.push(...embeddedFaces(editorId, rows));
   }
   console.log(`[craft] ${c.repo}: ${faces} faces checked against their manifests; a web build embeds ${web.map((r) => `${r.family} ${r.style} (${r.licence}, sha256 ${r.sha256.slice(0, 12)})`).join(", ")}`);
 }
@@ -289,7 +326,7 @@ async function main(argv: string[]): Promise<void> {
   if (!libsRev) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const libsDir = join(into, "libs");
   checkout(pins.libs.repo, libsRev, libsDir);
-  applyAll(libsDir, orderedPatches(pins.libs).map((n) => join(patchDir("libs"), n)));
+  applyAll(libsDir, libsPatchesFor(pins, rest.includes("--libs-only") ? undefined : id).map((n) => join(patchDir("libs"), n)));
   const ui = join(libsDir, "crates/ui-contract");
   const controls = commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"));
   const registry = join(ui, "src/primitives/icon");
@@ -303,7 +340,11 @@ async function main(argv: string[]): Promise<void> {
   const lock = readFileSync(join(dir, "Cargo.lock"), "utf8");
   for (const [repo, rev] of [[pins.libs.repo, libsRev], [pins.egui.repo, editor.eguiRev ?? pins.egui.rev]] as const) {
     const sources = lock.split("\n").filter((line) => line.startsWith(`source = "git+https://github.com/${repo}`) && /[.?#]/.test(line.slice(line.indexOf(repo) + repo.length, line.indexOf(repo) + repo.length + 1)));
-    if (!sources.length || sources.some((line) => !line.trimEnd().endsWith(`#${rev}"`))) throw new Error(`${id} Cargo.lock disagrees with ${repo}@${rev}`);
+    // The pinned rev must be the editor's (its Cargo.toml names it); another rev in the lock (PdfCraft pins craft-nightly
+    // at an older craft-libs) is superseded whole by the [patch] checkout below, every crate of it.
+    if (!sources.some((line) => line.trimEnd().endsWith(`#${rev}"`))) throw new Error(`${id} Cargo.lock disagrees with ${repo}@${rev}`);
+    const other = sources.filter((line) => !line.trimEnd().endsWith(`#${rev}"`));
+    if (other.length > 0) console.log(`[craft] ${id} Cargo.lock also names ${repo} at other revs (${other.length} source line(s)); the patched checkout supersedes them`);
   }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
   const icons = join(dir, "crates/ui-egui/src/icons");
@@ -312,7 +353,7 @@ async function main(argv: string[]): Promise<void> {
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   if (editor.craftFonts === true) {
     const fonts = join(into, "craft-fonts");
-    putCraftFonts(fonts, pins.craftFonts!);
+    putCraftFonts(fonts, pins.craftFonts!, id);
     // The editor's build reads these (crates/text/build.rs); CRAFT_FONTS_REQUIRED fails it rather than ship without fonts.
     if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CRAFT_FONTS_DIR=${fonts}\nCRAFT_FONTS_REQUIRED=1\n`);
     console.log(`[craft] CRAFT_FONTS_DIR=${fonts} CRAFT_FONTS_REQUIRED=1`);

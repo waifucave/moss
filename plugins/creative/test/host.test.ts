@@ -54,22 +54,22 @@ describe("the creative tools", () => {
     for (const t of TOOLS) expect(t.name).toMatch(/^(Creative|Photo|Library)/);
   });
 
-  test("CreativeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {
+  test("CreativeStatus: the editors are bundled, which panels are open, their file and unsaved state", async () => {
     const frames = new Frames();
     await panel(frames, "pdfcraft", { session: "s1", state: { name: "A.pdf", target: "home/S/A.pdf", dirty: true } });
     const s = JSON.parse(textOf(await runTool(deps(frames), "CreativeStatus", {})));
-    expect(s.pdf.downloaded).toBe("ready");
+    expect(s.pdf.downloaded).toBe("bundled");
     expect(s.pdf.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.pdf", savesTo: "home/S/A.pdf", unsaved: true }]);
-    expect(s.vector).toMatchObject({ downloaded: "absent", panels: [] });
+    expect(s.vector).toMatchObject({ downloaded: "bundled", panels: [] });
   });
 
-  test("no panel open, editor not downloaded, still starting, not showing: each said plainly; a tool is refused before it reaches anything", async () => {
+  test("no panel open, editor still starting, not showing: each said plainly; a tool is refused before it reaches anything", async () => {
     const frames = new Frames();
     const none = await runTool(deps(frames), "CreativeCommands", { app: "pdf" });
     expect(none.isError).toBe(true);
     expect(textOf(none)).toContain("panel isn't open");
     await panel(frames, "pdfcraft", { state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(frames), "CreativeInspect", { app: "pdf" }))).toContain("isn't downloaded yet");
+    expect(textOf(await runTool(deps(frames), "CreativeInspect", { app: "pdf" }))).toContain("still starting");
     const f2 = new Frames();
     await panel(f2, "vectorcraft", { state: { ready: false } });
     expect(textOf(await runTool(deps(f2), "CreativeInspect", { app: "vector" }))).toContain("still starting");

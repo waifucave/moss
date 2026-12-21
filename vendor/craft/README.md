@@ -24,6 +24,10 @@ member (read from `cargo metadata`), in the editor's `.cargo/config.toml`.
 
 ### craft-libs
 
+`libs/patches/0004-lightcraft-names.patch` (LightCraft only, through its `libsPatches`): the `craft-raw` crate
+and the suite registry rename the product in their shipped strings (the DNG Software tag included), as
+LightCraft's own 0013 does in its tree.
+
 `libs/patches/0001-web-host-theme-message.patch`, in `crates/web-host` (`src/lib.rs`, `src/web.rs`, `README.md`):
 a sixth host message, `theme`, that carries a `craft-design-theme` v1 file (at most 256 KiB) and the appearance
 (`"light"` or `"dark"`), heard as the `<app>:theme` event on the editor's canvas. Why: MOSS gives the editor its own
@@ -182,6 +186,47 @@ and `<editor>-preview-dark.png`. The client selects the editor's existing light 
 browser contexts. CI compares the actual toolbar pixels in both pictures. The full MOSS Code window
 pictures still use the installed packages. A new approved
 build and download pin are needed to change those packages.
+
+### VectorCraft, PdfCraft and LightCraft (batch 2)
+
+Each takes the shared craft-libs patches its `libsPatches` names (PdfCraft the default three, VectorCraft only
+`0002-theme-name`, LightCraft only `0004-lightcraft-names`: its web shell carries its own `lightcraft:theme`
+message), builds with the
+built-in craft-fonts faces (`"craftFonts": true`), and follows the host's light and dark at once: bars, panels and
+controls take MOSS's palette, document areas (page, canvas, photo) stay light in dark mode.
+
+VectorCraft `0001-page-palette.patch`: `moss.rs` holds the host's theme, appearance and command modifier; the
+framework root takes the sent definition (`library_theme`), the page is named Vector and its loading background
+stays light. `0002-host-and-chrome.patch`: in the hosted page the editor's own title bar and home screen are left
+out and the upstream names and links go. `0003`/`0004` are its text-ink and toolbar-fit tests (run by craft-build),
+`0005-names-out.patch` the last three name strings the shipped build carried.
+
+PdfCraft `0001-page-palette.patch` is the same shape through the host protocol's `theme` message and the shared
+embedded-chrome reader; `0002-host-and-chrome.patch` leaves out its title bar, shows no home screen in the hosted
+page and removes the upstream names and links, `0003-text-ink-tests.patch` is its ink test, and
+`0004-names-out.patch` removes the brand mark's bytes and the last community strings, and
+`0005-toolbar-fit-tests.patch` is its toolbar-fit test (run by craft-build), `0006-neutral-accent.patch` keeps
+the accent family neutral (selection, links and tool borders take the host's panel and text pins, never a hue
+derived from the accent seed), `0008-neutral-solid.patch` makes the solid pin itself the neutral selected fill
+(the host's solid may carry the system accent), and `0007-icons-one-ink.patch` draws tool icons in one ink, not
+each group's hue, and `0009-neutral-visuals.patch` pins egui's own selection, link and widget-state visuals to
+the host's selected fill and text colours (the resolved accent can still carry a hue), and
+`0010-theme-received-test.patch` is a regression test that the host theme is received with its accent neutral.
+
+LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
+light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library
+starts empty. `0002-host-and-chrome.patch` leaves out its own top bar in the hosted page and removes the upstream
+names and links. `0003`/`0004` are its text-ink and toolbar-fit tests (run by craft-build), and
+`0005-names-out.patch` removes the old strings' entries from its locale tables, `0006-names-out.patch` the
+About dialog's last two, `0007-names-out.patch` the what's-new sentence, and `0008-theme-listener.patch` makes
+its bridge hear the `lightcraft:theme` event, and `0009-theme-on-receipt.patch` paints the theme on receipt
+(the editor otherwise applies its theme only when its kind changes), `0010-no-welcome-in-panel.patch` opens
+the panel ready (no welcome tour or What's New at startup), and `0011-light-surround.patch` rests the light
+appearance on its near-white Paper tokens with the surround pins falling back through the panel surfaces, and
+`0013-names-out.patch` renames the product in every shipped text file (and drops the locale entries that named
+it): the release build keeps strings a trimmed build drops as dead code, so the sweep is by source.
+Its web build is
+upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
 ## What ships, and the credit
 

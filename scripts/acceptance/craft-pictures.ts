@@ -209,7 +209,7 @@ const SHEETS_ROUTE = process.env.MOSS_CRAFT_SHEETS_ROUTE === "toolbar" ? "toolba
  *  workflow before the run (its build file's CI artifact), which the panel starts with no press, in the look `SHEETS_ROUTE` sets. */
 async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
   const s = selectorsOf(e);
-  const bundled = e.key === "sheets" || e.key === "design";
+  const bundled = e.key === "sheets" || e.key === "design" || e.key === "vector" || e.key === "pdf" || e.key === "photos";
   if (e.key === "sheets" && SHEETS_ROUTE !== undefined) {
     await ctx.rpc.request("plugin.settings.set", { id: "office", key: "sheetsLook", value: SHEETS_ROUTE }, 20_000);
     say(`${e.key} route=${SHEETS_ROUTE}`);
@@ -236,6 +236,7 @@ async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: stri
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
   if (e.key === "design") return { source: "MOSS's own FigCraft build (vendor/craft)", ms, pressed, initial };
+  if (e.key === "vector" || e.key === "pdf" || e.key === "photos") return { source: `MOSS's own ${e.app === "vectorcraft" ? "VectorCraft" : e.app === "pdfcraft" ? "PdfCraft" : "LightCraft"} build (vendor/craft)`, ms, pressed, initial };
   if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), from the moss-craft release; look ${SHEETS_ROUTE ?? "default (MOSS's toolbar)"}`, ms, pressed, initial };
   return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
 }
@@ -863,6 +864,8 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           into.problems.push(`${name}: the editor behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
         }
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
+        // Photo library's own surfaces (panels, canvas surround, filmstrip) are light in the light appearance, as MOSS's are.
+        if (panel?.key === "photos" && scheme === "light" && whole.lightness < 0.6) into.problems.push(`${name}: Photo library's body is dark in the light theme (lightness ${whole.lightness.toFixed(3)})`);
       }
       if (panel?.key === "design" && size !== undefined) {
         // The bottom tool bar sits inside the panel at every width, its last control inside the bar (none cut off at its edge).
@@ -890,6 +893,14 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           say(`evidence ${line}`);
           designNote.facts.push(line);
         }
+      }
+      if ((panel?.key === "vector" || panel?.key === "pdf") && size !== undefined) {
+        // MOSS's look is neutral: no saturated blue in the editor's body (its chrome, selection and links included).
+        // PDF's fixture is monochrome text, so blue there is the editor's own; Vector's fixture is a coloured
+        // drawing (the file's own artwork, like Design's page), so its blue is printed, not judged.
+        const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
+        say(`${name} drawn: ${drawn.line}`);
+        if (panel.key === "pdf" && drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of ${panel.title} is blue`);
       }
       if (panel?.key === "sheets" && size !== undefined) {
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);

@@ -1,0 +1,13 @@
+diff --git a/apps/lightcraft-web/src/host.rs b/apps/lightcraft-web/src/host.rs
+index e7c3a62..a8bd55a 100644
+--- a/apps/lightcraft-web/src/host.rs
++++ b/apps/lightcraft-web/src/host.rs
+@@ -361,7 +375,7 @@ mod bridge {
+                 }
+                 Transport::Page { canvas } => {
+                     // non-bubbling events: the page dispatches on the canvas, the canvas listens
+-                    for kind in ["lightcraft:open", "lightcraft:cmd"] {
++                    for kind in ["lightcraft:open", "lightcraft:cmd", "lightcraft:theme"] {
+                         let incoming = self.incoming.clone();
+                         let ctx = ctx.clone();
+                         let event_type = kind.to_string();

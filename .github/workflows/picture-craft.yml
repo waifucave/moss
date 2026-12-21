@@ -228,6 +228,43 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      # Batch 2's release review folder (the controller publishes it in moss-craft): the exported repository, the
+      # staged builds packaged as the release would pack them, the licences checked against the export, the pictures.
+      - name: Batch-2 release review folder
+        if: runner.os == 'Linux' && (contains(inputs.editors, 'vector') || contains(inputs.editors, 'pdf') || contains(inputs.editors, 'photos'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          review="$RUNNER_TEMP/b2-review"
+          bun scripts/craft/export-release-repo.ts --out "$review/repo"
+          mkdir -p "$review/pictures" "$RUNNER_TEMP/b2-builds"
+          cp "$RUNNER_TEMP/craft-pictures"/vector-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/pdf-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/photos-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/files-*.png "$review/pictures/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/craft-pictures"/{index.md,result.json,measures.json} "$review/pictures/" 2>/dev/null || true
+          for id in vectorcraft pdfcraft lightcraft; do
+            for f in LICENSE-MIT LICENSE-APACHE NOTICE; do
+              cmp "plugins/creative/LICENSES/$id/$f" "$review/repo/LICENSES/$id/$f"
+            done
+            mkdir -p "$RUNNER_TEMP/b2-builds/craft-$id-web"
+            cp -R "plugins/creative/editors/$id-web/." "$RUNNER_TEMP/b2-builds/craft-$id-web/"
+          done
+          bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/b2-builds" --out "$review/release" | tee "$review/RELEASE-LIST.txt"
+          (cd "$review/release" && sha256sum --check SHA256SUMS)
+          (cd "$review/repo" && sha256sum LICENSES/vectorcraft/* LICENSES/pdfcraft/* LICENSES/lightcraft/* LICENSES/egui-vectorcraft/* LICENSES/egui-pdfcraft/* LICENSES/egui-lightcraft/* LICENSES/craft-libs-vectorcraft/* LICENSES/craft-libs-pdfcraft/* LICENSES/craft-libs-lightcraft/* LICENSES/craft-fonts/*) | tee "$review/LICENCES-CHECK.txt"
+          (cd "$review/pictures" && sha256sum *.png) | tee "$review/PICTURES.txt"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os == 'Linux' && (contains(inputs.editors, 'vector') || contains(inputs.editors, 'pdf') || contains(inputs.editors, 'photos'))
+        with:
+          name: b2-review
+          path: ${{ runner.temp }}/b2-review
+          include-hidden-files: true
+          retention-days: 30
+          if-no-files-found: error
+
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && runner.os != 'Windows' && steps.electron.outputs.cache-hit != 'true' }}
         with:

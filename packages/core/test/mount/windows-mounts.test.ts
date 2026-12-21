@@ -254,8 +254,11 @@ describe("this environment's Windows piece", () => {
     expect(winfspInstalled({ installDir: () => dir, exists: (p) => p === "D:\\Tools\\WinFsp\\bin\\winfsp-x64.dll" })).toBe(true);
     expect(winfspInstalled({ installDir: () => dir, exists: () => false })).toBe(false);
     expect(winfspInstalled({ installDir: () => null, exists: () => true })).toBe(false);
-    expect(winfspInstallDirOf("\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\WinFsp\r\n    InstallDir    REG_SZ    C:\\Program Files (x86)\\WinFsp\\\r\n")).toBe("C:\\Program Files (x86)\\WinFsp\\");
-    expect(winfspInstallDirOf("ERROR: The system was unable to find the specified registry key or value.")).toBeNull();
+    const record = Buffer.from("C:\\Program Files (x86)\\WinFsp\\\0", "utf16le");
+    expect(winfspInstallDirOf(record, record.length)).toBe("C:\\Program Files (x86)\\WinFsp\\");
+    expect(winfspInstallDirOf(record, record.length - 2)).toBeNull();
+    expect(winfspInstallDirOf(record, 0)).toBeNull();
+    expect(winfspInstallDirOf(record, record.length + 2)).toBeNull();
   });
 
   test("a file tool's path in a live folder, as the tree names it: absolute, or home\\<Environment>\\… with backslashes", () => {

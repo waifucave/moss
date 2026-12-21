@@ -200,7 +200,7 @@ import { FAKE_INDEX_URL, publishIndexVersion, publishNpm } from "./plugin-world"
 import { CAPABILITIES } from "../../packages/plugin-sdk/src/catalogs/capabilities";
 import { OUTSIDE_FOLDER, OUTSIDE_TOOL, outsideWrong, writeOutside, type ProbeAnswer } from "./outside-step";
 import { TIME_SCALE, scaled } from "./time-scale";
-import { pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
+import { islandAnswerAccepted, pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
@@ -436,10 +436,13 @@ function whereOf(err: RpcError): string {
 // Linux's fence lets an agent a bot started write only temp (/tmp), and drops any write root that holds the agent's folder
 // (agents/manager.ts botChildPolicy): a user home under /tmp is held by it, so the agent could write nowhere and never started. A
 // real user's home is not under /tmp, so the run's world is under the runner's own temp folder there (`RUNNER_TEMP`), not /tmp.
-// Windows the same: the user's own Temp (under C:\Users\<runner>) is a folder the sandbox's pool accounts can't enter, so
-// srt-win refuses a fenced command whose working folder is there (computers row 150, run 46009890592); the runner's
-// work drive is what a person's project folder is to them.
-const root = mkdtempSync(join((process.platform === "linux" || process.platform === "win32") && process.env.RUNNER_TEMP !== undefined && process.env.RUNNER_TEMP !== "" ? process.env.RUNNER_TEMP : tmpdir(), "clv-acc-"));
+// A Windows pool account cannot traverse the runner user's own Temp. The
+// packaged computers job supplies the system volume root, so their fresh, randomly
+// named home and WinFsp junctions live on NTFS alongside the installed app.
+// Keep the checkout, compiler outputs and archived results on the work drive.
+const runnerTemp = (process.platform === "linux" || process.platform === "win32") ? process.env.RUNNER_TEMP : undefined;
+const pairTemp = process.platform === "win32" && shardUnits?.includes("computers") ? process.env.MOSS_ACCEPT_PAIR_TEMP : undefined;
+const root = mkdtempSync(join(pairTemp || runnerTemp || tmpdir(), "clv-acc-"));
 // A --keep-state or --upgrade-from run keeps the home, the user home and the keychain file in its state dir; the rest
 // (logs, TMPDIR, the stub, a packaged core's copy) stays in the temp folder and goes.
 // Where the run's temp folder is goes into the kept logs at once (exit-line.ts RUN_ROOT_FILE): a run ended from outside never reaches the copy of its logs, and its owner reads them from there.
@@ -2258,22 +2261,24 @@ async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.
     await sleep(300);
     if ((await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) !== "yes") { say(`${card.kind} card press: the island page's ready mark went back to no before the click (attempt ${attempt + 1}): waiting for it again`); continue; }
     const clickedAt = readLog(appLog).length;
-    // The button's frame can be drawn again between the ready read and the press (the debugging protocol then says its session is gone,
-    // as in cards-step.ts and example-steps.ts): its page is found again by the ready mark and the press made on the new one.
+    // A successful press can close the frame before CDP acknowledges the
+    // mouse release. Read the same verdict even if the session disappeared.
+    let detached = false;
     try {
       await cdp.click(s, btn.x, btn.y);
     } catch (err) {
-      if (attempt >= 3 || !/Session with given id not found/.test(String((err as Error).message))) throw err;
-      say(`${card.kind} card press: the island page's session was gone at the click (attempt ${attempt + 1}): finding the page again`);
-      continue;
+      if (!/Session with given id not found/.test(String((err as Error).message))) throw err;
+      detached = true;
     }
     verdict = await until(`the app's answer for the ${card.kind} card pressed on the island`, 8_000, () => {
-      const text = readLog(appLog).slice(from);
-      if (text.includes(`sealed: answer accepted for ${card.id}`)) return "accepted";
+      const text = readLog(appLog).slice(clickedAt);
+      if (islandAnswerAccepted(text, card.id)) return "accepted";
       const refused = /sealed: (?:core refused answer|answer held back|answer refused)[^\n]*/.exec(text)?.[0];
       if (refused !== undefined) return refused;
-      return pressTurnedDownAsEarly(readLog(appLog).slice(clickedAt)) ? "again" : undefined;
+      return pressTurnedDownAsEarly(text) ? "again" : undefined;
     }, 200).catch(() => undefined);
+    // Only look for a replacement frame if the app never received the press.
+    if (detached && verdict === undefined && !readLog(appLog).slice(clickedAt).includes(`sealed: press on ${card.id} button:`)) continue;
     if (verdict !== "again") break;
     say(`${card.kind} card press: the island page turned the press down as too early (attempt ${attempt + 1}): pressing again`);
     verdict = undefined;
@@ -6048,12 +6053,9 @@ async function computersRun(): Promise<void> {
       const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
       await toOwnFolder();
       await bothAt("automatic", bothOnline);
-      const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
-      if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
-      const alphaFrom = readLog(alpha.log).length;
-      // A measurement beside the engines: a small process of its own writing and flushing its own file, so a stall of
-      // Alpha's while Beta stops and starts is set beside one of the machine's (the same seconds: the machine's).
-      const diskWatch = startDiskWatch();
+      // Include the first online read. A slow disk can already interrupt it
+      // before Beta is asked to stop, so the watch must cover that failure too.
+      const diskWatch = startDiskWatch(join(root, "tmp"));
       let diskDone = false;
       const diskSaid = async (): Promise<string> => {
         diskDone = true;
@@ -6063,6 +6065,9 @@ async function computersRun(): Promise<void> {
         return line;
       };
       try {
+        const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+        if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
+        const alphaFrom = readLog(alpha.log).length;
         betaProc.kill("SIGTERM");
         await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
         await until("Beta offline on Alpha", 60_000, async () => {

@@ -5,23 +5,24 @@ import { Ask, Source, button, entries, group, input, row, texts } from "./common
 import { Explorer } from "./local";
 import { Coordinates } from "./plots";
 
-// Lookups travel through the session's ordinary agent tools. A future host
-// integration may resolve account-backed data using settings on its side.
-// Only display data, never credentials, crosses this boundary.
-type Feed = "Reservation" | "Stock" | "Exchange" | "Weather" | "Scoreboard" | "Tracking" | "Places" | "Route" | "Offers";
+// A source the person has given a key for in Settings refreshes live through the host half
+// (`host/index.ts`), which fetches with the core's keyed fetch: only display data, never
+// credentials, crosses this boundary. A kind with no lookup here keeps the agent refresh below.
+export type Feed = "Reservation" | "Stock" | "Exchange" | "Weather" | "Scoreboard" | "Tracking" | "Places" | "Route" | "Offers";
 export type Snapshot = { asOf: string; source?: string; fields: Record<string, unknown> };
-export const SettingsFeed = createContext<((kind: Feed, subject: string, signal: AbortSignal) => Promise<Snapshot>) | undefined>(undefined);
+export type LiveLookup = (subject: string, props: Record<string, unknown>, signal: AbortSignal) => Promise<Snapshot>;
+export const SettingsFeed = createContext<Partial<Record<Feed, LiveLookup>> | undefined>(undefined);
 
 function snapshot(kind: Feed, body: (p: Record<string, unknown>) => ReactNode) {
   return function SnapshotView({ props }: RenderProps) {
     const { live } = useContext(BlockContext);
-    const lookup = useContext(SettingsFeed);
+    const lookup = useContext(SettingsFeed)?.[kind];
     const subject = [props.kind, props.title, props.place, props.home, props.away, props.base, props.target, props.date, props.party].map(words).filter(Boolean).join(" · ") ||
       entries(props.pins).map(p => words(p.title)).join(", ");
     return <SnapshotBody key={subject} subject={subject} props={props} lookup={lookup} live={live} />;
   };
   function SnapshotBody({ subject, props, lookup, live }: {
-    subject: string; props: RenderProps["props"]; lookup: React.ContextType<typeof SettingsFeed>; live: boolean;
+    subject: string; props: RenderProps["props"]; lookup: LiveLookup | undefined; live: boolean;
   }) {
     const [request, start] = useState<AbortController>();
     const [latest, set] = useState<{ subject: string; data: Snapshot }>();
@@ -39,7 +40,7 @@ function snapshot(kind: Feed, body: (p: Record<string, unknown>) => ReactNode) {
             const controller = new AbortController();
             start(controller);
             fail(false);
-            Promise.resolve().then(() => lookup(kind, subject, controller.signal)).then(result => {
+            Promise.resolve().then(() => lookup(subject, props, controller.signal)).then(result => {
               if (!controller.signal.aborted) set({ subject, data: result });
             }, () => { if (!controller.signal.aborted) fail(true); }).finally(() => {
               if (!controller.signal.aborted) start(undefined);

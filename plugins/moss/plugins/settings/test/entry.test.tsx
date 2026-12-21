@@ -106,7 +106,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "home.erase": () => ({ applied: false, card: "card-6" }),
     // A core that serves the sign-ins to Settings (`keys`); without it the method is not served, as for a plugin today.
     ...(extra.keys ? {
-      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", state: "signed-in" }, { index: 1, method: "api-key", state: "signed-out" }] : [] }; },
+      "plugin.auth.list": async ({ id }: { id: string }) => { await extra.holdKeys; return { auth: id === "moss" ? [{ index: 0, method: "api-key", secret: "currency-key", state: "signed-in" }, { index: 1, method: "api-key", secret: "weather-key", state: "signed-out" }] : [] }; },
       "plugin.auth.signIn": () => ({ state: "signed-in" }),
       "ui.secret": () => ({ opened: true }),
     } : {}),
@@ -832,8 +832,11 @@ describe("Keys and sign-ins on the runtime", () => {
     expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
     const listed = document.querySelectorAll("[data-key-row]");
     expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
+    // A plugin with several sign-ins names each row by its secret, or the rows would read alike.
+    expect(screen.getByRole("group", { name: "MOSS · Currency key" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
     const row = document.querySelector('[data-key-row="moss#1"]') as HTMLElement;
+    expect(row.textContent).toContain("MOSS · Weather key");
     await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
     expect(row.querySelector("[data-key-field]")).toBeNull();
     expect(on.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 1 }]);

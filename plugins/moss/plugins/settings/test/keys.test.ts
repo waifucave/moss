@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OWN_SETTING_KEYS } from "../client/keys";
+import { OWN_SETTING_KEYS, secretName } from "../client/keys";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "moss.json"), "utf8")) as { settings?: Record<string, { type: string; options?: string[]; default?: unknown }> };
 
@@ -12,6 +12,11 @@ describe("the settings part's own keys", () => {
     const declared = Object.keys(manifest.settings ?? {});
     for (const k of OWN_SETTING_KEYS) expect(declared).toContain(k);
     expect(declared.sort()).toEqual([...OWN_SETTING_KEYS].sort());
+  });
+
+  test("a secret's name in words tells a multi-sign-in plugin's rows apart", () => {
+    expect(secretName("currency-key")).toBe("Currency key");
+    expect(secretName("google-maps-key")).toBe("Google maps key");
   });
 
   test("the part's source names no other settings key", () => {

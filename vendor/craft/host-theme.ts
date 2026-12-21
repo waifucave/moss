@@ -98,10 +98,14 @@ const PINS: readonly (readonly [craft: string, moss: string, older?: string])[] 
   ["status.info.border", "color.hairline.raised"],
 ];
 
-/** The pins of one appearance from its tokens. */
-function pinsOf(tokens: Tokens): Record<string, string> {
+/** The pins of one appearance from its tokens. `controlPin` names the craft token for control surfaces at the editor's
+ *  craft-libs rev (newer craft-theme dropped `surface.control`); null leaves the pin out, and the editor's own theme
+ *  resolves that surface from its seeds. */
+function pinsOf(tokens: Tokens, controlPin: string | null = "surface.control"): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [craft, moss, older] of PINS) {
+  for (const [craft0, moss, older] of PINS) {
+    const craft = craft0 === "surface.control" ? controlPin : craft0;
+    if (craft === null) continue;
     const v = hexColor(tokens[moss]) ?? (older !== undefined ? hexColor(tokens[older]) : undefined);
     const hex = craft.startsWith("surface.") ? opaque(v) : v;
     if (hex !== undefined) out[craft] = hex;
@@ -112,9 +116,9 @@ function pinsOf(tokens: Tokens): Record<string, string> {
 /** The theme file for the editor from the layer's tokens. The layer has one appearance's tokens; the other appearance's
  *  map holds only what the editor draws on its always-white sheet (its selection and focus), in a dark ink that reads
  *  there, so a sheet in dark mode never shows the upstream's own colours. */
-export function editorTheme(tokens: Tokens): EditorTheme {
+export function editorTheme(tokens: Tokens, o: { controlPin?: string | null } = {}): EditorTheme {
   const appearance = appearanceOf(tokens);
-  const own = pinsOf(tokens);
+  const own = pinsOf(tokens, o.controlPin === undefined ? "surface.control" : o.controlPin);
   const grey = hexColor(tokens["color.text.muted"]) ?? "#6B6B6B";
   const seed = (name: string, fallback: string) => opaque(hexColor(tokens[name])) ?? fallback;
   const sheetInk = opaque(hexColor(tokens["color.text.inverse"])) ?? "#1F1F1F";

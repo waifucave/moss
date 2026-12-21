@@ -188,7 +188,7 @@ export async function readyLibrary(d: Pick<LibraryDeps, "frames">): Promise<Fram
   if (frame === undefined) return refuse(`the ${LIBRARY.title} panel isn't open. Ask the person to open it (${button}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
-    return refuse(s?.fetched === "fetching" ? `${LIBRARY.title}'s editor is still downloading; try again in a moment.` : `${LIBRARY.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${LIBRARY.title} panel.`);
+    return refuse(s?.fetched === "failed" ? `This build of MOSS is missing the ${LIBRARY.title} editor.` : `${LIBRARY.title}'s editor is still starting; try again in a moment.`);
   }
   if (!s.ready) return refuse(s.library?.restore === "running" ? `${LIBRARY.title} is bringing the library back from its backup; try again in a moment.` : `${LIBRARY.title}'s editor is still starting; try again in a moment.`);
   if (s.hidden) return refuse(`the ${LIBRARY.title} panel is open but not showing, and its editor answers only while it shows. Ask the person to bring it into view (${button}).`);
@@ -212,9 +212,8 @@ const when = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$
 
 /** The library's state in a few short lines. */
 export async function libraryStatus(d: LibraryDeps): Promise<string> {
-  const downloaded = await d.downloads.status(LIBRARY.id).then((s) => s.state, (e) => `unknown (${message(e)})`);
   const disk = await d.store.info().catch(() => ({ exists: false as const, held: false }));
-  const lines = [`${LIBRARY.title}: ${LIBRARY.editor} ${LIBRARY.version}, editor ${downloaded === "ready" ? "downloaded" : downloaded === "absent" ? "not downloaded yet" : downloaded}`];
+  const lines = [`${LIBRARY.title}: ${LIBRARY.editor} ${LIBRARY.version}, editor bundled with MOSS`];
   const frames = d.frames.list(LIBRARY.id);
   if (frames.length === 0) lines.push("panel: not open");
   for (const f of frames) {

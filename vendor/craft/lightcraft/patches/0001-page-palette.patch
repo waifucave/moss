@@ -1,0 +1,307 @@
+diff --git a/apps/lightcraft-web/index.html b/apps/lightcraft-web/index.html
+index b088ad1..b2007c0 100644
+--- a/apps/lightcraft-web/index.html
++++ b/apps/lightcraft-web/index.html
+@@ -3,9 +3,9 @@
+ <head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+-  <title>LightCraft</title>
++  <title>Photo library</title>
+   <link rel="icon" href="data:,">
+-  <meta name="description" content="LightCraft: open-source photo library and raw developer, running in your browser (WASM).">
++  <meta name="description" content="Photo library, running in your browser (WASM).">
+   <style>
+     :root { color-scheme: dark; }
+     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1c1c1c; }
+@@ -19,7 +19,7 @@
+ </head>
+ <body>
+   <canvas id="lightcraft_canvas"></canvas>
+-  <div id="lightcraft_loading">Loading LightCraft…</div>
++  <div id="lightcraft_loading">Loading Photo library…</div>
+   <div id="lightcraft_status" aria-live="polite"></div>
+   <script type="module">
+     import init, { start, command } from "./lightcraft_web.js";
+@@ -42,7 +42,7 @@
+     })().catch((e) => {
+       console.error(e);
+       const el = document.getElementById("lightcraft_loading");
+-      if (el) el.textContent = "LightCraft failed to load: " + e;
++      if (el) el.textContent = "Photo library failed to load: " + e;
+     });
+   </script>
+ </body>
+diff --git a/apps/lightcraft-web/src/host.rs b/apps/lightcraft-web/src/host.rs
+index b7970dc..e7c3a62 100644
+--- a/apps/lightcraft-web/src/host.rs
++++ b/apps/lightcraft-web/src/host.rs
+@@ -48,6 +48,8 @@ pub enum Incoming {
+     Open { name: String, bytes: Vec<u8> },
+     /// `lightcraft:cmd`: run this command (params as JSON text).
+     Cmd { id: String, params: String },
++    /// lightcraft:theme: draw with this theme in this appearance until the next one.
++    Theme { theme: String, dark: bool },
+     /// `lightcraft:open` with a file too large to keep: tell the parent why (`lightcraft:failed`).
+     Refused(String),
+ }
+@@ -62,6 +64,10 @@ pub struct Raw {
+     pub params: Option<String>,
+     /// The size of `bytes` when it was too large to copy (`bytes` is then `None`).
+     pub oversize: Option<u64>,
++    /// lightcraft:theme: the theme file as JSON text.
++    pub theme: Option<String>,
++    /// lightcraft:theme: light or dark.
++    pub appearance: Option<String>,
+ }
+ 
+ /// Why a photo of `len` bytes sent with `lightcraft:open` is refused, or `None` when it fits: one
+@@ -86,6 +92,18 @@ impl Incoming {
+                 let name = raw.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| DEFAULT_OPEN_NAME.to_string());
+                 Some(Incoming::Open { name, bytes: raw.bytes? })
+             }
++            Some("lightcraft:theme") => {
++                let theme = raw.theme?;
++                if theme.len() > 256 * 1024 {
++                    return None;
++                }
++                let dark = match raw.appearance.as_deref() {
++                    Some("dark") => true,
++                    Some("light") => false,
++                    _ => return None,
++                };
++                Some(Incoming::Theme { theme, dark })
++            }
+             Some("lightcraft:cmd") => {
+                 let id = raw.id.filter(|i| !i.trim().is_empty())?;
+                 Some(Incoming::Cmd { id, params: raw.params.filter(|p| !p.trim().is_empty()).unwrap_or_else(|| "{}".to_string()) })
+@@ -427,6 +445,8 @@ mod bridge {
+             id: string(data, "id"),
+             params: string(data, "params"),
+             oversize,
++            theme: string(data, "theme"),
++            appearance: string(data, "appearance"),
+         };
+         if let Some(m) = Incoming::parse(raw) {
+             incoming.borrow_mut().push(m);
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+index 7ada442..79fa19d 100644
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -555,7 +555,7 @@ impl WebApp {
+         let read_failed = load_error.is_some();
+         let opened = match load_error {
+             Some(e) => Err(format!("{e}. Nothing was changed in storage")),
+-            None => session.open_library_in(stores, true).cloned().map_err(|e| e.to_string()),
++            None => session.open_library_in(stores, !lightcraft_ui_egui::moss::embedded()).cloned().map_err(|e| e.to_string()),
+         };
+         match opened {
+             Ok(r) => log::info!(
+@@ -672,6 +672,11 @@ impl WebApp {
+                         log::warn!("lightcraft: a refused open could not be reported to the page");
+                     }
+                 }
++                Incoming::Theme { theme, dark } => {
++                    if lightcraft_ui_egui::moss::receive(&theme, dark).is_some() {
++                        ctx.request_repaint();
++                    }
++                }
+                 Incoming::Cmd { id, params } => {
+                     let r = match crate::automation::params(&params) {
+                         Err(e) => Err(format!("{id}: {e}")),
+@@ -981,6 +986,16 @@ pub fn start(chinese_font: Vec<u8>) {
+         .and_then(|d| d.get_element_by_id("lightcraft_canvas"))
+         .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok());
+     let mode = crate::host::transport_for(canvas.as_ref().and_then(|c| c.get_attribute("data-host")).as_deref(), &opts.query);
++    if let Some(canvas) = canvas.as_ref()
++        && canvas.get_attribute("data-host").as_deref() == Some("page")
++        && canvas.get_attribute("data-chrome").as_deref() == Some("none")
++    {
++        let key = match canvas.get_attribute("data-command-key").as_deref() {
++            Some("Cmd") => "Cmd",
++            _ => "Ctrl",
++        };
++        lightcraft_ui_egui::moss::embed(key);
++    }
+     let bridge = mode.and_then(|m| crate::host::Bridge::for_mode(m, canvas.as_ref()));
+     if mode == Some(crate::host::Mode::Parent) && bridge.is_none() {
+         log::warn!(
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 3a17c51..0b25088 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -52,6 +52,7 @@ pub mod startup;
+ pub mod state;
+ pub mod sync;
+ pub mod tasks;
++pub mod moss;
+ pub mod theme;
+ mod thumb;
+ pub mod widgets;
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+new file mode 100644
+index 0000000..602ba80
+--- /dev/null
++++ b/crates/ui-egui/src/moss.rs
+@@ -0,0 +1,125 @@
++//! MOSS's embedded page: the host's theme, appearance and command modifier. The palette is drawn
++//! over LightCraft's own tokens (theme::apply_kind); the photo's surround keeps the light pins in
++//! both appearances, as a document area does.
++use std::cell::RefCell;
++use std::sync::Arc;
++
++use egui::Color32;
++
++use crate::theme::Tokens;
++
++pub struct HostTheme {
++    light: Vec<(String, Color32)>,
++    dark: Vec<(String, Color32)>,
++    /// shape.radius: control, surface, window.
++    radius: Option<[u8; 3]>,
++    dark_mode: bool,
++}
++
++thread_local! {
++    static HOST: RefCell<Option<Arc<HostTheme>>> = const { RefCell::new(None) };
++    static COMMAND: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
++}
++
++/// Called once when the web page supplies the document bar.
++pub fn embed(command: &'static str) {
++    COMMAND.set(Some(command));
++}
++
++pub fn embedded() -> bool {
++    COMMAND.get().is_some()
++}
++
++pub fn command() -> Option<&'static str> {
++    COMMAND.get()
++}
++
++pub fn dark() -> Option<bool> {
++    HOST.with_borrow(|slot| slot.as_ref().map(|h| h.dark_mode))
++}
++
++pub fn radius() -> Option<[u8; 3]> {
++    HOST.with_borrow(|slot| slot.as_ref().and_then(|h| h.radius))
++}
++
++pub fn host_theme() -> Option<Arc<HostTheme>> {
++    HOST.with_borrow(|slot| slot.as_ref().cloned())
++}
++
++fn colour(text: &str) -> Option<Color32> {
++    let hex = text.strip_prefix('#')?;
++    if !matches!(hex.len(), 6 | 8) || !hex.is_ascii() {
++        return None;
++    }
++    let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
++    Some(Color32::from_rgba_unmultiplied(byte(0)?, byte(2)?, byte(4)?, if hex.len() == 8 { byte(6)? } else { 255 }))
++}
++
++/// Keep the last complete theme until a new message has parsed successfully.
++pub fn receive(json: &str, dark: bool) -> Option<()> {
++    let parsed = HostTheme::parse(json, dark)?;
++    HOST.with_borrow_mut(|slot| *slot = Some(Arc::new(parsed)));
++    Some(())
++}
++
++impl HostTheme {
++    fn parse(json: &str, dark_mode: bool) -> Option<HostTheme> {
++        let file: serde_json::Value = serde_json::from_str(json).ok()?;
++        if file.get("schema")?.as_str()? != "craft-design-theme" {
++            return None;
++        }
++        let pins = |mode: &str| -> Vec<(String, Color32)> {
++            let Some(map) = file.get(mode).and_then(|v| v.as_object()) else { return Vec::new() };
++            map.iter().filter_map(|(k, v)| Some((k.clone(), colour(v.as_str()?)?))).collect()
++        };
++        let radius = file.get("shape").and_then(|s| s.get("radius")).and_then(|r| {
++            let n = |k: &str| r.get(k).and_then(|v| v.as_f64()).map(|v| v.clamp(0.0, 32.0) as u8);
++            Some([n("control")?, n("surface")?, n("window")?])
++        });
++        Some(HostTheme { light: pins("light"), dark: pins("dark"), radius, dark_mode })
++    }
++
++    fn pin(list: &[(String, Color32)], key: &str) -> Option<Color32> {
++        list.iter().find(|(k, _)| k == key).map(|(_, c)| *c)
++    }
++
++    /// Draws the pins over the tokens of the kind's appearance: chrome takes this appearance's pins,
++    /// the photo's surround (canvas, grid and cells) takes the light pins in both, so the document
++    /// area stays light in dark mode. A token the theme doesn't pin keeps LightCraft's value.
++    pub fn paint(&self, t: &mut Tokens, dark: bool) {
++        let own = if dark { &self.dark } else { &self.light };
++        let c = |key: &str| HostTheme::pin(own, key);
++        let light = |key: &str| HostTheme::pin(&self.light, key);
++        fn set(slot: &mut Color32, v: Option<Color32>) {
++            if let Some(v) = v {
++                *slot = v;
++            }
++        }
++        set(&mut t.chrome, c("surface.panel"));
++        set(&mut t.inset, c("surface.raised"));
++        set(&mut t.field, c("surface.control"));
++        set(&mut t.field_border, c("line.control_edge"));
++        set(&mut t.button, c("surface.control"));
++        set(&mut t.button_border, c("line.control_edge"));
++        set(&mut t.divider, c("line.divider"));
++        set(&mut t.hover, c("state.hover"));
++        set(&mut t.pressed, c("state.pressed"));
++        set(&mut t.tool_active, c("state.selected"));
++        set(&mut t.text, c("text.normal"));
++        set(&mut t.text_label, c("text.normal"));
++        set(&mut t.text_dim, c("text.muted"));
++        set(&mut t.text_disabled, c("text.disabled"));
++        set(&mut t.icon, c("text.normal"));
++        set(&mut t.track, c("line.divider"));
++        set(&mut t.thumb, c("text.muted"));
++        set(&mut t.thumb_hover, c("text.normal"));
++        set(&mut t.accent, c("accent.solid"));
++        set(&mut t.caution, c("status.warn.border"));
++        set(&mut t.reject, c("status.bad.fg"));
++        // The photo's surround: light in both appearances.
++        set(&mut t.canvas, light("surface.background"));
++        set(&mut t.grid_bg, light("surface.background"));
++        set(&mut t.cell, light("surface.background"));
++        set(&mut t.cell_selected, light("state.selected"));
++    }
++}
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index b83265e..e742b0f 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -439,6 +439,7 @@ pub fn apply(ctx: &egui::Context) {
+ /// Style `ctx` with `kind`. The visuals go to both of egui's styles, so egui following the
+ /// system's dark/light setting on its own never swaps in its stock look.
+ pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
++    let kind = crate::moss::dark().map_or(kind, |dark| if dark { ThemeKind::Charcoal } else { ThemeKind::Silver });
+     // Keep photo zoom shortcuts from resizing egui itself.
+     ctx.options_mut(|o| o.zoom_with_keyboard = false);
+     // A mouse wheel notch scrolls 100 points (egui's default 40 took 50+ notches through an open
+@@ -449,7 +450,11 @@ pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
+         o.input_options.line_scroll_speed = WHEEL_LINE_POINTS;
+         o.input_options.scroll_zoom_speed = WHEEL_ZOOM_PER_POINT;
+     });
+-    let t = Tokens::for_kind(kind);
++    let mut t = Tokens::for_kind(kind);
++    if let Some(host) = crate::moss::host_theme() {
++        host.paint(&mut t, kind.is_dark());
++    }
++    let t = t;
+     ctx.data_mut(|d| {
+         d.insert_temp(egui::Id::NULL, t);
+         d.insert_temp(theme_id(), kind);
+@@ -461,8 +466,8 @@ pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
+     v.extreme_bg_color = t.field;
+     v.faint_bg_color = t.inset;
+     v.window_stroke = Stroke::new(1.0, t.button_border);
+-    v.window_corner_radius = CornerRadius::same(6);
+-    v.menu_corner_radius = CornerRadius::same(6);
++    v.window_corner_radius = CornerRadius::same(crate::moss::radius().map_or(6, |r| r[2]));
++    v.menu_corner_radius = CornerRadius::same(crate::moss::radius().map_or(6, |r| r[1]));
+     v.selection.bg_fill = t.accent.gamma_multiply(0.6);
+     v.selection.stroke = Stroke::new(1.0, t.accent);
+     v.override_text_color = Some(t.text_label);

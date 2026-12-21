@@ -16,7 +16,7 @@ on:
       editor:
         description: "The editor to build"
         type: choice
-        options: [gridcraft, figcraft]
+        options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft]
         default: gridcraft
       targets:
         description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
@@ -42,7 +42,7 @@ jobs:
   prepare:
     name: pins, patches and a check
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     outputs:
       web: ${{ steps.targets.outputs.web }}
       cli: ${{ steps.targets.outputs.cli }}
@@ -62,7 +62,7 @@ jobs:
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
-            if (process.env.EDITOR_ID === "figcraft" && asked.some((t) => t !== "web")) throw new Error("Design ships only the web target");
+            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
@@ -97,9 +97,15 @@ jobs:
         run: |
           set -euo pipefail
           cargo test -p craft-web-host --lib
-          cargo check -p craft-web-host -p craft-theme --target wasm32-unknown-unknown
+          cargo check -p craft-web-host --target wasm32-unknown-unknown
           cargo check -p craft-ui
+      # LightCraft's craft-libs rev has no theme crate (and it applies none of the shared patches).
+      - name: craft-theme at wasm32
+        if: env.EDITOR_ID != 'lightcraft'
+        working-directory: .craft-work/libs
+        run: cargo check -p craft-theme --target wasm32-unknown-unknown
       - name: The theme MOSS sends, through craft-theme's own check
+        if: env.EDITOR_ID == 'gridcraft' || env.EDITOR_ID == 'figcraft'
         working-directory: .craft-work/libs
         run: |
           set -euo pipefail
@@ -110,6 +116,35 @@ jobs:
       - name: The editor's web shell
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: cargo check -p "$EDITOR_ID-web" --target wasm32-unknown-unknown
+      - name: VectorCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces; the tool bar fits its panel)
+        if: env.EDITOR_ID == 'vectorcraft'
+        working-directory: .craft-work/vectorcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p vectorcraft-engine --lib moss_text_ink_tests
+          cargo test -p vectorcraft-ui-egui --lib moss_toolbar_fit_tests
+      - name: PdfCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
+        if: env.EDITOR_ID == 'pdfcraft'
+        working-directory: .craft-work/pdfcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p pdfcraft-fonts --lib moss_text_ink_tests
+          cargo test -p pdfcraft-ui-egui --lib moss_toolbar_fit_tests
+          cargo test -p pdfcraft-ui-egui --lib moss::tests
+      - name: LightCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the bottom bar fits its panel)
+        if: env.EDITOR_ID == 'lightcraft'
+        working-directory: .craft-work/lightcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests
+          cargo test -p lightcraft-ui-egui --lib moss_toolbar_fit_tests
       - name: Design's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
         if: env.EDITOR_ID == 'figcraft'
         working-directory: .craft-work/figcraft
@@ -146,17 +181,30 @@ jobs:
           key: web-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
           workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
       - name: Trunk
+        if: env.EDITOR_ID != 'lightcraft'
         run: cargo install trunk --locked --version "$TRUNK_VERSION"
       - name: cargo-about
         run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: The web build
+        if: env.EDITOR_ID != 'lightcraft'
         working-directory: .craft-work/${{ env.EDITOR_ID }}/apps/${{ env.EDITOR_ID }}-web
         run: trunk build --release --dist "$RUNNER_TEMP/dist"
+      # LightCraft has no Trunk build: upstream's releases run `cargo xtask web` (wasm-bindgen CLI at the lock's
+      # version, the Chinese face beside the wasm), which is what MOSS ships for it too.
+      - name: The web build (LightCraft's xtask)
+        if: env.EDITOR_ID == 'lightcraft'
+        working-directory: .craft-work/lightcraft
+        run: |
+          set -euo pipefail
+          cargo install wasm-bindgen-cli --locked --version 0.2.129
+          cargo xtask web
       - name: What MOSS ships of it, and its size
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
-          bun scripts/craft/stage-web.ts --editor "$EDITOR_ID" --dist "$RUNNER_TEMP/dist" --src ".craft-work/$EDITOR_ID" --out "$out"
+          dist="$RUNNER_TEMP/dist"
+          if [ "$EDITOR_ID" = lightcraft ]; then dist="$PWD/.craft-work/lightcraft/target/web-site"; fi
+          bun scripts/craft/stage-web.ts --editor "$EDITOR_ID" --dist "$dist" --src ".craft-work/$EDITOR_ID" --out "$out"
           ls -la "$out"
           echo "unzipped bytes: $(du -sb "$out" | cut -f1)"
           (cd "$out" && zip -q -r -9 "$RUNNER_TEMP/web.zip" .)

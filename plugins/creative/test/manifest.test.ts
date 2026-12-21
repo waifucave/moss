@@ -69,27 +69,14 @@ describe("the Creative manifest", () => {
     expect(opens[2]!.extensions).not.toContain("json");
   });
 
-  test("the Photo library's download is the pinned LightCraft release, unpacked from its root folder", () => {
-    const d = m.downloads[LIBRARY.id]!;
-    expect(d).toEqual({ url: "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip", sha256: "396e1bc37c89a9066aa11ecc7362aea3842fd9c4cb85c9f8d6e1f2143cd23d28", size: 79720557, unpack: "zip", root: "lightcraft-web-0.22.0", title: "LightCraft 0.22.0 (photo library)" });
-    expect([d.size, LIBRARY.size, LIBRARY.version]).toEqual([79720557, 79720557, "0.22.0"]);
-  });
-
-  test("the downloads are the pinned releases, each unpacked from its root folder", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual([...APPS.filter((a) => !a.bundled).map((a) => a.id), LIBRARY.id].sort());
-    for (const app of APPS.filter((a) => !a.bundled)) {
-      const d = m.downloads[app.id]!;
-      expect(d.size).toBe(app.size);
-      expect(d.unpack).toBe("zip");
-      expect(d.url).toBe(`https://github.com/storytold/${app.id}/releases/download/v${app.version}/${app.id}-web-${app.version}.zip`);
-      expect(d.root).toBe(`${app.id}-web-${app.version}`);
-      expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
-    }
-    expect(m.downloads.vectorcraft!.sha256).toBe("5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24");
-    expect(m.downloads.pdfcraft!.sha256).toBe("b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb");
-    expect(m.downloads.figcraft).toBeUndefined();
-    expect(APPS.filter((a) => a.bundled).map((a) => [a.id, a.bundled])).toEqual([["figcraft", "editors/figcraft-web"]]);
-    expect(JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")).placed).toEqual(["editors/figcraft-web"]);
+  test("the four editors are bundled with MOSS (MOSS's own builds), not downloaded: the manifest's only downloads are PhotoCraft's program", () => {
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-"))).toEqual([]);
+    expect(APPS.map((a) => [a.id, a.bundled])).toEqual([["vectorcraft", "editors/vectorcraft-web"], ["pdfcraft", "editors/pdfcraft-web"], ["figcraft", "editors/figcraft-web"]]);
+    expect(LIBRARY.bundled).toBe("editors/lightcraft-web");
+    expect(LIBRARY.version).toBe("0.22.0");
+    expect(JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")).placed).toEqual(["editors/figcraft-web", "editors/vectorcraft-web", "editors/pdfcraft-web", "editors/lightcraft-web"]);
+    const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: { all: { into: string }[] } };
+    expect(build.fetch.all.map((e) => e.into).sort()).toEqual(["editors/figcraft-web", "editors/lightcraft-web", "editors/pdfcraft-web", "editors/vectorcraft-web"]);
   });
 
   test("PhotoCraft's command-line program: one download per platform, the release's own asset pinned by size and sha256, a root folder, the platform named, under the cap; the card's sizes are the manifest's", () => {
@@ -141,6 +128,6 @@ describe("the Creative manifest", () => {
     const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf", "design", "photos"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
     expect(shown.replace(/\.(vectorcraft|figcraft)/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft|figcraft/i);
     for (const app of [...APPS, { id: LIBRARY.id }]) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
-    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0). Design uses MOSS’s build of FigCraft. Vector and PDF download unmodified from their GitHub releases.");
+    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0), in MOSS’s own patched builds of them");
   });
 });

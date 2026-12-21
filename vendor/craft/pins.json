@@ -7,10 +7,19 @@
       "0001-web-host-theme-message.patch": "e8d1256d09a754e102104288e2bff8b1c1207c15c90b4486be7e10282c525a5d",
       "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
       "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8",
-      "0004-moss-control-names.patch": "ecf58c67c3127719028c2b480c2b59b80ba7ea2f1c1f5dd5dbcf0d5544b03a3e"
+      "0004-moss-control-names.patch": "ecf58c67c3127719028c2b480c2b59b80ba7ea2f1c1f5dd5dbcf0d5544b03a3e",
+      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384"
     },
+    "apply": [
+      "0001-web-host-theme-message.patch",
+      "0002-theme-name.patch",
+      "0003-embedded-chrome.patch"
+    ],
     "revisions": {
-      "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0"
+      "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0",
+      "vectorcraft": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
+      "pdfcraft": "9888a585552d872ec94734daf064f96a0a25c41e",
+      "lightcraft": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39"
     }
   },
   "egui": {
@@ -80,6 +89,69 @@
         "0003-command-help.patch": "839a01f6fce4f7a2c020fd0eb5d0bd55126987b67ade903ed8030f8c47f6c3ba",
         "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1",
         "0005-moss-icons.patch": "0a89afeb425fa0950c33beed3cd7743df3a0fc1c02e2949caf4bc475bb218cb6"
+      },
+      "craftFonts": true
+    },
+    "vectorcraft": {
+      "repo": "storytold/vectorcraft",
+      "tag": "v0.25.3",
+      "commit": "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+      "libsRev": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
+      "eguiRev": "6efc317490d9aaac118cd7a2bc9471b0a2eca96d",
+      "libsPatches": [
+        "0002-theme-name.patch"
+      ],
+      "patches": {
+        "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
+        "0002-host-and-chrome.patch": "04a110b312fd3451a26eafa5fa3d5d041a9853e82000bd17e8bcfc0878bc19de",
+        "0003-text-ink-tests.patch": "1dd833d38925d0976a393f0c557b039b4f5cc0d82ff7fd5c60bc6e4511ccddff",
+        "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
+        "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af"
+      },
+      "craftFonts": true
+    },
+    "pdfcraft": {
+      "repo": "storytold/pdfcraft",
+      "tag": "v0.23.2",
+      "commit": "1955e5635f37405e001a086eb00f06762d3296a7",
+      "libsRev": "9888a585552d872ec94734daf064f96a0a25c41e",
+      "eguiRev": "f5025284445ea19c35f746d96fc0b75468b3f560",
+      "patches": {
+        "0001-page-palette.patch": "d55388bc6d07187de71a2628f722caa72988741ab641d3fe7000a8cacb978fc4",
+        "0002-host-and-chrome.patch": "c38e3288a0a23350efadd584f7676ccbfb6d9a430cc36c26e5c9a42259b05e9f",
+        "0003-text-ink-tests.patch": "93a33556818dbf06892f72b775dae0d6765d6f35bad59a85d37e92fe770c348f",
+        "0004-names-out.patch": "5625626b8f7dc491302ae6589c8ddfc6a58a89ffc25484b5996b4251c3075c2a",
+        "0005-toolbar-fit-tests.patch": "735b565b9a4290c8b26c7871d14d8cdb98bf2129651b363687568304e75a1093",
+        "0006-neutral-accent.patch": "753102442496c321efe84eefd86fa2dac86e9afd3a9506c78239e15d9d125424",
+        "0007-icons-one-ink.patch": "c624fe97f3193eff12bb8bd041f03bc3fadfd017930a6b49429fd529ba3a2cf9",
+        "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2",
+        "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
+        "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158"
+      },
+      "craftFonts": true
+    },
+    "lightcraft": {
+      "repo": "storytold/lightcraft",
+      "tag": "v0.22.0",
+      "commit": "84fad67b66816941bd8b35adf86f60ec5155413c",
+      "libsRev": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
+      "eguiRev": "6d518fc799681571963842f95b55a6b68431b15a",
+      "libsPatches": [
+        "0004-lightcraft-names.patch"
+      ],
+      "patches": {
+        "0001-page-palette.patch": "c528c44eb879201222af4f6177cbc173767102901c122bd52e42bba78157772e",
+        "0002-host-and-chrome.patch": "e1a701abcb2de9fae05989e07e2d08cc2b859cca4857ee5cabd9f100ff0e9f31",
+        "0003-text-ink-tests.patch": "b6d6bc283b241ecce692a0dc883316ed294bad382332c87a5f4e86aa3d2ca864",
+        "0004-toolbar-fit-tests.patch": "9a2d39e3ec85e24958ee29f007584a57af4e1f6de65428da59cfc137f6e6c904",
+        "0005-names-out.patch": "6ed9f393c23168065424999ca6f63b95492c1afd19ef8fc2e2ffb8538694e92e",
+        "0006-names-out.patch": "49502400472d2cd9c9491deeba9d159d8ec1dc7aef2b12ba9b930dc247228638",
+        "0007-names-out.patch": "7f66bfe68665ac8df47205a16a34249b4b60b964d151bb3c320f9b0ba97cd05e",
+        "0008-theme-listener.patch": "69ed077c0a70e9d01c724845132a3a12529144aff7c79d363c1c0ad30c0f6005",
+        "0009-theme-on-receipt.patch": "ce2ff3c974ac5a4640f9c93827257be245b3683fb44bc2e7d9e146a37f2755d3",
+        "0010-no-welcome-in-panel.patch": "12eed1fb163b552bfc2e86970eeff8b34d048bb889850927aa793f157ad12adf",
+        "0011-light-surround.patch": "e62442dbc45619899de33c499c5fd87820460c5b0bee2780c04699264db41639",
+        "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069"
       },
       "craftFonts": true
     }

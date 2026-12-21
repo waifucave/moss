@@ -220,10 +220,50 @@ test.each(["coding", "agent", "bot", "side-thread"])("session kind %s selects it
   expect(!!document.querySelector(".cl-conv-code")).toBe(kind !== "coding");
 });
 
+test("a source with the person's key saved refreshes live through the host; without one it asks the agent", async () => {
+  const hosted: { handler?: string; args?: unknown }[] = [];
+  const api = fakeApi({
+    sessions: {
+      list: async () => [],
+      watch: () => () => undefined,
+      get: async (id: string) => ({ id, kind: "coding" }) as never,
+      history: async () => ({ events: [
+        { type: "user_message", seq: 1, ts: 1_001, text: "EUR to GBP?" },
+        { type: "assistant_message", seq: 2, ts: 1_002, text: openuiBlock('root = Card([Exchange("EUR","GBP",0.8,"Friday")])') },
+      ] as never, hasMore: false }),
+      follow: () => () => undefined,
+    },
+    host: {
+      call: async (handler: string, args?: unknown) => {
+        hosted.push({ handler, args });
+        return { asOf: "12:05", source: "https://api.currencyapi.com/v3/latest", fields: { base: "EUR", target: "GBP", rate: 0.9 } } as never;
+      },
+      on: () => () => undefined,
+    },
+  });
+  const core = fakeCore({
+    "plugin.auth.list": async () => ({ auth: [{ index: 0, method: "api-key", state: "signed-in", secret: "currency-key" }] }),
+  });
+  const runtime = runtimeWith({
+    api: () => api, core: () => core,
+    spot: name => name === "conversation.message" ? { shape: "keyed", keep: ["approval"] } :
+      name === "conversation.message.extra" || name === "conversation.message.action" ? { shape: "list" } : undefined,
+  });
+  render(<TestLayer runtime={runtime}><ConversationEntry props={{ bot: { id: "alpha", name: "Alpha" }, session: "s_alpha", now: 2_000 }} /></TestLayer>);
+  await act(() => settle());
+  expect(screen.queryByText("Ask for update")).toBeNull();
+  fireEvent.change(screen.getByLabelText("EUR"), { target: { value: "10" } });
+  fireEvent.click(screen.getByText("Refresh"));
+  await act(() => settle());
+  expect(screen.getByLabelText("GBP")).toHaveProperty("value", "9");
+  expect(hosted).toEqual([expect.objectContaining({ handler: "liveFeed", args: expect.objectContaining({ kind: "Exchange" }) })]);
+  expect((hosted[0]!.args as { props: Record<string, unknown> }).props).toMatchObject({ base: "EUR", target: "GBP" });
+});
+
 test("a refreshed restaurant list withdraws a lost time, changing the date requires new availability", async () => {
   const send = mock((_text: string) => {});
   const feed = async () => ({ asOf: "12:02", fields: { title: "Cafe", date: "2027-01-08", party: 2, slots: [] } });
-  render(<SettingsFeed.Provider value={feed}><ReplyLibrary.Provider value={codeLibrary}>
+  render(<SettingsFeed.Provider value={{ Reservation: feed }}><ReplyLibrary.Provider value={codeLibrary}>
     <MarkdownText text={openuiBlock('root = Card([Reservation("Cafe","2027-01-08",2,[Item("19:30","Terrace")],"12:00")])')} renderFence={openUIFence} onAction={send} />
   </ReplyLibrary.Provider></SettingsFeed.Provider>);
   fireEvent.click(screen.getByText("19:30"));
@@ -252,7 +292,7 @@ test("partial draft and graph settle with the complete reply before editing is e
 
 test("a failed provider refresh keeps the last reported state and observation time", async () => {
   const feed = async () => { throw Error("offline"); };
-  render(<SettingsFeed.Provider value={feed}><ReplyLibrary.Provider value={codeLibrary}>
+  render(<SettingsFeed.Provider value={{ Scoreboard: feed }}><ReplyLibrary.Provider value={codeLibrary}>
     <MarkdownText text={openuiBlock('root = Card([Scoreboard("North","South","Suspended","18:14",2,1)])')} renderFence={openUIFence} />
   </ReplyLibrary.Provider></SettingsFeed.Provider>);
   fireEvent.click(screen.getByText("Refresh"));

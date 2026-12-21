@@ -1,6 +1,6 @@
 // The Photo library panel: checking first (never a flash of "Get the editor"), the card with its credit, the once-only sentence, the
 // header's buttons, and "Open in Photo library" as a way in.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -12,10 +12,19 @@ import { LIBRARY, LIBRARY_NOTICE } from "../shared/library";
 import { disk } from "./world";
 import { cleanTmp, FakeLight, tmpDir } from "./library-world";
 
+const manifests: ReturnType<typeof spyOn>[] = [];
 afterEach(() => {
   cleanup();
   cleanTmp();
+  for (const m of manifests.splice(0)) m.mockRestore();
 });
+
+/** The bundled editor's manifest answer (findBundled reads moss-editor.json by fetch). */
+function bundledManifest(o: { pending?: Promise<Response> } = {}) {
+  const m = spyOn(globalThis, "fetch").mockImplementation((() => o.pending ?? Promise.resolve(Response.json({ editor: LIBRARY.id, version: LIBRARY.version, boot: "moss-boot.js", glue: "lightcraft_web.js", wasm: "lightcraft_web_bg.wasm" }))) as unknown as typeof fetch);
+  manifests.push(m);
+  return m;
+}
 
 function api(status: DownloadStatus, store: BackupStore, o: { fetch?: () => Promise<{ base: string }>; calls?: { name: string; args: unknown }[] } = {}) {
   const streams = fakeStreams();
@@ -34,26 +43,37 @@ function api(status: DownloadStatus, store: BackupStore, o: { fetch?: () => Prom
 }
 
 describe("the Photo library panel", () => {
-  test("while the download's status is unanswered it says Starting with no button; absent shows 'Get the editor' with its size, source and credit", async () => {
+  test("while the bundled build's manifest is unanswered it says Starting with no button and no download consulted; once it answers, the editor starts", async () => {
     const a = api({ state: "absent", size: LIBRARY.size }, new BackupStore(tmpDir()));
-    let answer!: (s: DownloadStatus) => void;
-    (a.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
-    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={new FakeLight()} /></TestLayer>);
+    (a.downloads as { status: unknown }).status = () => { throw new Error("a bundled editor is never downloaded"); };
+    let answer!: (r: Response) => void;
+    bundledManifest({ pending: new Promise<Response>((r) => (answer = r)) });
+    const light = new FakeLight({ created: false });
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={light} /></TestLayer>);
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
     expect(screen.getByText("Starting Photo library…")).toBeTruthy();
     expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-checking");
-    await act(async () => { answer({ state: "absent", size: LIBRARY.size }); await settle(); });
-    expect(screen.getByRole("heading", { name: "Photo library" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Get the editor" })).toBeTruthy();
-    expect(screen.getByText(/from github\.com\/storytold\/lightcraft/)).toBeTruthy();
-    expect(screen.getByText("Based on LightCraft 0.22.0 by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.")).toBeTruthy();
-    expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-absent");
+    await act(async () => { answer(Response.json({ editor: LIBRARY.id, version: LIBRARY.version, boot: "moss-boot.js", glue: "lightcraft_web.js", wasm: "lightcraft_web_bg.wasm" })); await settle(); });
+    expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+    expect(light.log).toContain("start");
+  });
+
+  test("a build of MOSS missing the bundled editor says so, with no button", async () => {
+    const a = api({ state: "absent", size: LIBRARY.size }, new BackupStore(tmpDir()));
+    const m = spyOn(globalThis, "fetch").mockResolvedValue(new Response("no", { status: 404 }));
+    manifests.push(m);
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={new FakeLight()} /></TestLayer>);
+    await act(() => settle());
+    expect(screen.getByRole("alert").textContent).toBe("This build of MOSS is missing the Photo library editor.");
+    expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
+    expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-unbundled");
   });
 
   test("a download that is there starts the editor with no press; the header offers Add photos…, Export…, Back up… and Restore…", async () => {
     const light = new FakeLight({ created: false });
     const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, new BackupStore(tmpDir()));
+    bundledManifest();
     const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={light} /></TestLayer>);
     await act(async () => { await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
@@ -69,6 +89,7 @@ describe("the Photo library panel", () => {
     const open = async () => {
       const light = new FakeLight({ created: false });
       const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, store);
+      bundledManifest();
       render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={light} /></TestLayer>);
       await act(async () => { await new Promise((r) => setTimeout(r, 200)); await settle(); });
     };
@@ -84,6 +105,7 @@ describe("the Photo library panel", () => {
     const light = new FakeLight({ created: false });
     light.failBackup = "disk full";
     const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, new BackupStore(tmpDir()));
+    bundledManifest();
     render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={light} /></TestLayer>);
     await act(async () => { await new Promise((r) => setTimeout(r, 150)); await settle(); });
     await act(async () => { light.changed(); await new Promise((r) => setTimeout(r, 5_500)); await settle(); });

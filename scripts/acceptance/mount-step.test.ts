@@ -1,4 +1,6 @@
 // The computers unit's packaged form (mount-step.ts): its rows and the two variables that select it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { COMPUTERS_PAIR_STEP } from "./computers-step";
 import { DISK_WATCH_EVERY_MS, MOUNT_CD_STEP, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, startDiskWatch } from "./mount-step";
@@ -26,4 +28,26 @@ test("the disk watch beside the engines writes and flushes its own file every 25
   expect(DISK_WATCH_EVERY_MS).toBe(250);
   expect(writes).toBeGreaterThanOrEqual(3);
   for (const s of stalls) expect(s).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z write\+flush \d+ ms/);
+});
+
+test("the packaged Windows pair uses the staged release sidecar without a second Cargo build on the acceptance disk", () => {
+  const root = join(import.meta.dir, "../..");
+  const jobs = (Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as {
+    jobs: Record<string, { steps: { run?: string }[] }>;
+  }).jobs;
+  const commands = jobs["computers-windows-packaged"]!.steps.map(step => step.run ?? "");
+  const stage = commands.findIndex(c => c.includes("bun scripts/ci/stage-packaged-windows.ts"));
+  const setupBuild = commands.findIndex(c => c.includes("bun scripts/build-daemon.ts --target windows-x64"));
+  const setup = commands.findIndex(c => c.includes("scripts/ci/windows-fence/setup.ps1"));
+  const unit = commands.findIndex(c => c.includes("bun scripts/ci/acceptance-unit.ts computers"));
+  expect(stage).toBeGreaterThanOrEqual(0);
+  expect(setupBuild).toBeGreaterThan(stage);
+  expect(setup).toBeGreaterThan(setupBuild);
+  expect(unit).toBeGreaterThan(setup);
+  expect(commands.join("\n")).not.toMatch(/\bcargo build\b/);
+  const volume = commands.findIndex(c => c.includes("MOSS_ACCEPT_PAIR_TEMP=") && c.includes("DriveFormat -ne 'NTFS'"));
+  expect(volume).toBeGreaterThanOrEqual(0);
+  expect(unit).toBeGreaterThan(volume);
+  expect(jobs["computers-windows"]!.steps.some(step => step.run?.includes("MOSS_ACCEPT_PAIR_TEMP="))).toBe(false);
+  expect(readFileSync(join(root, "scripts/ci/stage-packaged-windows.ts"), "utf8")).toContain("LINK_BUILD, root, linkBuildEnv(");
 });

@@ -12,7 +12,7 @@
 //      resources\daemon;
 //   3. the marker (a test-marked core).
 //
-// The job's sandbox setup and WinFsp's install run before this (setup copies the built core; this build replaces it).
+// The job builds the unmarked setup core in dist after staging. The measured pair uses the copy in resources.
 // Windows x64 only, and for a CI runner: it builds, and starts nothing.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
