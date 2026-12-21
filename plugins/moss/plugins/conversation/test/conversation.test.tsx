@@ -393,10 +393,30 @@ describe("user and bot messages", () => {
     expect(container.querySelectorAll(".cl-conv__unit > .cl-conv__extra").length).toBe(1);
   });
 
-  test("a run's card parts (hidden in the stock look): the kind's icon, one call's hint and its lines", () => {
+  test("an active run follows its tool set, then stops the animation without losing its result", () => {
+    const { container, rerenderWith } = renderView({ items: [
+      tool(at(0, 1, 0), { name: "Read" }),
+      tool(at(0, 1, 1), { name: "mcp__moss__Browser", status: "running" }),
+    ] });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    expect(summary().querySelector('[data-tool-motion="computer-use"]')).not.toBeNull();
+    expect(summary().querySelector('[role="img"]')?.getAttribute("aria-label")).toBeTruthy();
+    rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "running" })] });
+    expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
+    for (const status of ["waiting", "failed", "interrupted", "succeeded"] as const) {
+      rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status })] });
+      expect(summary().querySelector("[data-tool-motion]")).toBeNull();
+      expect(summary().querySelector('[data-moss-icon="terminal"]')).not.toBeNull();
+      expect(summary().querySelector(".cl-conv-status")?.getAttribute("data-status")).toBe(status);
+    }
+    rerenderWith({ items: [tool(at(0, 1, 3), { name: "attach_environment", status: "running" })] });
+    expect(summary().querySelector('[data-moss-icon="attach"]')).not.toBeNull();
+  });
+
+  test("a run's tool set, one call's hint and its lines", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "notes/kyoto.md", output: "a\nb\nc\n" })] });
     const summary = container.querySelector(".cl-conv-tools__summary")!;
-    expect(summary.querySelector(".cl-conv-tools__icon")?.getAttribute("data-icon")).toBe("file");
+    expect(summary.querySelector(".cl-conv-tools__icon")?.getAttribute("data-icon")).toBe("terminal");
     expect(summary.querySelector(".cl-conv-tools__icon")?.getAttribute("aria-hidden")).toBe("true");
     expect(summary.querySelector(".cl-conv-tools__detail")?.textContent).toBe("notes/kyoto.md");
     expect(summary.querySelector(".cl-conv-tools__meta")?.textContent).toBe("3 lines");
@@ -411,6 +431,16 @@ describe("user and bot messages", () => {
     // One that failed says so in the card, beside its mark.
     const failed = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "x.md", status: "failed", output: "no such file" })] });
     expect(failed.container.querySelector(".cl-conv-tools__meta")?.textContent).toBe("Failed");
+  });
+
+  test("a bot's own stage calls use individual icons in a mixed row", () => {
+    const { container } = renderView({ items: [
+      tool(at(0, 1, 0), { name: "mcp__alpha-stage__set_scene" }),
+      tool(at(0, 1, 1), { name: "mcp__alpha-stage__set_mood" }),
+    ] });
+    const marks = [...container.querySelectorAll(".cl-conv-chip [data-moss-icon]")];
+    expect(marks.map(mark => mark.getAttribute("data-moss-icon"))).toEqual(["image", "palette"]);
+    expect(marks.every(mark => mark.getAttribute("aria-hidden") === "true")).toBe(true);
   });
 
   test("an interrupted answer says so", () => {

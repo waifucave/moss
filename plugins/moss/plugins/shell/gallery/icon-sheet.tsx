@@ -1,4 +1,6 @@
 import { MossIcon, type MossIconName } from "../../../../../packages/plugin-sdk/src/ui/icons";
+import { ToolIcon } from "../../../../../packages/plugin-sdk/src/ui/icons/ToolIcon";
+import { toolIcon } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import type { Story } from "./story";
 
 // Keep the large drawings free of boxes. The second pass puts the same silhouettes side by side at the
@@ -8,7 +10,7 @@ const muted = "var(--moss-color-text-muted)";
 const rule = "1px solid var(--moss-color-hairline)";
 
 // The initial object study stays available for comparing visual weight as the set grows.
-const objects = ["folder", "microphone", "file", "terminal", "bell", "search", "chat", "account", "branch", "shield", "controls", "globe", "sidebar", "browser", "list", "tools"] as const satisfies readonly MossIconName[];
+const objects = ["folder", "microphone", "file", "terminal", "bell", "search", "chat", "account", "branch", "shield", "controls", "globe", "sidebar", "browser", "list", "attach"] as const satisfies readonly MossIconName[];
 
 function Sheet() {
   const columns = 8;
@@ -45,7 +47,7 @@ const gridTemplateColumns = `160px ${cellWidths.map(width => width + "px").join(
 const row = { display: "grid", gridTemplateColumns, alignItems: "center", justifyItems: "center" } as const;
 const letters = { color: "var(--moss-color-text)", background: "var(--moss-color-surface)", fontFamily: "var(--moss-font-sans)", padding: 24 };
 export const families: { title: string; names: MossIconName[] }[] = [
-  { title: "Essentials", names: ["sidebar", "list", "browser", "tools", "search", "plus", "minus", "close", "check", "more", "gear", "controls", "filter", "filter-lines"] },
+  { title: "Essentials", names: ["sidebar", "list", "browser", "attach", "search", "plus", "minus", "close", "check", "more", "gear", "controls", "filter", "filter-lines"] },
   { title: "Navigation", names: ["arrow-up", "arrow-right", "arrow-down", "arrow-left", "chevron-up", "chevron-right", "chevron-down", "chevron-left", "chevrons-left", "chevrons-vertical", "open", "expand", "collapse", "focus"] },
   { title: "Workspace", names: ["window", "menu-bar", "tab", "panel", "show-panel", "split", "grid", "canvas", "home", "layers", "pin", "unpin", "pinboard", "preview"] },
   { title: "Actions", names: ["undo", "redo", "reply", "send", "copy", "clipboard", "paste", "paperclip", "share", "share-nodes", "save", "save-as", "print", "edit"] },
@@ -61,6 +63,7 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Text", names: ["type", "text-cursor", "bold", "italic", "underline", "strikethrough", "text-color", "fill-color", "align-left", "align-center", "align-right", "justify", "wrap-text", "quote"] },
   { title: "Cells", names: ["merge-cells", "borders", "insert-row", "delete-row", "insert-column", "delete-column", "chart", "trend", "book", "download", "upload", "row", "column", "sum"] },
   { title: "Favorites", names: ["globe", "compass", "moon", "sun", "spark", "bolt", "zap-off", "brain", "rocket", "leaf", "flame", "star", "heart", "location"] },
+  { title: "Tool sets", names: ["tools", "computer-use", "web-search", "checklist", "routine", "memory", "delegate", "message", "glossary", "image-create", "voice", "review", "tool-search", "workflow"] },
 ];
 const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
 
@@ -112,8 +115,52 @@ function Proof({ names, title }: { names: readonly MossIconName[]; title: string
   );
 }
 
+const toolSets = [
+  ["attach_environment", "Attach", "Environments and transfers"],
+  ["Read", "Terminal", "Commands, reads and edits"],
+  ["mcp__moss__Browser", "Computer use", "Screens and browsers"],
+] as const;
+const moreTools = [
+  ["WebSearch", "Search"], ["Agent", "Agent"], ["TaskList", "Tasks"], ["routine", "Routines"],
+  ["Memory", "Memory"], ["send_message", "Messages"], ["ImageGen", "Images"], ["mcp__sample__run", "Plugins"],
+] as const;
+
+/** The same running components as a conversation, with resting controls below for comparison. */
+function ToolSets() {
+  return (
+    <div data-icon-sheet="tool-motion" style={letters}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", paddingBottom: 16, borderBottom: rule }}>
+        <strong style={{ fontSize: 18 }}>Tool calls</strong>
+        <span style={{ fontSize: 12, color: muted }}>Running · 56, 20 and 16 px</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", padding: "22px 0 24px" }}>
+        {toolSets.map(([wire, title, caption]) => (
+          <div key={wire} style={{ display: "grid", justifyItems: "center", gap: 5 }}>
+            <ToolIcon name={toolIcon(wire)} size={56} running />
+            <strong style={{ fontSize: 15, marginTop: 6 }}>{title}</strong>
+            <span style={{ color: muted, fontSize: 12 }}>{caption}</span>
+            <div style={{ marginTop: 10, display: "flex", gap: 14, alignItems: "center" }}>
+              <ToolIcon name={toolIcon(wire)} size={20} running />
+              <ToolIcon name={toolIcon(wire)} size={16} running />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "grid", borderTop: rule, paddingTop: 18, gridTemplateColumns: "repeat(8, 1fr)" }}>
+        {moreTools.map(([wire, label]) => (
+          <div key={wire} style={{ display: "grid", justifyItems: "center", gap: 6 }}>
+            <span data-icon-masters="" style={{ display: "flex" }}><ToolIcon name={toolIcon(wire)} size={24} running={false} /></span>
+            <span style={{ color: muted, fontSize: 11 }}>{label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export const iconSheets: Story[] = [
   { id: "icons/objects", title: "MOSS icons", width: 744, subject: "[data-icon-sheet]", render: () => <Sheet /> },
+  { id: "icons/tool-motion", title: "MOSS tool calls", width: 744, subject: "[data-icon-sheet]", render: () => <ToolSets /> },
   { id: "icons/all", title: "All MOSS icons", width: 1456, subject: "[data-icon-sheet]", render: () => <Overview /> },
   ...families.map(({ title, names }, i) => ({
     id: `icons/sizes-${String(i + 1).padStart(2, "0")}`, title: `MOSS icons at control sizes · ${title}`,

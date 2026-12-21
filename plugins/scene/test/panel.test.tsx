@@ -164,10 +164,15 @@ describe("the 3D panel", () => {
       { op: "setMaterial", ref: "n1", material: { roughness: 0.2 } },
     ]);
     expect(f.doc.nodes[0]).toMatchObject({ name: "table", position: [0, 2.5, 0], rotation: [0, 0, 45], visible: false, material: { color: "#ff0000", roughness: 0.2 } });
-    fireEvent.click(screen.getByRole("button", { name: "Show table" }));
+    const show = screen.getByRole("button", { name: "Show table" });
+    expect(show.querySelector("svg")?.getAttribute("data-moss-icon")).toBe("eye-off");
+    fireEvent.click(show);
     await flush();
     expect(f.ops().at(-1)).toEqual({ op: "setVisible", ref: "n1", visible: true });
-    fireEvent.click(screen.getByRole("button", { name: "Remove table" }));
+    expect(screen.getByRole("button", { name: "Hide table" }).querySelector("svg")?.getAttribute("data-moss-icon")).toBe("eye");
+    const remove = screen.getByRole("button", { name: "Remove table" });
+    expect(remove.querySelector("svg")?.getAttribute("data-moss-icon")).toBe("close");
+    fireEvent.click(remove);
     await flush();
     expect(f.ops().at(-1)).toEqual({ op: "remove", ref: "n1" });
     expect(f.doc.nodes).toHaveLength(0);

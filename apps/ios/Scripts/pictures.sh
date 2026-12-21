@@ -222,6 +222,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
+  shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
   shoot $AP moss $MOSS composer-expanded -screen conversation -draft "$LONG" -focus
@@ -282,6 +283,7 @@ for AP in light dark; do
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
+  shoot $AP code $CODE tool-activity -screen session -open c1 -scenario toolActivity
   shoot $AP code $CODE session-waiting -screen session
   shoot $AP code $CODE session-running -screen session -open c1
   # A long session (the visual replies) read from its top, its newest message far below.

@@ -17,6 +17,7 @@ import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons } from "./icon-measures.mjs";
+import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
@@ -644,7 +645,7 @@ console.log(`${ids.length} stories`);
 // The card-stack stories also take real presses. Keep the two themes of each
 // stack on the same page so the restore press is checked on the next visit.
 for (const [position, id] of ids.entries()) {
-  if (id.startsWith("screen/cards-three-") && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
+  if ((id.startsWith("screen/cards-three-") || id === "icons/tool-motion") && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
     interactive.set(id, await openGallery(id));
   }
 }
@@ -667,7 +668,7 @@ for (const [themeAt, theme] of themes.entries()) {
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
   for (const window of [overview, ...interactive.values()]) {
-    await window.emulateMedia({ colorScheme: theme });
+    await window.emulateMedia({ colorScheme: theme, ...(window === interactive.get("icons/tool-motion") ? { reducedMotion: "no-preference" } : {}) });
     await window.evaluate((t) => {
       document.documentElement.dataset.theme = t;
     }, theme);
@@ -687,6 +688,7 @@ for (const [themeAt, theme] of themes.entries()) {
       const sheet = frame.locator("[data-icon-sheet]");
       const measures = await sheet.evaluate(measureIcons);
       console.log(`${theme}/${id}\n${measures.join("\n")}`);
+      if (id === "icons/tool-motion") await captureToolMotion(page, sheet, join(out, theme, "icons--tools-live.png"));
       await sheet.screenshot({ scale: "css", path: join(out, theme, `${id.replaceAll("/", "--")}-1x.png`) });
     }
     if (id.startsWith("materials/")) {

@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assetSources, iconSources } from "./ui-icons";
+import { assetSources, iconSources, toolSources } from "./ui-icons";
+import { toolIcon, toolIconNames } from "../packages/plugin-sdk/src/ui/icons/tool";
+import groups from "../packages/plugin-sdk/src/ui/icons/tool-icons.json" with { type: "json" };
+import motion from "../packages/plugin-sdk/src/ui/icons/tool-motion.json" with { type: "json" };
 import art from "../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import sessions from "../packages/plugin-sdk/src/ui/session-icons/session-icons.json" with { type: "json" };
 
 test("the native and plugin icon names, ink and paths match the UI kit byte for byte", () => {
-  for (const [file, text] of [...iconSources(), ...assetSources()]) {
+  for (const [file, text] of [...iconSources(), ...toolSources(), ...assetSources()]) {
     expect(readFileSync(join(import.meta.dir, "..", file), "utf8"), file).toBe(text);
   }
 });
@@ -24,11 +27,51 @@ test("the session picker keeps its default order and shares every drawing with t
   }
 });
 
-test("the drawer, two-row list, browser and general tools keep their distinct drawings", () => {
-  const { sidebar, list, browser, tools } = art.paths;
-  expect(new Set([sidebar, list, browser, tools]).size).toBe(4);
+test("the drawer, two-row list, browser and environment attachment keep their distinct drawings", () => {
+  const { sidebar, list, browser, attach } = art.paths;
+  expect(new Set([sidebar, list, browser, attach]).size).toBe(4);
   expect(list.match(/ A/g)).toHaveLength(4); // two semicircles per open ring
-  expect(tools.match(/ A/g)).toHaveLength(8);
+  expect(attach.match(/ A/g)).toHaveLength(8);
   expect(art.grid).toBe(24);
   expect(art.stroke).toBe(1.875);
+});
+
+test("the tool names on the host, coding bridge and phone select one drawing per family", () => {
+  for (const id of toolIconNames) expect(art.paths[id], id).toBeDefined();
+  for (const table of [groups.servers, groups.calls]) {
+    const aliases = Object.values(table).flat();
+    expect(new Set(aliases).size).toBe(aliases.length);
+    for (const alias of aliases) expect(alias).toMatch(/^[a-z0-9]+$/);
+  }
+  for (const name of ["list_environments", "attach_environment", "transfer_files", "mcp__moss__attach_environment"])
+    expect(toolIcon(name), name).toBe("attach");
+  for (const name of ["Read", "Write", "mcp__Edit", "git status", "Read notes.md", "exec", "Grep", "PowerShell"])
+    expect(toolIcon(name), name).toBe("terminal");
+  for (const name of ["Browser", "ComputerV2", "mcp__moss__Browser", "mcp__opensky__click", "mcp__moss__computer_v2__script", "mcp__moss_browser__Open"])
+    expect(toolIcon(name), name).toBe("computer-use");
+  expect(toolIcon("mcp__notes__Read")).toBe("plugin");
+  expect(toolIcon("mcp__moss__WebSearch")).toBe("web-search");
+  expect(toolIcon("mcp__moss__office__slides")).toBe("slides");
+  expect(toolIcon("unrecognized")).toBe("tools");
+});
+
+test("the moving parts have a complete loop and use the exact stationary drawing at rest", () => {
+  for (const id of ["terminal", "computer-use"] as const) {
+    const { frames, fixed } = motion[id];
+    const sections = art.paths[id].split(/ (?=M)/);
+    expect(fixed).toBeGreaterThan(0);
+    expect(sections.length).toBeGreaterThan(fixed);
+    expect(frames[0]).toEqual([0, 0, 0, 1, 1]);
+    expect(frames.at(-1)).toEqual([motion.duration, 0, 0, 1, 1]);
+    let previous = -1;
+    for (const row of frames) {
+      expect(row).toHaveLength(5);
+      expect(row[0]!).toBeGreaterThan(previous);
+      previous = row[0]!;
+      for (const value of row.slice(3)) {
+        expect(value).toBeGreaterThan(0);
+        expect(value).toBeLessThanOrEqual(1);
+      }
+    }
+  }
 });

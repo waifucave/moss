@@ -138,9 +138,14 @@ public struct ConversationScreen: View {
                     }
                     if busy {
                         HStack {
-                            ThinkingDots()
-                                .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
-                                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+                            HStack(spacing: 7) {
+                                if pending.isEmpty, !model.reconnecting, let icon = model.activeTool {
+                                    LiveToolGlyph(icon: icon)
+                                }
+                                ThinkingDots()
+                            }
+                            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
+                            .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                             Spacer()
                         }
                         .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)

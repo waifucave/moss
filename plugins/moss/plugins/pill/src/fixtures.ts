@@ -108,9 +108,9 @@ const tool = (id: string, glyph: ToolGlyph): PlumeThrow => ({ id, kind: { tool: 
 
 /** A turn's tools, as the plume throws them: thrown at these moments into a still. */
 export const THROWS: readonly ScheduledThrow[] = [
-  { at: 0.15, item: tool("t1", "doc") },
-  { at: 0.5, item: tool("t2", "search") },
+  { at: 0.15, item: tool("t1", "attach") },
+  { at: 0.5, item: tool("t2", "computer-use") },
   { at: 0.85, item: tool("t3", "terminal") },
   { at: 1.2, item: { id: "t4", kind: { site: "github.com" } } },
-  { at: 1.45, item: tool("t5", "pencil") },
+  { at: 1.45, item: tool("t5", "review") },
 ];

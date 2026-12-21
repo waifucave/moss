@@ -18,15 +18,7 @@
 /* Her stage tools: one strip, a chip per tool (glyph + the tool's own words), in mixed runs too. */
 .cl-conv-tools__chips { gap: 6px 8px; }
 .cl-conv-chip { font-family: var(--alpha-display); font-size: 13px; font-weight: 550; padding: 2px 10px 2px 8px; border-radius: 14px; background: color-mix(in srgb, var(--moss-color-accent) 14%, var(--moss-color-raised)); border-color: color-mix(in srgb, var(--moss-color-accent) 45%, var(--moss-color-hairline)); }
-.cl-conv-chip::before { content: "✦"; font-size: 12px; }
-.cl-conv-chip[data-tool="set-scene"]::before { content: "🌄"; }
-.cl-conv-chip[data-tool="set-mood"]::before { content: "🎨"; }
-.cl-conv-chip[data-tool="set-expression"]::before { content: "😊"; }
-.cl-conv-chip[data-tool="play-motion"]::before { content: "💃"; }
-.cl-conv-chip[data-tool="toggle-outfit"]::before { content: "👗"; }
-.cl-conv-chip:is([data-tool="pin-note"], [data-tool="unpin-note"])::before { content: "📌"; }
-.cl-conv-chip[data-tool="celebrate"]::before { content: "🎉"; }
-.cl-conv-chip[data-tool="stage-status"]::before { content: "🎭"; }
+.cl-conv-chip .cl-conv-icon { color: var(--moss-color-text); }
 .cl-conv-tools:has(.cl-conv-chip) > .cl-conv-tools__summary > .cl-conv-status { display: none; }
 
 /* The panels as a sheet of hers, shaped like her conversation sheet. */

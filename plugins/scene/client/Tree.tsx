@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import type { SceneDoc, SceneNode } from "../shared/doc";
 import { S } from "./strings";
 
@@ -19,8 +20,12 @@ export function Tree({ doc, selected, onSelect, onToggle, onRemove }: {
       <li key={n.id} role="treeitem" aria-selected={n.id === selected} aria-level={depth + 1}>
         <div className={`moss-scene__row${n.id === selected ? " moss-scene__row--on" : ""}`} style={{ paddingInlineStart: 6 + depth * 14 }}>
           <button type="button" className="moss-scene__name" aria-label={S.select(n.name)} onClick={() => onSelect(n.id)} data-hidden={n.visible ? undefined : ""}>{n.name}</button>
-          <button type="button" className="moss-scene__icon" aria-label={n.visible ? S.hide(n.name) : S.show(n.name)} aria-pressed={!n.visible} onClick={() => onToggle(n)}>{n.visible ? "◉" : "○"}</button>
-          <button type="button" className="moss-scene__icon" aria-label={`${S.remove} ${n.name}`} onClick={() => onRemove(n)}>×</button>
+          <button type="button" className="moss-scene__icon" aria-label={n.visible ? S.hide(n.name) : S.show(n.name)} aria-pressed={!n.visible} onClick={() => onToggle(n)}>
+            <MossIcon name={n.visible ? "eye" : "eye-off"} />
+          </button>
+          <button type="button" className="moss-scene__icon" aria-label={`${S.remove} ${n.name}`} onClick={() => onRemove(n)}>
+            <MossIcon name="close" />
+          </button>
         </div>
         {children.has(n.id) ? <ul role="group">{rows(n.id, depth + 1)}</ul> : null}
       </li>

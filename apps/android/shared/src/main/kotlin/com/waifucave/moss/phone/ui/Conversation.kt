@@ -371,7 +371,8 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
+                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
+                                running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
@@ -891,7 +892,7 @@ private fun ComposerOverlay(
 }
 
 @Composable
-private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
+private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
@@ -900,6 +901,8 @@ private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
         if (nested) Icon(if (open) MossIcon.ChevronDown.vector else MossIcon.ChevronRight.vector,
             if (open) "Collapse actions" else "Show actions", tint = c.secondary)
         else if (action.depth > 0) Spacer(Modifier.width(24.dp))
+        ToolGlyph(remember(action.name) { toolIcon(action.name.orEmpty()) }, running && action.failed == null)
+        Spacer(Modifier.width(6.dp))
         NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
         val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
         Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)

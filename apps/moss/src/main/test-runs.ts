@@ -220,7 +220,7 @@ const SHOW_OPEN_QUESTION = `(async () => {
 })()`;
 
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
-function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
+function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolIcon?: string): string {
   return `(async () => {
     const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
       const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
@@ -234,6 +234,14 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking"): stri
     const line = faces[1].closest('[data-status-line]');
     if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
       throw new Error("Expected one animated indicator and its spoken status");
+    const expected = ${JSON.stringify(toolIcon ?? "")};
+    if (expected) {
+      const svg = line.querySelector("[data-moss-icon]");
+      if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
+        throw new Error("Missing tool icon " + expected);
+      if (expected !== "attach" && !svg.querySelector("[data-tool-motion]")?.getAnimations().length)
+        throw new Error("Missing running cursor for " + expected);
+    }
     const first = faces.map((c) => c.toDataURL());
     const moved = [false, false];
     for (let frame = 0; frame < 5; frame++) {
@@ -648,6 +656,11 @@ export const SCENES: readonly Scene[] = [
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "tool-icons") return [
+    { name: "tool-icons-attach", go: { bot: "fern", panel: false, strip: false, calm: false }, run: turnMotion("Fern", "working", "attach") },
+    { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
+    { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
+  ];
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));

@@ -48,10 +48,10 @@ export function inspectIconControls({ required, art }) {
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
     const name = svg.dataset.mossIcon;
-    const path = svg.querySelector("path");
-    const ink = getComputedStyle(path);
+    const paths = [...svg.querySelectorAll("path")];
+    const ink = getComputedStyle(paths[0]);
     if (Math.abs(r.width - r.height) > 0.01 || svg.viewBox.baseVal.width !== art.grid || svg.viewBox.baseVal.height !== art.grid ||
-        path.getAttribute("d") !== art.paths[name] || parseFloat(ink.strokeWidth) !== art.stroke ||
+        paths.map(path => path.getAttribute("d")).join(" ") !== art.paths[name] || parseFloat(ink.strokeWidth) !== art.stroke ||
         ink.stroke !== ink.color || ink.fill !== "none" || ink.strokeLinecap !== "round" || ink.strokeLinejoin !== "round") {
       throw new Error(`Unexpected drawing in ${name} at ${r.width} x ${r.height}, stroke ${ink.strokeWidth}`);
     }

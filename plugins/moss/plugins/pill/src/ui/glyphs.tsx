@@ -1,5 +1,6 @@
 // The menu and the moving canvas share the kit's paths, scale and pen.
 import { iconArt, MossIcon, type MossIconName, type MossIconProps } from "@waifucave/moss-plugin-sdk/ui";
+import { toolIconNames, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui/tool-icon";
 import type { ToolGlyph } from "../model/plume";
 
 export type PillGlyphName =
@@ -21,11 +22,12 @@ export type PillGlyphName =
   | ToolGlyph;
 
 const glyphs = {
+  ...Object.fromEntries(toolIconNames.map(name => [name, name])) as Record<ToolIconName, ToolIconName>,
   stop: "stop", arrowUp: "arrow-up", mic: "microphone", ellipsis: "more", expand: "expand",
   hand: "hand", question: "question", link: "link", warning: "warning", check: "check", xmark: "close",
   chevronLeft: "chevron-left", chevronDown: "chevron-down", open: "open", spinner: "spinner",
-  terminal: "terminal", doc: "file-text", pencil: "pencil", search: "search", globe: "browser",
-  people: "people", checklist: "list", box: "cube", sparkle: "spark", tools: "tools",
+  doc: "file-text", pencil: "pencil", search: "search", globe: "browser",
+  people: "people", box: "cube", sparkle: "spark",
 } as const satisfies Record<PillGlyphName, MossIconName>;
 
 interface Shape { d: string; stroke: number }

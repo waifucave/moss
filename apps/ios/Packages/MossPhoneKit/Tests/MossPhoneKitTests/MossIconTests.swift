@@ -41,4 +41,42 @@ final class MossIconTests: XCTestCase {
             }
         }
     }
+
+    func testToolsGroupByPurposeAndMotionChangesOnlyThePartInsideTheScreen() {
+        for name in ["Read", "mcp__Read", "Bash", "edit", "git status"] {
+            XCTAssertEqual(MossIcon.tool(named: name), .terminal)
+        }
+        for name in ["Browser", "ComputerV2", "mcp__moss__computer_v2__script", "mcp__opensky__click"] {
+            XCTAssertEqual(MossIcon.tool(named: name), .computerUse)
+        }
+        XCTAssertEqual(MossIcon.tool(named: "attach_environment"), .attach)
+        XCTAssertEqual(MossIcon.tool(named: "mcp__notes__Read"), .plugin)
+        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 400).opacity, 0.12, accuracy: 0.001)
+        XCTAssertLessThan(ToolPose.sample(MossToolData.terminal, at: 1150).length, 0.2)
+        XCTAssertLessThan(ToolPose.sample(MossToolData.pointer, at: 700).x, -2)
+        XCTAssertEqual(ToolPose.sample(MossToolData.pointer, at: Double(MossToolData.duration)).y, 0)
+    }
+
+    func testOnlyLiveToolActivityChangesTheSingleTurnIndicator() {
+        let session = SampleData.sessions[0]
+        let model = ConversationModel(source: .session(session), client: FakeEngineClient(scenario: .idle))
+        func activity(_ id: String, _ icon: MossIcon?) {
+            model.apply(.toolActivity(subject: session.id, callId: id, icon: icon))
+        }
+        activity("past", .terminal)
+        XCTAssertNil(model.activeTool)
+        model.apply(.statusLine(subject: session.id, line: "Working"))
+        activity("one", .terminal)
+        activity("two", .computerUse)
+        model.apply(.toolActivity(subject: "another", callId: "two", icon: nil))
+        XCTAssertEqual(model.activeTool, .computerUse)
+        activity("two", nil)
+        XCTAssertEqual(model.activeTool, .terminal)
+        activity("three", .attach)
+        activity("one", nil)
+        XCTAssertEqual(model.activeTool, .attach)
+        model.apply(.statusLine(subject: session.id, line: nil))
+        XCTAssertNil(model.activeTool)
+        XCTAssertTrue(model.messages.isEmpty)
+    }
 }

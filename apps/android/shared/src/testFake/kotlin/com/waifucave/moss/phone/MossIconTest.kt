@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.VectorPath
 import com.waifucave.moss.phone.ui.MossIcon
+import com.waifucave.moss.phone.ui.MossToolData
+import com.waifucave.moss.phone.ui.toolIcon
+import com.waifucave.moss.phone.ui.toolPose
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +18,22 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class MossIconTest {
+    @Test fun toolSetsUseTheSameDrawingForHostAndBridgedNames() {
+        for (name in listOf("Read", "mcp__Read", "edit", "Bash", "git status"))
+            assertEquals(name, MossIcon.Terminal, toolIcon(name))
+        for (name in listOf("Browser", "mcp__moss__Browser", "mcp__moss__computer_v2__script", "mcp__opensky__click"))
+            assertEquals(name, MossIcon.ComputerUse, toolIcon(name))
+        assertEquals(MossIcon.Attach, toolIcon("attach_environment"))
+        assertEquals(MossIcon.Plugin, toolIcon("mcp__notes__Read"))
+    }
+
+    @Test fun pointerMovesHomeAndTerminalRevealsItsCursorInSteps() {
+        assertEquals(.12f, toolPose(MossToolData.terminal, 400f).opacity, .001f)
+        assertTrue(toolPose(MossToolData.terminal, 1150f).length < .2f)
+        assertTrue(toolPose(MossToolData.pointer, 700f).x < -2f)
+        assertEquals(0f, toolPose(MossToolData.pointer, MossToolData.DURATION.toFloat()).y, 0f)
+    }
+
     @Test fun everyVectorUsesTheKitPathAndStroke() {
         val file = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "packages/plugin-sdk/src/ui/icons/icons.json") }.first { it.isFile }

@@ -29,8 +29,10 @@ describe("the conversation stylesheet", () => {
     expect(sentence?.declarations.find(d => d.property === "mask-image")?.value).toContain("linear-gradient(to right");
   });
 
-  test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
-    const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
+  test("the one-line summary shows the tool set and leaves the extra hint and result to themes", () => {
+    const mark = parseCss(css).find(r => r.prelude.trim() === ".cl-conv-tools__icon");
+    expect(mark?.declarations.find(d => d.property === "display")?.value).toBe("inline-flex");
+    const rule = /\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);
   });
 

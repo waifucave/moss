@@ -1618,9 +1618,7 @@
 
 /* Tool runs. */
 
-/* A run reads as one quiet line, the way the rest of the window is quiet: the summary in muted text
-   with the chevron after it, and a status mark only when the run needs a look (still going, held,
-   failed, cut off). A click opens the calls below it. */
+/* One quiet line per run. A running terminal or pointer carries its own status. */
 .cl-conv-tools {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-body);
@@ -1628,11 +1626,6 @@
 
 .cl-conv-tools[data-status="succeeded"] .cl-conv-tools__summary > .cl-conv-status {
   display: none;
-}
-
-/* With no status mark before the line, what sits under it lines up with the line itself. */
-.cl-conv-tools[data-status="succeeded"] .cl-conv-tools__diffs {
-  margin-left: 0;
 }
 
 .cl-conv-tools__summary {
@@ -1655,9 +1648,16 @@
   color: var(--moss-color-text);
 }
 
-/* What a theme can show of a run as a card: its kind's icon, one call's hint and its result in a few words. The stock
-   look is the one line, so they stay hidden here. */
-.cl-conv-tools__icon,
+.cl-conv-tools__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* A theme can add the hint and result to a run. */
 .cl-conv-tools__detail,
 .cl-conv-tools__meta {
   display: none;
@@ -1732,6 +1732,11 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.cl-conv-call__icon {
+  display: inline-flex;
+  flex: none;
 }
 
 .cl-conv-call__name {

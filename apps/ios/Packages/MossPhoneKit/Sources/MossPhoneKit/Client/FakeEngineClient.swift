@@ -20,6 +20,7 @@ public actor FakeEngineClient: EngineClient {
         case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
+        case toolActivity
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -236,6 +237,13 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .toolActivity:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [ChatMessage(id: "tool-web", role: .user, text: "Check when the library opens on Saturday.", at: SampleData.ago(40))]
+            conversations["c1"] = [ChatMessage(id: "tool-read", role: .user, text: "Find the settings view and check its tests.", at: SampleData.ago(40))]
+            statusLines["s_alpha"] = "Using the browser"
+            statusLines["c1"] = "Reading a file"
         case .midTurn:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             statusLines["s_alpha"] = "Alpha is working"
@@ -1354,7 +1362,13 @@ public actor FakeEngineClient: EngineClient {
     private func add(_ id: UUID, _ c: AsyncStream<EngineEvent>.Continuation) {
         continuations[id] = c
         // What is true right now, so a subscriber that joins mid-turn still shows it.
-        for (subject, line) in statusLines { c.yield(.statusLine(subject: subject, line: line)) }
+        for (subject, line) in statusLines {
+            c.yield(.statusLine(subject: subject, line: line))
+            if scenario == .toolActivity {
+                let name = subject == "s_alpha" ? "mcp__moss__Browser" : "Read"
+                c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
+            }
+        }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
