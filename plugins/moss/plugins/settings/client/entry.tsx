@@ -13,7 +13,7 @@ import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@wai
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
-import { APPEARANCE_KEYS, NOTIFICATION_KEYS, settingKey } from "./keys";
+import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
@@ -223,10 +223,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   useEffect(() => {
     if (section !== "keys" || core === undefined || loaded === undefined) return;
     let live = true;
-    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string }[] }>;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; secret?: string }[] }>;
     void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
       const connected = a.state === "signed-in";
-      return { id: `${p.id}#${a.index}`, name: plain(p.name), method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+      // A plugin with several sign-ins (Conversation's live-source keys) names each row by its secret,
+      // or every row would read alike and none could be found by its source's name.
+      const pluginName = plain(p.name);
+      const name = (r.auth?.length ?? 0) > 1 && a.secret ? `${pluginName} · ${secretName(a.secret)}` : pluginName;
+      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);

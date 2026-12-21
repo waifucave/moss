@@ -29,6 +29,8 @@ import { ReplyLibrary } from "./openui/Block";
 import { library } from "./openui/library";
 import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
+import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
+import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
@@ -289,9 +291,33 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [core, props.session],
   );
 
+  // Live refresh for the coding widgets whose source the person has given a key for in Settings
+  // (this plugin's `auth` entries): read once which keys are saved here, and only those kinds get a
+  // lookup, which calls the host half (`liveFeed`); the key itself never enters this window. A kind
+  // with no key saved keeps the agent refresh ("Ask for update") it has today.
+  const [liveFeeds, setLiveFeeds] = useState<Partial<Record<Feed, LiveLookup>> | undefined>(undefined);
+  useEffect(() => {
+    if (core === undefined || archived || api.host === undefined) return;
+    let live = true;
+    void (core.call as (m: string, p: unknown) => Promise<{ auth?: { secret?: string; state: string }[] }>)("plugin.auth.list", { id: "moss/conversation" }).then((r) => {
+      if (!live) return;
+      const feeds: Partial<Record<Feed, LiveLookup>> = {};
+      for (const a of r.auth ?? []) {
+        if (a.state !== "signed-in" || a.secret === undefined) continue;
+        const kind = liveKindOfSecret(a.secret);
+        if (kind === undefined) continue;
+        feeds[kind as Feed] = (subject, widgetProps) =>
+          api.host.call<Snapshot>("liveFeed", { kind, subject, props: widgetProps }, { timeoutMs: 30_000 });
+      }
+      setLiveFeeds(feeds);
+    }, () => undefined);
+    return () => { live = false; };
+  }, [api, core, archived]);
+
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
+     <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
@@ -349,6 +375,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       )}
       </div>
      </TurnLiveContext.Provider>
+     </SettingsFeed.Provider>
      </ReplyLibrary.Provider>
     </SpotHints.Provider>
   );
