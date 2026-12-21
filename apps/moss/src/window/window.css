@@ -580,12 +580,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 .conversation[data-floating] .composer__box {
   --cl-solid: var(--surface);
-  border-color: transparent;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 9%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  --cl-glass-plane: var(--bg);
+  border-color: var(--line);
+  box-shadow: none;
   background: var(--cl-material-fill);
   backdrop-filter: var(--cl-material-filter);
-  will-change: backdrop-filter;
 }
+.conversation[data-floating]:not(:has(.card)) .composer__box { will-change: backdrop-filter; }
 .conversation[data-floating]:has(.card) {
   --cl-underlap: 0px;
   --cl-edge-display: none;

@@ -1,3 +1,9 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
 // Chromium on the gallery runner has no desktop material. Supply one simulated
 // backing behind the window. The two samples in the log scroll with its rows.
 const wallpaper = `
@@ -22,8 +28,8 @@ const wallpaper = `
 
 // Both treatments use the same material. Only this gallery changes its inputs.
 const quiet = `
-  :root { --cl-desktop-share: 60%; --cl-bar-colour: 1.4; --cl-input-colour: 1.05 }
-  .conversation, .cl-window { --cl-control-weight: 74% !important; --cl-bar-cover: 96% !important }
+  :root { --cl-side-cover: 61%; --cl-bar-colour: 1.4; --cl-input-colour: 1.05 }
+  .conversation, .cl-window { --cl-control-weight: 74% !important; --cl-bar-cover: 96% !important; --cl-input-contrast: .874 !important }
 `;
 
 function placeSamples() {
@@ -33,6 +39,7 @@ function placeSamples() {
   const side = document.querySelector('[data-moss-material="sidebar"]');
   if (!side?.closest("[data-translucent]")) throw new Error("Missing window material");
   const log = document.querySelector(".messages, .cl-conv__viewport");
+  log.scrollTop = 850;
   const rows = [...log.querySelectorAll(".messages > .bubble-row, .cl-conv__column > .cl-conv__unit")];
   const sample = before => {
     const el = document.createElement("div");
@@ -69,7 +76,7 @@ function checkSamples() {
 
 // Read the finished pixels over the coral swatches and at the sidebar margin.
 // Use a small median patch so an icon or a single glyph can't pass the check.
-async function chroma({ data, points }) {
+async function readPatches({ data, points, brightness }) {
   const img = new Image();
   img.src = "data:image/png;base64," + data;
   await img.decode();
@@ -82,7 +89,7 @@ async function chroma({ data, points }) {
     const values = [];
     for (let i = 0; i < pixels.length; i += 4) {
       const rgb = pixels.subarray(i, i + 3);
-      values.push(Math.max(...rgb) - Math.min(...rgb));
+      values.push(brightness ? Math.round((rgb[0] + rgb[1] + rgb[2]) / 3) : Math.max(...rgb) - Math.min(...rgb));
     }
     return values.sort((a, b) => a - b)[60];
   });
@@ -105,7 +112,7 @@ export async function compareMaterials(browser, page, app, theme, capture) {
       scroll = info.scroll;
       const png = await capture(`material--${app}-${look}.png`);
       pair.push(png);
-      colour.push(await page.evaluate(chroma, { data: png.toString("base64"), points: info.points }));
+      colour.push(await page.evaluate(readPatches, { data: png.toString("base64"), points: info.points }));
     }
     const label = app === "bot" ? "MOSS" : "MOSS Code";
     await board.setContent(`<!doctype html><meta name="color-scheme" content="light dark">
@@ -126,5 +133,104 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     await board.close();
     await sheet.evaluate(el => el.remove());
     await page.evaluate(() => document.querySelectorAll(".garden-palette").forEach(el => el.remove()));
+  }
+}
+
+// With the same ground behind each surface, compare rendered neutral levels.
+// The blank log is only a measuring fixture. No test paint enters the film.
+export async function checkRest(page, name) {
+  const box = await page.evaluate(() => {
+    const field = document.querySelector('[data-moss-material="composer"]');
+    const bar = document.querySelector('[data-moss-material="bar"]');
+    const sidebar = document.querySelector('[data-moss-material="sidebar"]');
+    if ([field, bar, sidebar].some(el => !el)) throw new Error("Missing material surface");
+    if ([getComputedStyle(field), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
+      throw new Error("Composer casts a shadow");
+    }
+    const points = [bar, field, sidebar].map(el => {
+      const r = el.getBoundingClientRect();
+      return [r.left + (el === sidebar ? 6 : r.width * .72), r.top + r.height / 2];
+    });
+    return { points, ground: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
+  });
+  const hide = await page.addStyleTag({ content: `
+    .messages > *, .cl-conv__column > * { visibility: hidden !important }
+    html, body { background: ${box.ground} !important }
+  ` });
+  try {
+    const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+    const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
+    console.log(`MATERIAL_REST ${name} bar/input/sidebar ${levels.join("/")}`);
+    if (Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+  } finally {
+    await hide.evaluate(el => el.remove());
+  }
+}
+
+// A normal transcript in two live windows. Step the real scroll containers
+// together, taking one Chromium frame per position. Playback is for visual
+// comparison only. The separate real-time scroll and GPU samples stay live.
+export async function scrollFilm(browser, site, out, app, theme, capture) {
+  const page = await browser.newPage({ viewport: { width: 1920, height: 840 },
+    colorScheme: theme, locale: "en-US", timezoneId: "UTC", reducedMotion: "reduce" });
+  const dir = mkdtempSync(join(tmpdir(), "material-scroll-"));
+  const file = `material--${app}-scroll.mp4`;
+  const target = join(out, theme, file);
+  const still = `material--${app}-text.png`;
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  try {
+    await page.goto(pathToFileURL(join(site, `scroll-${app}.html`)).href);
+    const frames = page.mainFrame().childFrames();
+    if (frames.length !== 2) throw new Error("Missing scroll comparison window");
+    await Promise.all(frames.map(async (frame, i) => {
+      await frame.addStyleTag({ content: wallpaper + (i ? quiet : "") });
+      await frame.waitForFunction(() => {
+        const log = document.querySelector(".messages, .cl-conv__viewport");
+        return log?.scrollHeight > 3200 && document.querySelector(".cl-conversation-edge")?.offsetHeight > 36;
+      });
+      await frame.evaluate(async () => { await document.fonts.ready; });
+    }));
+    const fps = 30, count = 10 * fps;
+    let both = 0;
+    for (let n = 0; n < count; n++) {
+      // Glide down, rest, then scroll back to the same point.
+      const t = Math.max(0, Math.min(1, (n / fps - .5) / 9));
+      const y = Math.round(120 + 470 * (1 - Math.cos(2 * Math.PI * t)));
+      const samples = await Promise.all(frames.map(frame => frame.evaluate(top => {
+        const log = document.querySelector(".messages, .cl-conv__viewport");
+        log.scrollTop = top;
+        const bar = document.querySelector('[data-moss-material="bar"]').getBoundingClientRect();
+        const field = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
+        const rows = [...log.querySelectorAll(".bubble, .cl-conv-user__bubble, .cl-conv-md")].map(el => el.getBoundingClientRect());
+        const crosses = y => rows.some(r => r.top < y && r.bottom > y);
+        return { y: log.scrollTop, crossing: crosses(bar.bottom) && crosses(field.top) };
+      }, y)));
+      if (samples.some(s => s.y !== y)) throw new Error("Unexpected scroll offset at " + n);
+      const png = await page.screenshot({ caret: "hide" });
+      writeFileSync(join(dir, n + ".png"), png);
+      if (samples.every(s => s.crossing)) {
+        if (!both) writeFileSync(join(out, theme, still), png);
+        both++;
+      }
+    }
+    if (!both || errors.length) throw new Error("Transcript crossing: " + JSON.stringify({ both, errors }));
+    await capture(still, readFileSync(join(out, theme, still)));
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(fps), "-i", join(dir, "%d.png"),
+      "-c:v", "libx264", "-crf", "15", "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", target]);
+    const measured = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0",
+      "-show_entries", "stream=width,height,nb_read_frames,duration", "-of", "json", target], { encoding: "utf8" })).streams[0];
+    console.log(`MATERIAL_FILM ${app} ${theme} ${both} simultaneous crossings ${JSON.stringify(measured)}`);
+    if (Number(measured.nb_read_frames) !== count || measured.width !== 1920 || measured.height !== 840) throw new Error("Incomplete comparison movie");
+    await capture(file, readFileSync(target));
+    // Decode the finished file at three positions for visual review.
+    const filmstrip = `material--${app}-frames.png`;
+    const preview = join(out, theme, filmstrip);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", target, "-vf",
+      "select='eq(n,24)+eq(n,78)+eq(n,141)',scale=1120:-2,tile=1x3", "-frames:v", "1", "-update", "1", preview]);
+    await capture(filmstrip, readFileSync(preview));
+  } finally {
+    await page.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 }

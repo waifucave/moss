@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { compareMaterials } from "./material-comparison.mjs";
+import { checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
 import { ownsPosition } from "./shard.mjs";
 
 const baseline = `
@@ -106,12 +106,12 @@ export async function chromePictures(browser, site, out, shard) {
     await log.evaluate(el => { el.scrollTop = 850; });
     mkdirSync(join(out, theme), { recursive: true });
     const capture = async (file, source = page) => {
-      const png = await source.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
-      console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
-      const data = png.toString("base64");
+      const bytes = Buffer.isBuffer(source) ? source : await source.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
+      console.log(`@@BEGIN chrome ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+      const data = bytes.toString("base64");
       for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
       console.log(`@@END chrome ${theme}_${file}`);
-      return png;
+      return bytes;
     };
     if (app === "bot") {
       await log.evaluate(el => { el.scrollTop = 0; });
@@ -189,7 +189,6 @@ export async function chromePictures(browser, site, out, shard) {
         await pauseFaces(false);
       }
     }
-    await compareMaterials(browser, page, app, theme, capture);
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
@@ -208,8 +207,17 @@ export async function chromePictures(browser, site, out, shard) {
         document.querySelector(".cl-conversation-edge").offsetHeight === 0;
     });
     if (!solid) throw new Error(`${name}: increased contrast still has a backdrop`);
-    if (errors.length) throw new Error(`${name}: ${errors.join(", ")}`);
+    await page.emulateMedia({ colorScheme: theme, contrast: "no-preference" });
+    for (const check of [
+      () => checkRest(page, name),
+      () => compareMaterials(browser, page, app, theme, capture),
+      () => scrollFilm(browser, site, out, app, theme, capture),
+    ]) {
+      // Keep every piece of evidence even if one of the comparisons fails.
+      try { await check(); } catch (error) { errors.push(error.stack ?? String(error)); }
+    }
     await page.close();
+    if (errors.length) throw new Error(`${name}: ${errors.join(", ")}`);
   }
   await session.detach();
 }

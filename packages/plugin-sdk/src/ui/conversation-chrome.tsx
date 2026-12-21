@@ -8,10 +8,12 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
     "--cl-reading-width": "728px",
     "--cl-input-width": "768px",
     // The title filter keeps the trace within eight levels even over dark bubbles.
-    "--cl-bar-cover": weight === "thin" ? "97%" : "90%",
+    "--cl-bar-cover": weight === "thin" ? "97%" : "95%",
     "--cl-bar-softness": weight === "thin" ? "20px" : "26px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
     "--cl-control-weight": weight === "thin" ? "74%" : "52%",
+    // Equal neutral lift on the shared plane: (1 - cover) × (1 - contrast).
+    "--cl-input-contrast": weight === "thin" ? ".905" : ".915",
   } as CSSProperties;
 }
 
@@ -35,7 +37,6 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       lastBottom = bottom;
       pane.style.setProperty("--cl-input-bottom", bottom + "px");
       last = height;
-      pane.style.setProperty("--cl-dock-height", height + "px");
       onResize?.();
     };
     measure();
@@ -43,20 +44,13 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     observer.observe(dock, { box: "border-box" });
     return () => {
       observer.disconnect();
-      pane.style.removeProperty("--cl-dock-height");
       pane.style.removeProperty("--cl-input-bottom");
     };
   }, [enabled, onResize]);
   return ref;
 }
 
-/** Soften the transcript itself at the dock. The mask varies the blur only,
- * leaving the message colours intact and the jump button clear of the edge. */
+/** An empty, non-interactive layer at the edge of a floating input. */
 export function ConversationEdge() {
-  return <div aria-hidden="true" className="cl-conversation-edge" style={{
-    display: "var(--cl-edge-display, none)", flex: "none", pointerEvents: "none", position: "relative",
-    height: "calc(var(--cl-dock-height, 0px) + 8px)", marginTop: "-8px", marginBottom: "calc(0px - var(--cl-dock-height, 0px))",
-    backdropFilter: "blur(14px)",
-    maskImage: "linear-gradient(transparent, black 18px)",
-  }} />;
+  return <div aria-hidden="true" className="cl-conversation-edge" />;
 }

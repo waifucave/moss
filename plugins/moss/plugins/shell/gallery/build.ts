@@ -72,6 +72,14 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
     writeFileSync(join(outdir, `chrome-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
       ${chrome}<style>html,body,#root {height:100%;margin:0;overflow:hidden} * {animation:none!important;transition:none!important}</style>
       <div id="root"></div><script src="plugin-icons.js"></script><script src="chrome-preview.js"></script>`);
+    writeFileSync(join(outdir, `scroll-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      <style>
+        body { margin: 0; display: flex; padding: 0 16px 16px; gap: 16px; font: 16px system-ui; background: light-dark(#e9e9eb,#090909) }
+        section { flex: 1; min-width: 0 } header { display: flex; justify-content: space-between; align-items: center; height: 56px }
+        span { opacity: .7; font-size: 14px } iframe { display: block; width: 100%; height: calc(100vh - 72px); border: none; border-radius: 14px; color-scheme: light dark }
+      </style>` + ["A · More colour", "B · Neutral"].map(label => `<section><header><b>${label}</b>
+      <span>${app === "bot" ? "MOSS" : "MOSS Code"} · Simulated desktop</span></header>
+      <iframe src="chrome-${app}.html" title="${label}"></iframe></section>`).join(""));
     const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css",
       "plugins/moss/plugins/settings/client/styles.css", "apps/moss/src/window/parts.css"] :
       ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
