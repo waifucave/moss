@@ -211,7 +211,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
 
   const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
   point("settings list: reading environment settings");
-  const ui = await quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>);
+  const ui = await quiet(() => during("settings list: UI choices", () => s.call("ui.settings", {}) as Promise<UiSettings>));
   await yieldTurn();
   const pluginUi = await quiet(async () => s.appearance
     ? { plugins: blocking("settings list: themes and languages", s.appearance) }
@@ -228,7 +228,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }
 
   // ---- Keys
-  for (const k of (await quiet(() => s.storedKeys(failed))) ?? []) {
+  for (const k of (await quiet(() => during("settings list: saved sign-in states", () => s.storedKeys(failed)))) ?? []) {
     put({ id: `key:${k.pluginId}#${k.index}`, section: "keys", title: cut(k.name, 200), help: "Replace the key, or remove it. A key is never shown again.", apps: BOTH, kind: "secret", set: true, belongs: "person", rule: "open" }, async (value) => {
       if (value === null) await s.call("plugin.auth.signOut", { id: k.pluginId, index: k.index });
       else await s.call("plugin.auth.signIn", { id: k.pluginId, index: k.index, key: value });
@@ -289,7 +289,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
 
   // ---- Phone notifications, owned by this environment.
   await yieldTurn();
-  const bots = (await quiet(() => s.botsHere())) ?? [];
+  const bots = (await quiet(() => during("settings list: local bots", () => s.botsHere()))) ?? [];
   if (state.alerts && !state.alerts.ready) {
     put({ id: "push.setup", section: "notifications", title: "Notifications need a set-up step", apps: BOTH,
       kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });

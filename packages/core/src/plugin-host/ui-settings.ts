@@ -8,6 +8,7 @@
 //   which isn't on main: refused with why, so nothing uncleaned reaches the user's layer.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorCode, queuedText, queueFileWrite } from "../file-writes";
 import { isValueForToken } from "@waifucave/moss-plugin-sdk";
@@ -26,6 +27,14 @@ export function readUiSettings(home: string): UiSettings {
     // A change not yet on disk is read from its queued text (`file-writes.ts`).
     const queued = queuedText(uiSettingsFile(home));
     const text = queued === undefined ? readFileSync(uiSettingsFile(home), "utf8") : queued.text;
+    return parseUiSettings(text);
+  } catch {
+    return EMPTY;
+  }
+}
+
+function parseUiSettings(text: string | Uint8Array | undefined): UiSettings {
+  try {
     if (text === undefined) return EMPTY;
     const parsed = UiSettings.safeParse(JSON.parse(typeof text === "string" ? text : Buffer.from(text).toString("utf8")));
     return parsed.success ? parsed.data : EMPTY;
@@ -36,8 +45,18 @@ export function readUiSettings(home: string): UiSettings {
 
 export function uiSettingsMethods(o: { home: string; emit?: (event: { type: string; [key: string]: unknown }) => void }): Record<string, MethodHandler> {
   const M = APP_METHODS;
+  // A concurrent ui.set can finish even before a cold disk read answers.
+  // An older read must never replace that change in the window.
+  let latest: UiSettings | undefined;
   return {
-    [M.uiSettings.name]: handler(M.uiSettings, () => readUiSettings(o.home)),
+    [M.uiSettings.name]: handler(M.uiSettings, async () => {
+      const file = uiSettingsFile(o.home);
+      const queued = queuedText(file);
+      if (queued !== undefined) return parseUiSettings(queued.text);
+      const before = latest;
+      const text = await readFile(file, "utf8").catch(() => undefined);
+      return latest !== before && latest !== undefined ? latest : parseUiSettings(text);
+    }),
     [M.uiSet.name]: handler(M.uiSet, async ({ patch }, ctx) => {
       const c = ctx.caller;
       const fromMoss = c.kind === "plugin" && (c.pluginId === "moss" || c.pluginId.startsWith("moss/"));
@@ -61,6 +80,7 @@ export function uiSettingsMethods(o: { home: string; emit?: (event: { type: stri
       const written = queueFileWrite(file, `${JSON.stringify(next, null, 2)}\n`, {
         tmp: (p) => `${p}.tmp-${process.pid}-${randomUUID()}`, mode: 0o600, dirMode: 0o700, what: "UI settings",
       });
+      latest = next;
       o.emit?.({ type: APP_EVENTS.uiSettingsChanged.type, settings: next });
       try {
         await written;
