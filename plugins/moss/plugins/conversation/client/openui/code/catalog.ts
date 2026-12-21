@@ -63,7 +63,7 @@ const learning = [
 ];
 const Picture = part("Picture", "File name of a local Markdown image in this same reply, alternative text and optional public source.", { file: text, alt: text, source: opt });
 const media = [
-  part("Gallery", "One image, grid or swipeable carousel. Include local Markdown images outside this fence so previews are available.", { pictures: z.array(Picture.ref), mode: z.enum(["grid","carousel"]).optional() }),
+  part("Gallery", "One image, grid or swipeable carousel. Use local Markdown images with absolute or ~/ paths outside this fence for host previews.", { pictures: z.array(Picture.ref), mode: z.enum(["grid","carousel"]).optional() }),
   part("Entity", "Expandable details, optional link and icon.", { title: text, detail: text, url: opt, icon: z.enum(["place","person","event","package","book","code"]).optional() }),
   part("Pronounce", "Speak a disambiguating phrase using an installed local voice. Include language tag and written cue.", { phrase: text, language: text, cue: text }),
   part("Video", "Local file player with chapter offsets in seconds. External source opens separately.", { title: text, source: opt, seconds: z.array(number).optional(), transcript: opt }),
@@ -72,6 +72,9 @@ const Pin = part("Pin", "Place with coordinates and optional address or hours.",
 const Reading = part("Reading", "Timestamped status or forecast. Use ISO dates with offsets for tracking scans.", { when: text, status: text, detail: opt });
 const origin = { asOf: text, source: opt };
 const connected = [
+  part("Reservation", "Review restaurant availability for one date and party. Use YYYY-MM-DD. Each Item is a known time with a direct booking page. Changing criteria requires a fresh lookup.", {
+    title: text, date: text, party: number, slots: z.array(Item.ref), ...origin,
+  }),
   part("Clock", "Compare live local times in IANA zones. Supply an ISO instant with offset for a fixed comparison.", { zones: strings, instant: opt }),
   part("Exchange", "Local two-way currency converter. Rate is target per one base.", { base: text, target: text, rate: number, ...origin }),
   part("Stock", "Quote history with elapsed x, price y and dated point labels. Include exchange and currency.", { title: text, prices: z.array(Point.ref), ...origin }),

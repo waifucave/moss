@@ -211,3 +211,22 @@ test.each(["coding", "agent", "bot", "side-thread"])("session kind %s selects it
   expect(!!screen.queryByRole("checkbox")).toBe(kind === "coding");
   expect(!!document.querySelector(".cl-conv-code")).toBe(kind !== "coding");
 });
+
+import { SettingsFeed } from "../client/openui/code/connected";
+
+test("a refreshed restaurant list withdraws a lost time, changing the date requires new availability", async () => {
+  const send = mock((_text: string) => {});
+  const feed = async () => ({ asOf: "12:02", fields: { title: "Cafe", date: "2027-01-08", party: 2, slots: [] } });
+  render(<SettingsFeed.Provider value={feed}><ReplyLibrary.Provider value={codeLibrary}>
+    <MarkdownText text={openuiBlock('root = Card([Reservation("Cafe","2027-01-08",2,[Item("19:30","Terrace")],"12:00")])')} renderFence={openUIFence} onAction={send} />
+  </ReplyLibrary.Provider></SettingsFeed.Provider>);
+  fireEvent.click(screen.getByText("19:30"));
+  expect(screen.getByText("No reservation made")).toBeTruthy();
+  fireEvent.click(screen.getByText("Refresh"));
+  await act(() => settle());
+  expect(screen.getByText(/no longer listed/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-01-09" } });
+  expect(send).not.toHaveBeenCalled();
+  press(screen.getByText("Check availability"));
+  expect(send.mock.calls[0]?.[0]).toContain("2027-01-09 for 2 guests");
+});

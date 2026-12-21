@@ -563,7 +563,7 @@ export async function run(ctx: Ctx): Promise<void> {
       writeFileSync(join(web, tone + ".png"), readFileSync(join(import.meta.dir, "../build/Icon.icon/Assets/icon-" + tone + ".png")));
     }
     table.push(...codeReplies.map(({ key, phrase, title, program }) => ({
-      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](light.png) ![Dark](dark.png)" : ""),
+      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](~/work/web-app/light.png) ![Dark](~/work/web-app/dark.png)" : ""),
     })));
   }
   table.push(sizes, budget, ...replyExamples.map(({ phrase, title, program }) => ({ phrase, title, reply: replyFence(program) })));

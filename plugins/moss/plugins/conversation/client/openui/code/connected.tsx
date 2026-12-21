@@ -8,7 +8,7 @@ import { Coordinates } from "./plots";
 // Lookups travel through the session's ordinary agent tools. A future host
 // integration may resolve account-backed data using settings on its side.
 // Only display data, never credentials, crosses this boundary.
-type Feed = "Stock" | "Exchange" | "Weather" | "Scoreboard" | "Tracking" | "Places" | "Route" | "Offers";
+type Feed = "Reservation" | "Stock" | "Exchange" | "Weather" | "Scoreboard" | "Tracking" | "Places" | "Route" | "Offers";
 export type Snapshot = { asOf: string; source?: string; fields: Record<string, unknown> };
 export const SettingsFeed = createContext<((kind: Feed, subject: string, signal: AbortSignal) => Promise<Snapshot>) | undefined>(undefined);
 
@@ -16,16 +16,21 @@ function snapshot(kind: Feed, body: (p: Record<string, unknown>) => ReactNode) {
   return function SnapshotView({ props }: RenderProps) {
     const { live } = useContext(BlockContext);
     const lookup = useContext(SettingsFeed);
-    const subject = [props.kind, props.title, props.place, props.home, props.away, props.base, props.target].map(words).filter(Boolean).join(" · ") ||
+    const subject = [props.kind, props.title, props.place, props.home, props.away, props.base, props.target, props.date, props.party].map(words).filter(Boolean).join(" · ") ||
       entries(props.pins).map(p => words(p.title)).join(", ");
+    return <SnapshotBody key={subject} subject={subject} props={props} lookup={lookup} live={live} />;
+  };
+  function SnapshotBody({ subject, props, lookup, live }: {
+    subject: string; props: RenderProps["props"]; lookup: React.ContextType<typeof SettingsFeed>; live: boolean;
+  }) {
     const [request, start] = useState<AbortController>();
     const [latest, set] = useState<{ subject: string; data: Snapshot }>();
     const [failed, fail] = useState(false);
-    useEffect(() => () => request?.abort(), [request, subject, lookup]);
+    useEffect(() => () => request?.abort(), [request]);
     const data = latest?.subject === subject ? latest.data : undefined;
     const values = data ? { ...data.fields, source: data.source, asOf: data.asOf } : props;
     return <div className={group}>
-      <div key={words(values.asOf) + subject} className={group}>{body(values)}</div>
+      <div className={group}>{body(values)}</div>
       <div className={row}>
         <small>{failed ? "Refresh failed · " : ""}Snapshot · {words(values.asOf) || "Time unknown"}</small>
         <Source url={values.source} />
@@ -34,7 +39,7 @@ function snapshot(kind: Feed, body: (p: Record<string, unknown>) => ReactNode) {
             const controller = new AbortController();
             start(controller);
             fail(false);
-            lookup(kind, subject, controller.signal).then(result => {
+            Promise.resolve().then(() => lookup(kind, subject, controller.signal)).then(result => {
               if (!controller.signal.aborted) set({ subject, data: result });
             }, () => { if (!controller.signal.aborted) fail(true); }).finally(() => {
               if (!controller.signal.aborted) start(undefined);
@@ -163,7 +168,38 @@ function Places({ pins }: Record<string, unknown>) {
   </>;
 }
 
+function Reservation(p: Record<string, unknown>) {
+  const { live } = useContext(BlockContext);
+  const [day, changeDay] = useState(words(p.date));
+  const [party, changeParty] = useState(words(p.party));
+  const [choice, choose] = useState("");
+  const same = day === p.date && Number(party) === p.party;
+  const slots = same ? entries(p.slots) : [];
+  const selected = slots.find(s => s.title === choice);
+  const valid = day && Number.isInteger(Number(party)) && Number(party) > 0;
+  return <>
+    <strong>{words(p.title)}</strong>
+    <div className="cl-code-grid">
+      <label>Date<input className={input} type="date" disabled={live} value={day} onChange={e => { changeDay(e.target.value); choose(""); }} /></label>
+      <label>Guests<input className={input} type="number" min={1} disabled={live} value={party} onChange={e => { changeParty(e.target.value); choose(""); }} /></label>
+    </div>
+    {same ? <div className={row}>
+      {!slots.length && "No confirmed times"}
+      {slots.map((s, i) => <button key={i} type="button" className={button} disabled={live}
+        aria-pressed={choice === s.title} onClick={() => choose(words(s.title))}>{words(s.title)}</button>)}
+    </div> : <div className={row}>
+      <Ask label="Check availability" message={valid ? "Check public availability at " + words(p.title) + " on " + day + " for " + party + " guests. Do not book." : ""} />
+    </div>}
+    {choice && same && (selected ? <div className={row}>
+      <output>{choice} · {words(selected.summary)}</output>
+      <Source url={selected.url}>Review on site</Source>
+      <small>No reservation made</small>
+    </div> : <output>That time is no longer listed. Choose another.</output>)}
+  </>;
+}
+
 export const connectedTools = {
+  Reservation: snapshot("Reservation", p => <Reservation {...p} />),
   Clock, Pin: () => null, Reading: () => null,
   Exchange: snapshot("Exchange", p => <Currency {...p} />),
   Stock: snapshot("Stock", p => <Market {...p} />),
