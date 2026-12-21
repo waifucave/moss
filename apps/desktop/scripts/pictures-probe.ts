@@ -909,6 +909,33 @@ export async function run(ctx: Ctx): Promise<void> {
         await press(cdp, `the ${name} section`, "button.cl-settings__section", `=${name}`, 10_000);
         await sleep(1_500);
         await shoot(cdp, "04", `settings-${String(k).padStart(2, "0")}-${slug(name)}`);
+        if (slug(name).startsWith("keys")) {
+          // Conversation's live-source keys (currency, stock, weather, Google Maps): pictured with none
+          // saved, then with a dummy key saved for the first, its value never shown. The dummy goes in
+          // over the engine's own door, as Anthropic's above; only its state is read back.
+          try {
+            await press(cdp, "Add a provider", "[data-keys-add-open]", undefined, 10_000);
+            const field = await until("the keys search field", 10_000, () => docWith(cdp, "[data-keys-find]"));
+            await press(cdp, "the keys search field", "[data-keys-find]", undefined, 10_000);
+            await cdp.evaluate(field.session, `(() => { const e = document.querySelector("[data-keys-find]"); e.focus(); e.select?.(); return true; })()`);
+            await cdp.send("Input.insertText", { text: "Conversation" }, field.session);
+            await until("Conversation's key rows", 10_000, () => docWith(cdp, '[data-key-row^="moss/conversation"]'));
+            await sleep(800);
+            await shoot(cdp, "04", "settings-keys-live-none");
+            const r = await rpc.request<{ state: string }>("plugin.auth.signIn", { id: "moss/conversation", index: 0, key: ctx.dummyKey });
+            say(`04: Conversation's first live key signed in (${r.state})`);
+            await until("the saved live key read back", 30_000, async () => {
+              const list = await rpc.request<{ auth: { index: number; state: string }[] }>("plugin.auth.list", { id: "moss/conversation" }).catch(() => undefined);
+              return list?.auth.find((a) => a.index === 0)?.state === "signed-in" ? true : undefined;
+            });
+            await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
+            await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
+            await until("the Settings dialog again", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+            await press(cdp, `the ${name} section again`, "button.cl-settings__section", `=${name}`, 10_000);
+            await sleep(1_500);
+            await shoot(cdp, "04", "settings-keys-live-one");
+          } catch (e) { say(`SKIPPED 04 settings live keys: ${why(e)}`); }
+        }
       } catch (e) { say(`SKIPPED 04 settings ${name}: ${why(e)}`); }
     }
     await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
