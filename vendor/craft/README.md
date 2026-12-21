@@ -158,6 +158,11 @@ The controls inside those seven canvases are compiled into separately downloaded
 Their recorded control names live in `panel-icons.json`, with the package tags from the plugin manifests.
 The names select the kit's paths. No artwork comes from the packages.
 
+The build checks the registered drawing names as well as the commands. Vector has 294 such names in
+`icon_data.rs`. Its column of 22 buttons is recorded in display order. Each picture must show a paint
+event for each of those buttons in that order in the same column, using the MOSS painter. The job
+captures the actual column as `vectorcraft-strip-light.png` and `vectorcraft-strip-dark.png`.
+
 Picture runs with `web_builds` include a `controls` folder for the next builds of these editors.
 It contains one SVG per drawing and a `controls.json` lookup and `moss_icons.rs` per web package.
 Slides, Photo library, Video and Motion use enum variants. Documents, Vector and PDF use named SVGs.

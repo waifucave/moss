@@ -1,10 +1,26 @@
 import { expect, test } from "bun:test";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
+import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { panelControls, panelNames, panelSource } from "./panel-icons";
-import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
+import { bindingVersion, checkVectorKeys, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
 import { namedPainter } from "./ui-icons";
 import { previewFiles } from "./panel-sample";
+
+test("Vector uses a specific MOSS control in each slot of the right-hand icon column", () => {
+  const commands = new Map<string, string>([...Object.entries(shared), ...panelControls("vectorcraft")]);
+  const rail = panels.vectorcraft.rail;
+  expect(rail.map(name => commands.get(name))).toEqual([
+    "palette", "colour-wheels", "styles", "brush", "spray-symbol", "pattern-repeat",
+    "stroke-style", "gradient-linear", "opacity", "controls", "design", "artboard",
+    "free-transform", "objects-left", "combine", "type", "paragraph", "text-cursor",
+    "history", "play", "info", "map",
+  ]);
+  const rust = observed(namedPainter(commands), rail);
+  for (const [slot, key] of rail.entries()) expect(rust).toContain(JSON.stringify(key) + " => " + slot + ",");
+  expect(() => checkVectorKeys('("not_a_known_tool", b"")', commands)).toThrow("Missing MOSS Vector drawing");
+  expect(() => checkVectorKeys('("dc-align", b"")', commands)).toThrow("Expected 294");
+});
 
 test("the PDF canvas pairs its own modules even beside the OCR worker", () => {
   const main = ["pdfcraft-web-0a1b.js", "pdfcraft-web-0a1b_bg.wasm"];

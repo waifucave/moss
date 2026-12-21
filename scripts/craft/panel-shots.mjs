@@ -12,7 +12,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "pi
 const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/package.json", import.meta.url))("playwright");
 const client = resolve(process.argv[2]);
 const dist = resolve(process.argv[3]);
-const { id, name, files } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
+const { id, name, files, rail } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
 // Stream large editors directly into Chromium. Sending a wasm file through
 // Playwright's JSON protocol first requires a full extra base64 copy.
 const binary = resolve(dist, files.wasm);
@@ -58,8 +58,11 @@ try {
     const page = await context.newPage();
     let drawn = false;
     const errors = [];
+    const marks = [];
     page.on("console", message => {
       if (message.text() === "MOSS panel icon drawn") drawn = true;
+      const hit = message.text().match(/^MOSS Vector ink (\d+) (\d+) (\d+)$/);
+      if (hit) marks.push({ slot: Number(hit[1]), x: Number(hit[2]), y: Number(hit[3]) });
       if (/^MOSS preview (starting|ready|opened|appearance)$/.test(message.text())) console.log(id, theme, message.text());
     });
     page.on("crash", () => console.error(id, theme, "canvas page crashed"));
@@ -102,6 +105,28 @@ try {
     chrome.set(theme, pixels.toolbar);
     console.log(id, theme, pixels, { drawn, errors });
     printPicture(id + "-preview-" + theme + ".png", png);
+    if (id === "vectorcraft") {
+      // Only count paint events for the 22 buttons in the same right-hand
+      // column, in order. A matching command elsewhere cannot satisfy it.
+      const columns = [...new Set(marks.map(m => m.x))].map(x => {
+        let y = -1;
+        const buttons = [];
+        for (let slot = 0; slot < rail.length; slot++) {
+          const match = marks.filter(m => m.slot === slot && Math.abs(m.x - x) <= 2 && m.y > y)
+            .sort((a, b) => a.y - b.y)[0];
+          if (match) { buttons.push(match); y = match.y; }
+        }
+        return { x, buttons };
+      });
+      const column = columns.sort((a, b) => b.buttons.length - a.buttons.length)[0];
+      const missing = rail.filter((_, slot) => !column?.buttons.some(m => m.slot === slot));
+      console.log("MOSS Vector column", theme, column?.buttons.length ?? 0, "missing", missing);
+      if (column) {
+        const clip = { x: column.x - 16, y: 0, width: 32, height: 800 };
+        printPicture("vectorcraft-strip-" + theme + ".png", await page.screenshot({ clip, scale: "css" }));
+      }
+      if (rail.length !== 22 || missing.length) throw new Error("Missing MOSS controls in Vector's right column");
+    }
     if (!drawn || errors.length || pixels.width < 600 || pixels.height < 400 || pixels.colors < 16)
       throw new Error("The new controls did not draw cleanly in " + id);
     await context.close();

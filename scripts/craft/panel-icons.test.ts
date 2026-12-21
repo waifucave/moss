@@ -8,7 +8,7 @@ import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { exportPanels, panelControls, panelNames, type Panel } from "./panel-icons";
 
 const counts = {
-  wordcraft: 377, deckcraft: 245, vectorcraft: 116, pdfcraft: 91,
+  wordcraft: 377, deckcraft: 245, vectorcraft: 405, pdfcraft: 91,
   lightcraft: 86, filmcraft: 102, effectcraft: 104,
 } satisfies Record<Panel, number>;
 

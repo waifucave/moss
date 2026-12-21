@@ -264,6 +264,17 @@ const guides = {
   effectcraft: ["motion", "Motion", "Layer tools"],
 } satisfies Record<keyof typeof downloads, [MossIconName, ...string[]]>;
 
+const vectorKeys = new Map<string, string>(Object.entries(shared));
+for (const [drawing, keys] of Object.entries(downloads.vectorcraft.controls)) {
+  for (const key of keys) vectorKeys.set(key, drawing);
+}
+const vectorLabels = ["Color", "Color Guide", "Swatches", "Brushes", "Symbols", "Pattern Options", "Stroke", "Gradient", "Transparency", "Appearance", "Graphic Styles", "Artboards", "Transform", "Align", "Pathfinder", "Character", "Paragraph", "Glyphs", "History", "Actions", "Info", "Navigator"];
+const vectorColumn = downloads.vectorcraft.rail.map((key, index) => {
+  const name = vectorKeys.get(key) as MossIconName | undefined;
+  if (!name || !kit.includes(name)) throw new Error("Missing MOSS Vector panel icon for " + key);
+  return { name, title: vectorLabels[index] };
+});
+
 export const panelSheets = [
   { id: "shared", title: "Shared editor controls", mark: "controls", names: controlNames(Object.values(shared)) },
   { id: "design", title: "Design", mark: "design", names: controlNames(built("figcraft"), ["move", "frame", "vector", "pen-path", "type", "image", "component", "layers", "tools", "chat"]) },
@@ -272,6 +283,7 @@ export const panelSheets = [
     const [mark, ...first] = guides[id];
     const panel = downloads[id];
     const priority = rowsOf(...first).filter(name => Object.hasOwn(panel.controls, name));
+    if (id === "vectorcraft") priority.unshift(...vectorColumn.map(icon => icon.name));
     return { id, title: panel.panel, mark, names: controlNames(Object.keys(panel.controls), priority) };
   }),
   { id: "scene", title: "3D", mark: "cube", names: controlNames(rowsOf("3D forms", "3D editing", "3D view", "3D surfaces"),
@@ -288,6 +300,15 @@ function PanelReference({ panel }: { panel: (typeof panelSheets)[number] }) {
         <strong style={{ fontSize: 20, fontWeight: 600 }}>{panel.title}</strong>
         <span style={{ marginLeft: "auto", fontSize: 13, color: muted }}>{panel.names.length} drawings · 24 and 16 px</span>
       </div>
+      {panel.id === "vectorcraft" && <div data-vector-column="" style={{ ...letters, padding: "22px 0", borderBottom: rule }}>
+        <strong style={{ fontSize: 15 }}>Vector · Right panel in order</strong>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(11, 1fr)", rowGap: 18, marginTop: 18 }}>
+          {vectorColumn.map(({ name, title }) => <div key={name} style={{ display: "grid", justifyItems: "center", gap: 7 }}>
+            <MossIcon name={name} size={28} />
+            <span style={{ fontSize: 12, color: muted }}>{title}</span>
+          </div>)}
+        </div>
+      </div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", paddingTop: 16, rowGap: 18 }}>
         {panel.names.map(name => <div key={name} style={{ textAlign: "center", minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 9 }}>

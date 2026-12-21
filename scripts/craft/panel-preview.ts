@@ -64,16 +64,46 @@ export function connectText(source: string) {
         }`);
 }
 
-// The runner needs evidence that the pictured canvas drew the new ink. Report
-// one constant marker only after the actual painter submitted a visible shape.
-// This helper is excluded from all exported artwork and the two bundled editors.
-export function observed(rust: string): string {
+// Use the lookup keys the renderer receives. No path or colour from the
+// upstream registries is used to make a MOSS drawing.
+function checkNames(label: string, text: string, keys: RegExp, count: number, controls: ReadonlyMap<string, string>) {
+  const names = new Set([...text.matchAll(keys)].map(m => m[1]!));
+  for (const key of names) if (!controls.has(key)) throw new Error(`Missing MOSS ${label} drawing for ${key}`);
+  if (names.size !== count) throw new Error(`Expected ${count} registered ${label} commands, found ${names.size}`);
+}
+
+export function checkVectorKeys(registry: string, controls: ReadonlyMap<string, string>) {
+  checkNames("Vector", registry, /\(\s*"([a-zA-Z0-9._-]+)"\s*,/g, 294, controls);
+  const rail = panels.vectorcraft.rail.map(key => controls.get(key));
+  if (rail.length !== 22 || rail.includes(undefined) || new Set(rail).size !== 22)
+    throw new Error("The Vector panel column needs 22 distinct drawings");
+}
+
+// Picture builds only. Signal after a visible drawing, then record the
+// positions of the known panel controls without emitting any document data.
+export function observed(rust: string, rail: readonly string[] = []): string {
   const hook = "            p.add(Shape::line(points, pen));\n        }\n    }";
   return insertAt(rust, hook, `    #[cfg(target_arch = "wasm32")]
     {
         static FIRST: std::sync::Once = std::sync::Once::new();
-        FIRST.call_once(|| mark("MOSS panel icon drawn"));
-    }`) + `
+        FIRST.call_once(|| mark("MOSS panel icon drawn"));${rail.length ? "\n        observe_rail(icon, rect);" : ""}
+    }`) + (rail.length ? `
+#[cfg(target_arch = "wasm32")]
+fn observe_rail(icon: &str, rect: Rect) {
+    let slot: u8 = match icon {
+${rail.map((name, i) => `        ${JSON.stringify(name)} => ${i},`).join("\n")}
+        _ => return,
+    };
+    let (x, y) = (rect.center().x.round() as i32, rect.center().y.round() as i32);
+    if x < 620 || x >= 1240 || !(0..800).contains(&y) { return; }
+    std::thread_local! {
+        static SEEN: std::cell::RefCell<std::collections::BTreeSet<(u8, i32, i32)>> = Default::default();
+    }
+    if SEEN.with(|set| set.borrow_mut().insert((slot, x, y))) {
+        mark(&format!("MOSS Vector ink {slot} {x} {y}"));
+    }
+}
+` : "") + `
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -91,10 +121,10 @@ function edit(file: string, transform: (s: string) => string) {
   writeFileSync(file, transform(source));
 }
 
-function install(crate: string, mod: string, rust: string, bindgen: string) {
+function install(crate: string, mod: string, rust: string, bindgen: string, rail?: readonly string[]) {
   const output = join(crate, "src", mod, "moss_icons.rs");
   mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, observed(rust));
+  writeFileSync(output, observed(rust, rail));
   // Use the wasm-bindgen version the editor already locks for this web app.
   appendFileSync(join(crate, "Cargo.toml"), `\n[target.'cfg(target_arch = "wasm32")'.dependencies.wasm-bindgen]\nversion = "=${bindgen}"\n`);
 }
@@ -141,7 +171,14 @@ pub(super) fn moss_control_name(entry: Entry) -> &'static str {
     }
 }
 `);
-    install(contract, "primitives/icon", namedPainter(names), bindgen);
+    if (id === "vectorcraft") checkVectorKeys(readFileSync(join(ui, "src/icon_data.rs"), "utf8"), names);
+    if (id === "pdfcraft")
+      checkNames("PDF", readFileSync(icons, "utf8"), /^\s*icon!\(\s*"([\w.-]+)"/gm, 91, names);
+    if (id === "wordcraft") {
+      checkNames("Documents", readFileSync(icons, "utf8"), /^\s*\(\s*"([\w.-]+)"\s*,\s*include_bytes!/gm, 330, names);
+      checkNames("formatting", readFileSync(join(ui, "src/icons/glyphs.rs"), "utf8"), /\bTextIcon\("([\w.-]+)"\)/g, 62, controls);
+    }
+    install(contract, "primitives/icon", namedPainter(names), bindgen, id === "vectorcraft" ? panels.vectorcraft.rail : []);
     // Media editors lock some unrelated format crates at a different revision.
     // Redirect just the packages belonging to this UI revision.
     const packages = lockedMembers(lock, pin.libsRev);

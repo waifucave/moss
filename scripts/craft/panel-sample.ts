@@ -6,6 +6,7 @@ import { richDocx, titledPptx } from "../acceptance/craft-fixtures";
 import { onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
 import { panelNames, type Panel } from "./panel-icons";
 import { pickFiles } from "./stage-web";
+import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 
 /** Trunk can also build worker modules, including PDF's OCR worker. Match the
  * editor entry point and the exact binary its glue loads. */
@@ -48,5 +49,5 @@ if (import.meta.main) {
   if (!result.success || result.outputs.length !== 1) throw new AggregateError(result.logs, "The preview page did not build");
   await Bun.write(join(out, "page.js"), result.outputs[0]!);
   writeFileSync(join(out, "sample"), data);
-  writeFileSync(join(out, "file.json"), JSON.stringify({ id, name, files }));
+  writeFileSync(join(out, "file.json"), JSON.stringify({ id, name, files, rail: id === "vectorcraft" ? panels.vectorcraft.rail : [] }));
 }

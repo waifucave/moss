@@ -933,6 +933,13 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const base = id.replaceAll("/", "--");
       const files = [base + ".png", base + "-1x.png"];
       if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png", "icons--terminal-inline.png");
+      if (id === "icons/panel-vectorcraft") {
+        const file = "icons--vector-column.png";
+        const column = frame.locator("[data-vector-column]");
+        if (await column.locator("svg").count() !== 22) throw new Error("Incomplete Vector column reference");
+        await column.screenshot({ scale: "css", path: join(out, theme, file) });
+        files.push(file);
+      }
       if (id === "icons/all") {
         const study = await frame.locator("[data-icon-sheet]").evaluateHandle(weightStudy, art.stroke);
         try {
