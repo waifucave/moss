@@ -2,15 +2,32 @@
 // build file (`moss.build.json`) pins, put where a release puts it (scripts/release/plugin-staging.ts), so a dev run has the editor
 // server, the Sheets web build and the web plugin's programs as a release has them, and its build is handed them as `staged`.
 //
-// Only the pinned fetches: each is checked against its SHA-256 before it is unpacked (`downloadPinned`, `unpackFetched`), from a
-// cache of checked downloads keyed by that hash (`<cacheDir>/<sha256>`), and a folder that already holds that fetch (its
-// `.moss-fetch.json` names the same url and hash) is left as it is. A CI artifact (none is left in a bundled plugin) and a helper
-// build (OpenSky's app, which a release builds and signs) are not made here: each is said in one line.
+// The pinned fetches and the helper builds: each fetch is checked against its SHA-256 before it is unpacked
+// (`downloadPinned`, `unpackFetched`), from a cache of checked downloads keyed by that hash (`<cacheDir>/<sha256>`), and a
+// folder that already holds that fetch (its `.moss-fetch.json` names the same url and hash) is left as it is. A helper build
+// (a plugin's app: its build file's command, run in the plugin's folder as a release runs it, and the app checked as a
+// release checks it) is made here too, and signed by the caller when it brings a signer (the dev copy's identity,
+// dev-engine.ts) as a bundle under the manifest's identifier, before the folder is handed to the build as `staged`, so the
+// build measures the signed bytes. A helper that can't be built (its runtime fetch missing, no swiftc) leaves the folder
+// out, said in one line, as a fetch that couldn't be downloaded does. A CI artifact (none is left in a bundled plugin) is
+// not fetched here: it is said in one line.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ShipTarget, StagedFolder } from "../packages/core/src/registry/ship";
-import { declaredFor, downloadPinned, FETCH_STAMP, type FetchDecl, unpackFetched } from "./release/plugin-staging";
+import { BUILD_FILE, declaredFor, downloadPinned, FETCH_STAMP, firstSymlink, readManifest, type FetchDecl, unpackFetched } from "./release/plugin-staging";
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Runs a helper build's command in a folder, without a shell (`bun` is the Bun running this script); throws when it fails. */
+function runHelperCommand(command: readonly string[], cwd: string): void {
+  const program = command[0] === "bun" ? process.execPath : command[0]!;
+  const r = spawnSync(program, command.slice(1), { cwd, stdio: ["ignore", "inherit", "inherit"] });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`${command.join(" ")} failed (${r.status ?? r.signal})`);
+}
 
 /** The plugin ids under `sources` (each folder with a moss.json), sorted. */
 export function bundledPluginIds(sources: string): string[] {
@@ -39,8 +56,10 @@ export interface DevStageResult {
   notMade: string[];
 }
 
-/** Stages the pinned fetches of every plugin under `sources` that has a build file, for `target`. */
-export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void }): Promise<DevStageResult> {
+/** Stages the pinned fetches and helper builds of every plugin under `sources` that has a build file, for `target`. A helper
+ *  build runs through `run` (default: its command, no shell) and is signed through `signHelper` when one is given (the app's
+ *  path and its manifest's identifier), as a bundle, before it is named as staged. */
+export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void; run?: (command: readonly string[], cwd: string) => void; signHelper?: (app: string, identifier: string) => void }): Promise<DevStageResult> {
   const out: DevStageResult = { staged: {}, downloaded: [], inPlace: 0, fromCache: 0, notMade: [] };
   for (const id of bundledPluginIds(o.sources)) {
     const dir = join(o.sources, id);
@@ -71,7 +90,42 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
         o.log?.(`${id}: ${folder} staged (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       }
       for (const c of unit.ciArtifacts) out.notMade.push(`${id}: ${unit.base}${c.into} (a CI artifact, which a run from source doesn't fetch)`);
-      if (unit.helper !== undefined) out.notMade.push(`${id}: ${unit.base}${unit.helper.app} (a helper app a release builds and signs; a run from source has none)`);
+      if (unit.helper !== undefined) {
+        const folder = `${unit.base}${unit.helper.app}`;
+        const app = join(unitDir, ...unit.helper.app.split("/"));
+        // As the release checks a helper build (plugin-staging.ts `stagePluginArtifacts`): the app is the manifest's
+        // `helper.bin` for this target, and the manifest names its bundle identifier. A mismatch is a committed
+        // inconsistency, refused outright, not left out.
+        const m = readManifest(join(unitDir, "moss.json"));
+        const helper = isObject(m.helper) ? m.helper : {};
+        const bin = isObject(helper.bin) ? helper.bin[o.target] : undefined;
+        const identifier = isObject(helper.identifier) ? helper.identifier[o.target] : undefined;
+        if (bin !== unit.helper.app) throw new Error(`${unit.base}${BUILD_FILE}: helper.${o.target}.app is ${unit.helper.app}, but moss.json's helper.bin names ${String(bin)}`);
+        if (typeof identifier !== "string") throw new Error(`${unit.base}moss.json: a helper the build stages names its bundle identifier, helper.identifier["${o.target}"]`);
+        try {
+          o.log?.(`${id}: ${folder} build: ${unit.helper.command.join(" ")}`);
+          (o.run ?? runHelperCommand)(unit.helper.command, unitDir);
+          if (!existsSync(join(app, "Contents", "Info.plist"))) throw new Error(`the helper build made no app at ${folder}`);
+          const link = firstSymlink(app);
+          if (link !== undefined) throw new Error(`${folder} holds a symlink, ${link}: a shipped plugin has none`);
+        } catch (err) {
+          // Nothing partial is left for the build to copy as ordinary files (an unbuilt app is not staged, and at
+          // least its folder goes): the plugin runs without its helper, said in one line.
+          rmSync(app, { recursive: true, force: true });
+          out.notMade.push(`${id}: ${folder} (couldn't build it: ${(err as Error).message}); the plugin runs without it`);
+          continue;
+        }
+        if (o.signHelper !== undefined) {
+          try {
+            o.signHelper(app, identifier);
+          } catch (err) {
+            rmSync(app, { recursive: true, force: true });
+            throw err;
+          }
+        }
+        (out.staged[id] ??= []).push({ folder, kind: "build" });
+        o.log?.(`${id}: ${folder} staged (helper built${o.signHelper !== undefined ? ", signed" : ""})`);
+      }
     }
   }
   return out;

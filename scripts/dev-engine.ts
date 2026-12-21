@@ -15,7 +15,7 @@ import { hostTarget, runScriptLine } from "./build-daemon";
 import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER, screenDevSignArgs } from "./bundled-binaries";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 import { DYLD_ENTITLEMENT, sealFile } from "./seal-bun-doors";
-import { designatedRequirementOf, DEV_DAEMON_IDENTIFIER, DEV_LINK_IDENTIFIER, DEV_PLUGIN_BUN_IDENTIFIER, devDaemonRequirement, devLinkSidecarPlan, devPluginBunPath, devPluginBunSignArgs, devPluginBunStale, resolveDevSigningIdentity, signedFacts, type SigningIdentity } from "./dev-daemon-lib";
+import { designatedRequirementOf, DEV_DAEMON_IDENTIFIER, DEV_LINK_IDENTIFIER, DEV_PLUGIN_BUN_IDENTIFIER, devDaemonRequirement, devHelperSignArgs, devLinkSidecarPlan, devPluginBunPath, devPluginBunSignArgs, devPluginBunStale, resolveDevSigningIdentity, signedFacts, type SigningIdentity } from "./dev-daemon-lib";
 import { devBundledBuildSource, stageDevPluginFetches, type DevStageResult } from "./dev-plugin-stage";
 
 /** Thrown for a step that can't go on; the script prints it with its own prefix and exits. */
@@ -223,13 +223,26 @@ export function stageLinkSidecar(c: DevBuildContext, binary: string, sign: boole
 
 /**
  * The bundled plugins, built from `root`'s plugins/ for this computer into the home's dev stage, WITH their staged folders: each
- * plugin's pinned fetches staged first (scripts/dev-plugin-stage.ts, from `cacheDir`'s checked downloads), then handed to the build
- * as `staged`. The build runs as a child on `root`'s own core, so the checkout's builder builds its plugins.
+ * plugin's pinned fetches staged first (scripts/dev-plugin-stage.ts, from `cacheDir`'s checked downloads) and each helper app
+ * built as a release builds it and signed here with the dev identity as a bundle under its manifest's identifier (before the
+ * build measures it, so the manifest names the signed bytes), then handed to the build as `staged`. The build runs as a child
+ * on `root`'s own core, so the checkout's builder builds its plugins.
  */
-export async function buildDevPlugins(c: Pick<DevBuildContext, "root" | "log">, home: string, cacheDir: string): Promise<DevStageResult> {
+export async function buildDevPlugins(c: Pick<DevBuildContext, "root" | "log" | "identity">, home: string, cacheDir: string): Promise<DevStageResult> {
   const target = hostShipTarget();
   if (target === undefined) fail(`no release target builds for ${process.platform}-${process.arch}`);
-  const fetched = await stageDevPluginFetches({ sources: join(c.root, "plugins"), target, cacheDir, log: (l) => c.log(`plugins: ${l}`) });
+  const fetched = await stageDevPluginFetches({
+    sources: join(c.root, "plugins"), target, cacheDir, log: (l) => c.log(`plugins: ${l}`),
+    signHelper: (app, identifier) => {
+      const signed = run("codesign", devHelperSignArgs(app, c.identity().hash, identifier));
+      if (signed.status !== 0) fail(`codesign of ${app} failed: ${signed.stderr.trim()}`);
+      const facts = signedFacts(run("codesign", ["-dv", app]).stderr);
+      if (facts.teamId !== MOSS_TEAM_ID || facts.identifier !== identifier || !facts.runtime) {
+        fail(`the signature on ${app} is not ${identifier} by MOSS's team with the hardened runtime (team ${facts.teamId ?? "none"}, identifier ${facts.identifier ?? "none"}, hardened runtime ${facts.runtime}) — expected team ${MOSS_TEAM_ID}, ${identifier}`);
+      }
+      c.log(`plugins: signed ${app} (${identifier})`);
+    },
+  });
   for (const line of fetched.notMade) c.log(`plugins: not made: ${line}`);
   const r = spawnSync(process.execPath, ["-e", devBundledBuildSource({ root: c.root, mossHome: home, staged: fetched.staged })], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (r.status !== 0) fail(`building the bundled plugins failed (exit ${r.status ?? r.signal}): ${(r.stderr ?? "").trim().split("\n").slice(-4).join(" | ").slice(0, 600)}`);

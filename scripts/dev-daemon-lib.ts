@@ -129,6 +129,13 @@ export function devPluginBunSignArgs(path: string, entitlements: string): string
   return ["--force", "--sign", "-", "--identifier", DEV_PLUGIN_BUN_IDENTIFIER, "--options", RESTRICTED_SIGN_OPTIONS, "--timestamp=none", "--entitlements", entitlements, path];
 }
 
+/** The dev signature on a plugin's helper app (its manifest's `helper.identifier`): codesign on the app's path signs the
+ *  whole bundle, with the dev identity, the hardened runtime and no secure timestamp — as the dev core's other parts are
+ *  signed (dev-engine.ts's holder, link and screen app), and no entitlements. */
+export function devHelperSignArgs(path: string, identityHash: string, identifier: string): string[] {
+  return ["--force", "--sign", identityHash, "--identifier", identifier, "--options", "runtime", "--timestamp=none", path];
+}
+
 /** Whether the dev plugin Bun must be made again: it's missing, it was made from a Bun other than `sourceHash`'s (the
  *  stamp beside it records the source's SHA-256), or it isn't the copy whose digest was recorded (swapped). */
 export function devPluginBunStale(o: { exists: boolean; stamp: string | undefined; sourceHash: string; recordedDigest?: string; actualDigest?: string }): boolean {
