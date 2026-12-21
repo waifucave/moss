@@ -884,6 +884,20 @@ public enum MossIcon: String, CaseIterable, Sendable {
     case axisLock = "axis-lock"
     case loopCut = "loop-cut"
     case meshWeld = "mesh-weld"
+    case chevronsRight = "chevrons-right"
+    case chevronsUp = "chevrons-up"
+    case chevronsDown = "chevrons-down"
+    case rotateRight = "rotate-right"
+    case arrowUpLeft = "arrow-up-left"
+    case arrowDownRight = "arrow-down-right"
+    case arrowDownLeft = "arrow-down-left"
+    case swapVertical = "swap-vertical"
+    case callIn = "call-in"
+    case callOut = "call-out"
+    case textFlow = "text-flow"
+    case alignStart = "align-start"
+    case alignEnd = "align-end"
+    case switchWindows = "switch-windows"
 
     static let gridSize: CGFloat = 24
     static let stroke: CGFloat = 1.875
@@ -1772,6 +1786,20 @@ public enum MossIcon: String, CaseIterable, Sendable {
         case .axisLock: return "M5.85 3.5 V19.85 H9.65 M5.85 15.95 L11 9.1 M8.25 6.4 L5.85 3.5 L3.45 6.4 M14.75 13.3 H18.85 Q20.65 13.3 20.65 15.1 V18.55 Q20.65 20.35 18.85 20.35 H14.75 Q12.95 20.35 12.95 18.55 V15.1 Q12.95 13.3 14.75 13.3 Z M14.4 13.25 V11.05 C14.4 7.75 19.2 7.75 19.2 11.05 V13.25"
         case .loopCut: return "M3.65 7.7 L12 3.45 L20.35 7.7 V16.3 L12 20.55 L3.65 16.3 Z M3.85 7.8 L12 12.1 L20.15 7.8 M12 12.1 V20.25 M7.9 5.8 L16.2 10.2 V18.4"
         case .meshWeld: return "M12 8.45 A3.55 3.55 0 1 1 12 15.55 A3.55 3.55 0 1 1 12 8.45 Z M3.5 3.5 L9.35 9.35 M14.65 14.65 L20.5 20.5 M3.5 20.5 L9.35 14.65 M14.65 9.35 L20.5 3.5 M3.5 7.3 V3.5 H7.3 M16.7 20.5 H20.5 V16.7"
+        case .chevronsRight: return "M13.55 4.15 L20.4 12 L13.55 19.85 M3.6 4.15 L10.45 12 L3.6 19.85"
+        case .chevronsUp: return "M4.15 10.45 L12 3.6 L19.85 10.45 M4.15 20.4 L12 13.55 L19.85 20.4"
+        case .chevronsDown: return "M4.15 13.55 L12 20.4 L19.85 13.55 M4.15 3.6 L12 10.45 L19.85 3.6"
+        case .rotateRight: return "M18.8 7.15 C13.65 0 2.25 4.2 3.7 13.45 Q4.25 17.35 8.15 19.55 M19.55 3.45 V8.15 H14.85 M17.95 12.55 H14.8 Q12.55 12.55 12.55 14.8 V17.95 Q12.55 20.2 14.8 20.2 H17.95 Q20.2 20.2 20.2 17.95 V14.8 Q20.2 12.55 17.95 12.55 Z"
+        case .arrowUpLeft: return "M20 20 L4 4 M4 17.85 V4 H17.85"
+        case .arrowDownRight: return "M4 4 L20 20 M20 6.15 V20 H6.15"
+        case .arrowDownLeft: return "M20 4 L4 20 M4 6.15 V20 H17.85"
+        case .swapVertical: return "M7.35 20.35 V3.65 M3.5 7.5 L7.35 3.65 L11.2 7.5 M16.65 3.65 V20.35 M12.8 16.5 L16.65 20.35 L20.5 16.5"
+        case .callIn: return "M12.15 11.85 L20.4 3.6 M12.15 6.35 V11.85 H17.65 M4.15 14.6 Q2.55 11.3 4.8 9.25 L7 7.75 L9.8 12.45 L8.3 14.05 L10.8 16.55 L12.55 15.05 L17.35 17.9 L15.6 20 Q12.35 22.25 4.15 14.6 Z"
+        case .callOut: return "M12.15 11.85 L20.4 3.6 M14.9 3.6 H20.4 V9.1 M4.15 14.6 Q2.55 11.3 4.8 9.25 L7 7.75 L9.8 12.45 L8.3 14.05 L10.8 16.55 L12.55 15.05 L17.35 17.9 L15.6 20 Q12.35 22.25 4.15 14.6 Z"
+        case .textFlow: return "M3.55 4.2 H15.45 M3.55 9.35 H14.05 M3.55 14.5 H9.3 M3.55 19.65 H9.3 M17.35 19.6 V8.95 M14.1 16.4 L17.35 19.65 L20.6 16.4"
+        case .alignStart: return "M3.55 3.6 V20.4 M20.45 12 H7.3 M12.35 6.95 L7.3 12 L12.35 17.05"
+        case .alignEnd: return "M20.45 3.6 V20.4 M3.55 12 H16.7 M11.65 6.95 L16.7 12 L11.65 17.05"
+        case .switchWindows: return "M3.55 8.35 V6.15 Q3.55 3.55 6.15 3.55 H18.35 M15.1 6.85 L18.4 3.55 M20.45 15.65 V17.85 Q20.45 20.45 17.85 20.45 H5.65 M8.9 17.15 L5.6 20.45 M8.15 8.05 H15.85 V15.95 H8.15 Z"
         }
     }
 }

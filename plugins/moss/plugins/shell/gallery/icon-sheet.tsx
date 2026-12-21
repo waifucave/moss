@@ -111,6 +111,7 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Presenting", names: ["animate-in", "animate-out", "emphasis", "animation-pane", "rehearse", "coach", "cameo", "screen-record", "bring-front", "send-back", "reset-slide", "slide-sorter", "outline-view", "handout"] },
   { title: "Browser controls", names: ["browser-refresh", "stop-loading", "page-find", "site-options", "tab-muted", "pop-out", "pop-up-blocked", "downloads", "reader", "picture-in-picture", "cookie", "page-translate", "screen-control", "responsive"] },
   { title: "3D surfaces", names: ["uv-map", "uv-unwrap", "normal-map", "texture", "roughness", "metal", "emission", "surface-paint", "skeleton", "ik-chain", "weight-paint", "axis-lock", "loop-cut", "mesh-weld"] },
+  { title: "Directions", names: ["chevrons-right", "chevrons-up", "chevrons-down", "rotate-right", "arrow-up-left", "arrow-down-right", "arrow-down-left", "swap-vertical", "call-in", "call-out", "text-flow", "align-start", "align-end", "switch-windows"] },
 ];
 const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
 
