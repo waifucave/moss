@@ -387,7 +387,9 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                     }
                 }
                 .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - 44)
-                .safeAreaBar(edge: .bottom, spacing: 0) {
+                // Reserve space without adding a scroll edge to the multiline
+                // Message field. Each destination owns its own scroll effects.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !keyboard {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }

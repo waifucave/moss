@@ -84,21 +84,10 @@ struct CodeHome: View {
                     }.accessibilityLabel("Choose a folder")
                 }
                 let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
-                // As in the chat composer, keep the hint out of the native
-                // field so it has no separate material inside the glass.
-                ZStack(alignment: focused ? .leading : .center) {
-                    if model.firstMessage.isEmpty {
-                        Text(hint).foregroundStyle(Theme.subtle)
-                            .fadesWhenLong(wrapLines: 1)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    TextField("", text: $model.firstMessage, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .focused($focused)
-                        .lineLimit(1...(focused ? 5 : 1))
-                        .accessibilityLabel(hint)
-                }
+                TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
+                    .focused($focused)
+                    .lineLimit(1...(focused ? 5 : 1))
+                    .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
                 if compact && model.firstMessage.isEmpty {
                     Image(systemName: "mic").font(.title3).frame(width: 44, height: 44).accessibilityHidden(true)
                 }
@@ -125,14 +114,9 @@ struct CodeHome: View {
                     Capsule().fill(.thickMaterial)
                 }
             }
-            // Sample the background only. Including the editable surface in
-            // the glass produced a rule under Message that widened on touch.
-            .background {
-                Color.clear.modifier(ComposerChrome(horizontal: 0, bottom: 0,
-                                                    radius: focused ? 24 : ComposerMetrics.restingRadius))
-            }
-            .padding(.horizontal, compact || !browsing ? ComposerMetrics.chatSide : ComposerMetrics.side)
-            .padding(.bottom, browsing ? ComposerMetrics.lift : ComposerMetrics.tabGap)
+            .modifier(ComposerChrome(horizontal: compact || !browsing ? ComposerMetrics.chatSide : ComposerMetrics.side,
+                                     bottom: browsing ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+                                     radius: focused ? 24 : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
         }
     }
