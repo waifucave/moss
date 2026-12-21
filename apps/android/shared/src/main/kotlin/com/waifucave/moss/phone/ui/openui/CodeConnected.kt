@@ -167,7 +167,7 @@ fun CwReservation(title: String, date: String, party: Double, slots: List<CwItem
             if (slots.isEmpty()) Text("No confirmed times")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 slots.forEachIndexed { i, slot ->
-                    FilterChip(selected = chosen == i, onClick = { chosen = i }, label = { Text(slot.title) })
+                    FilterChip(selected = chosen == i, enabled = !LocalVisualBlock.current.live, onClick = { chosen = i }, label = { Text(slot.title) })
                 }
             }
             chosen?.let { slots.getOrNull(it) }?.let {

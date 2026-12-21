@@ -36,6 +36,7 @@ class CodeRepliesTest {
         for (x in listOf(-1.0,3.0)) assertEquals(f(x),g(x),.0001)
         assertFalse(codeExpression("1/x")!!(0.0).isFinite())
         assertNull(codeExpression("sin("))
+        assertEquals("x₁ = (-b + √(b²-4ac))⁄(2a)", codeNotation("""x_1 = \frac{-b + \sqrt{b^2-4ac}}{2a}"""))
         assertEquals("√(x²)", codeNotation("\\sqrt{x^2}"))
     }
 }

@@ -239,7 +239,7 @@ public actor FakeEngineClient: EngineClient {
             if let replyPage, replyPage.hasPrefix("widgets-") {
                 let key = String(replyPage.dropFirst("widgets-".count))
                 if let example = CodeReplySamples.pages[key] {
-                    let files = key == "gallery" ? BasicReplySamples.messages("basic-photos")?.last?.files ?? [] : []
+                    let files = key == "gallery" ? CodeReplySamples.artwork : []
                     conversations["c2"] = [
                         ChatMessage(id: "question", role: .user, text: example.question, at: SampleData.ago(90)),
                         ChatMessage(id: "reply", role: .agent, text: SampleData.fenced(example.program), at: SampleData.ago(60), files: files),

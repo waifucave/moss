@@ -532,6 +532,7 @@ private struct BubbleColumn: ViewModifier {
 }
 
 struct MessageRow: View {
+    @State private var galleryFiles: Set<Int> = []
     let message: ChatMessage
     let botName: String
     let mark: Delivery?
@@ -582,7 +583,7 @@ struct MessageRow: View {
             return items.compactMap(\.file)
         })
         var remaining = message
-        remaining.files.removeAll { $0.picture && $0.preview != nil && claimed.contains($0.n) }
+        remaining.files.removeAll { $0.picture && $0.preview != nil && (claimed.contains($0.n) || galleryFiles.contains($0.n)) }
         // Keep the full-width interactive region, with the same inner text
         // inset as its neighbouring paragraphs.
         let media = !claimed.isEmpty || segments.contains { segment in
@@ -617,12 +618,14 @@ struct MessageRow: View {
                     } else {
                         visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
                             .environment(\.codeReplyFiles, message.files)
+                            .environment(\.openCodeFile, onOpenReplyFile)
                     }
                 }
             }
         }
         return VStack(alignment: .leading, spacing: 8) {
             answer.modifier(ReplyBubble(style: media ? .fullWidth : style, wide: true, horizontal: 0))
+                .onPreferenceChange(CodeGalleryFiles.self) { galleryFiles = $0 }
             if let f = message.file { FileCard(file: f) }
             if !remaining.files.isEmpty { ReplyFilesRow(message: remaining, onOpen: onOpenReplyFile) }
         }

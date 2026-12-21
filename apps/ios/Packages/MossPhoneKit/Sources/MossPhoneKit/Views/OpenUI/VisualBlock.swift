@@ -56,6 +56,7 @@ struct VisualBlock<Fallback: View>: View {
                 canSend: canSend,
                 canOpen: true,
                 press: { text, run in gate.press(text, run) }))
+            .disabled(style == .fullWidth && (live || sent))
             .onChange(of: live) { gate.turnChanged() }
             .environment(\.visualInset, inset + extra)
             .accessibilityElement(children: .contain)

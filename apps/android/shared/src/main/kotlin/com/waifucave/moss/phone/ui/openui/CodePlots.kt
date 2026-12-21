@@ -32,7 +32,7 @@ private fun Graph(series: List<List<XY>>, line: Boolean, label: String, selected
     val w = if (right == left) 1.0 else right - left
     val h = if (high == low) 1.0 else high - low
     if (!w.isFinite() || !h.isFinite()) { Text("Range unavailable"); return }
-    val scale = { x: Double -> VisualWords.number(x) }
+    val scale = { x: Double -> VisualWords.number(java.math.BigDecimal.valueOf(x).round(java.math.MathContext(4)).toDouble()) }
     Text("y · ${scale(low)} to ${scale(high)}", style = MossType.footnote, color = MossTheme.colors.secondary)
     Canvas(Modifier.fillMaxWidth().padding(6.dp).height(174.dp).semantics { contentDescription = label }) {
         fun x(v: Double) = ((v - left) / w).toFloat() * size.width
@@ -70,7 +70,7 @@ private fun PointChart(title: String, points: List<CwPoint>, line: Boolean, xLab
     Text(title, style = MossType.title)
     Graph(listOf(points.map { it.x to (it.y ?: Double.NaN) }), line, title, selected)
     if (points.size > 1) Slider(selected.toFloat(), { selected = it.roundToInt() }, valueRange = 0f..points.lastIndex.toFloat(),
-        steps = (points.size - 2).coerceAtMost(200), modifier = Modifier.semantics { contentDescription = "Inspect point" })
+        steps = if (points.size > 202) 0 else points.size - 2, enabled = !LocalVisualBlock.current.live, modifier = Modifier.semantics { contentDescription = "Inspect point" })
     points.getOrNull(selected)?.let { p ->
         Text(listOfNotNull(p.label, (xLabel ?: "x") + " " + VisualWords.number(p.x),
             (yLabel ?: "y") + " " + (p.y?.let(VisualWords::number) ?: "Unavailable")).joinToString(" · "), style = MossType.footnote)
@@ -93,7 +93,7 @@ fun CwStock(title: String, prices: List<CwPoint>, asOf: String, source: String? 
     val sorted = prices.sortedBy { it.x }
     var recent by remember { mutableStateOf(false) }
     CodeGroup {
-        if (sorted.size > 5) FilterChip(recent, onClick = { recent = !recent }, label = { Text("Last five") })
+        if (sorted.size > 5) FilterChip(recent, enabled = !LocalVisualBlock.current.live, onClick = { recent = !recent }, label = { Text("Last five") })
         PointChart(title, if (recent) sorted.takeLast(5) else sorted, true, null, "Price", true)
         CodeSnapshot(title, asOf, source)
     }
@@ -124,7 +124,7 @@ fun CwBreakdown(title: String, parts: List<CwSlice>, kind: String) {
                     androidx.compose.ui.geometry.Size(radius*2, radius*2), style = Stroke(radius * .35f))
                 start += degrees
             }
-        } else TextButton(onClick = { ranked = !ranked }) { Text(if (ranked) "Original order" else "Largest first") }
+        } else TextButton(enabled = !LocalVisualBlock.current.live, onClick = { ranked = !ranked }) { Text(if (ranked) "Original order" else "Largest first") }
         val ordered = if (ranked) parts.sortedByDescending { it.amount } else parts
         for (p in ordered) {
             val amount = p.amount
@@ -165,9 +165,9 @@ fun CwGrapher(expressions: List<String>) {
             x to (f?.invoke(x) ?: Double.NaN)
         } }, true, rows.joinToString(), xRange = -radius to radius, yRange = -radius to radius)
         FlowRow {
-            TextButton(onClick = { rows.add("x") }, enabled = rows.size < 3) { Text("Add function") }
-            TextButton(onClick = { radius /= 2 }, enabled = radius > .1) { Text("Zoom in") }
-            TextButton(onClick = { radius *= 2 }, enabled = radius < 1000) { Text("Zoom out") }
+            TextButton(onClick = { rows.add("x") }, enabled = !LocalVisualBlock.current.live && rows.size < 3) { Text("Add function") }
+            TextButton(onClick = { radius /= 2 }, enabled = !LocalVisualBlock.current.live && radius > .1) { Text("Zoom in") }
+            TextButton(onClick = { radius *= 2 }, enabled = !LocalVisualBlock.current.live && radius < 1000) { Text("Zoom out") }
         }
     }
 }
@@ -184,9 +184,9 @@ fun CwTrajectory(speed: Double, angle: Double) {
     val height = rise * rise / 19.62
     CodeGroup {
         Text("Speed · ${VisualWords.number(v)} m/s")
-        Slider(v.toFloat(), { v = it.roundToInt().toDouble() }, valueRange = 1f..100f, modifier = Modifier.semantics { contentDescription = "Speed" })
+        Slider(v.toFloat(), { v = it.roundToInt().toDouble() }, valueRange = 1f..100f, enabled = !LocalVisualBlock.current.live, modifier = Modifier.semantics { contentDescription = "Speed" })
         Text("Angle · ${VisualWords.number(a)}°")
-        Slider(a.toFloat(), { a = it.roundToInt().toDouble() }, valueRange = 1f..89f, modifier = Modifier.semantics { contentDescription = "Angle" })
+        Slider(a.toFloat(), { a = it.roundToInt().toDouble() }, valueRange = 1f..89f, enabled = !LocalVisualBlock.current.live, modifier = Modifier.semantics { contentDescription = "Angle" })
         Graph(listOf((0..80).map { val t = it / 80.0; distance*t to 4*height*t*(1-t) }), true,
             "Height by distance", xRange = 0.0 to v*v/9.81, yRange = 0.0 to v*v/19.62)
         Text("Range %.2f m · Peak %.2f m · Flight %.2f s".format(distance, height, duration), style = MossType.footnote)

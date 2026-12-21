@@ -5,7 +5,13 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct CodeGalleryFiles: PreferenceKey {
+    static let defaultValue: Set<Int> = []
+    static func reduce(value: inout Set<Int>, nextValue: () -> Set<Int>) { value.formUnion(nextValue()) }
+}
+
 extension EnvironmentValues {
+    @Entry var openCodeFile: ((ChatReplyFile) -> Void)? = nil
     @Entry var codeReplyFiles: [ChatReplyFile] = []
 }
 
@@ -17,7 +23,15 @@ struct CWGallery: View {
     @Environment(\.codeReplyFiles) private var files
     @State private var page = 0
 
+    private func match(_ picture: CWPicture) -> ChatReplyFile? {
+        let matches = files.filter { $0.picture && $0.state == "ok" && $0.preview != nil && $0.name == picture.file }
+        return matches.count == 1 ? matches.first : nil
+    }
     var body: some View {
+        gallery.preference(key: CodeGalleryFiles.self, value: Set(pictures.compactMap { match($0)?.n }))
+    }
+
+    @ViewBuilder private var gallery: some View {
         if mode == "carousel" && pictures.count > 1 {
             VStack {
                 TabView(selection: $page) {
@@ -38,15 +52,16 @@ struct CWGallery: View {
 
     private func tile(_ index: Int) -> some View {
         let p = pictures[index]
-        let preview = files.first { $0.picture && $0.state == "ok" && $0.name == p.file }?.preview
-        return CodeImage(alt: p.alt, source: p.source, preview: preview)
+        return CodeImage(alt: p.alt, source: p.source, file: match(p))
     }
 }
 
 private struct CodeImage: View {
     let alt: String
     let source: String?
-    let preview: String?
+    let file: ChatReplyFile?
+    @Environment(\.openCodeFile) private var openFile
+    private var preview: String? { file?.preview }
     @State private var item: PhotosPickerItem? = nil
     @State private var image: UIImage? = nil
     @State private var expanded = false
@@ -54,7 +69,9 @@ private struct CodeImage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let image {
-                Button { expanded = true } label: {
+                Button {
+                    if let file, let openFile, item == nil { openFile(file) } else { expanded = true }
+                } label: {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 208)
                         .clipShape(RoundedRectangle(cornerRadius: 12)).accessibilityLabel(alt)
                 }.buttonStyle(.plain)
@@ -69,7 +86,10 @@ private struct CodeImage: View {
             if image == nil || item != nil {
                 PhotosPicker(image == nil ? "Choose image" : "Change image", selection: $item, matching: .images)
             }
-            if failed { Text("Preview unavailable").font(.footnote) }
+            if failed {
+                Text("Preview unavailable").font(.footnote)
+                if let file, let openFile { Button("Open original") { openFile(file) } }
+            }
             if item == nil { CodeLink(url: source) }
         }
         .task(id: item) {

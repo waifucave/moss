@@ -1,6 +1,19 @@
 #if DEBUG
+import UIKit
+
 // Native transcript fixtures, shared with the desktop picture probe.
 enum CodeReplySamples {
+    // Use the two appearances of the mark shipped in the shared package.
+    // The alternate bot app icons aren't in the coding app's asset catalogue.
+    static var artwork: [ChatReplyFile] {
+        [UIUserInterfaceStyle.light, .dark].enumerated().map { index, style in
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let image = UIImage(named: "moss-code", in: .module, compatibleWith: traits)
+            return ChatReplyFile(n: index + 1, name: "Icon \(index + 1)", picture: true, state: "ok",
+                                 preview: image?.pngData()?.base64EncodedString())
+        }
+    }
+
     static let pages: [String: (question: String, program: String)] = [
         "controls": ("Set up my next release.",
             "root = Card([CardHeader(\"Release schedule\"), Form(\"Release\",[FormControl(\"Channel\",Segments(\"channel\",[Option(\"test\",\"Testing\"),Option(\"stable\",\"Stable\")],\"test\")),FormControl(\"City\",Suggest(\"city\",[\"Porto\",\"Paris\"],\"Porto\")),FormControl(\"Publish on\",DatePicker(\"day\",\"2027-01-14\")),FormControl(\"Notify reviewers\",Toggle(\"notify\",true))],Buttons([Button(\"Draft schedule\")]))])"),

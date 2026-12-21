@@ -153,7 +153,7 @@ final class ReplyWidthCodeUITests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-scenario", "visualReply", "-scrollTo", "v2", "-stillMotion"]
         app.launch()
-        let blocks = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Interface from the bot"))
+        let blocks = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Interactive reply"))
         XCTAssertTrue(blocks.firstMatch.waitForExistence(timeout: 30))
         let window = app.windows.firstMatch.frame.width
         let widest = blocks.allElementsBoundByIndex.map { $0.frame.width }.max() ?? 0

@@ -29,6 +29,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal val LocalOpenCodeFile = staticCompositionLocalOf<((ChatReplyFile) -> Unit)?> { null }
+internal val LocalGalleryFiles = staticCompositionLocalOf<((Any, Set<Int>) -> Unit)?> { null }
 internal val LocalCodeFiles = staticCompositionLocalOf<List<ChatReplyFile>> { emptyList() }
 
 @OpenUIName("Gallery")
@@ -37,10 +39,22 @@ internal val LocalCodeFiles = staticCompositionLocalOf<List<ChatReplyFile>> { em
 fun CwGallery(pictures: List<CwPicture>, mode: String? = null) {
     val chosen = remember { mutableStateMapOf<Int, Uri>() }
     val files = LocalCodeFiles.current
+    val open = LocalOpenCodeFile.current
+    val report = LocalGalleryFiles.current
+    val matches = pictures.map { p ->
+        files.singleOrNull { it.state == "ok" && it.picture && it.name == p.file && it.preview != null }
+    }
+    val shown = matches.mapNotNull { it?.n }.toSet()
+    val gallery = remember { Any() }
+    DisposableEffect(shown, files) {
+        report?.invoke(gallery, shown)
+        onDispose { report?.invoke(gallery, emptySet()) }
+    }
     @Composable fun Tile(i: Int) {
         val p = pictures[i]
-        val preview = files.firstOrNull { it.state == "ok" && it.picture && it.name == p.file }?.preview
-        CodePhoto(p, preview, chosen[i]) { chosen[i] = it }
+        val file = matches[i]
+        val original: (() -> Unit)? = if (file != null && open != null) ({ open(file) }) else null
+        CodePhoto(p, file?.preview, original, chosen[i]) { chosen[i] = it }
     }
     CodeGroup {
         if (mode == "carousel") CodeCarousel(pictures.size) { Tile(it) }
@@ -53,7 +67,7 @@ fun CwGallery(pictures: List<CwPicture>, mode: String? = null) {
 }
 
 @Composable
-private fun CodePhoto(p: CwPicture, preview: String?, local: Uri?, choose: (Uri) -> Unit) {
+private fun CodePhoto(p: CwPicture, preview: String?, original: (() -> Unit)?, local: Uri?, choose: (Uri) -> Unit) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -83,13 +97,18 @@ private fun CodePhoto(p: CwPicture, preview: String?, local: Uri?, choose: (Uri)
     }
     CodeGroup {
         picture?.let { bitmap ->
-            Image(bitmap, p.alt, Modifier.fillMaxWidth().heightIn(max = 212.dp).clickable { expanded = true })
+            Image(bitmap, p.alt, Modifier.fillMaxWidth().heightIn(max = 212.dp).clickable(enabled = !LocalVisualBlock.current.live) {
+                if (original != null && local == null) original() else expanded = true
+            })
             if (expanded) Dialog(onDismissRequest = { expanded = false }) {
                 Surface { CodeGroup { Image(bitmap, p.alt, Modifier.fillMaxWidth()); TextButton(onClick = { expanded = false }) { Text("Done") } } }
             }
         }
         Text(p.alt, style = MossType.footnote)
-        if (failed) Text("Preview unavailable")
+        if (failed) {
+            Text("Preview unavailable")
+            if (original != null) TextButton(enabled = !LocalVisualBlock.current.live, onClick = original) { Text("Open original") }
+        }
         if (picture == null || local != null) OutlinedButton(onClick = { picker.launch("image/*") }, enabled = !LocalVisualBlock.current.live) {
             Text(if (local == null) "Choose image" else "Change image")
         }

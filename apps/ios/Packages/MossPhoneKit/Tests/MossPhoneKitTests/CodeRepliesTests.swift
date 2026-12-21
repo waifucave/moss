@@ -42,5 +42,6 @@ final class CodeRepliesTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(CodeExpression.parse("1/x"))(0).isFinite)
         XCTAssertNil(CodeExpression.parse("sin("))
         XCTAssertEqual(codeNotation(#"\sqrt{x^2}"#), "√(x²)")
+        XCTAssertEqual(codeNotation(#"x_1 = \frac{-b + \sqrt{b^2-4ac}}{2a}"#), "x₁ = (-b + √(b²-4ac))⁄(2a)")
     }
 }

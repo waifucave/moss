@@ -75,7 +75,15 @@ internal fun codeNotation(tex: String): String {
     for ((key, value) in mapOf("times" to "×", "cdot" to "·", "pm" to "±", "pi" to "π", "theta" to "θ", "alpha" to "α", "beta" to "β", "leq" to "≤", "geq" to "≥", "infty" to "∞", "sum" to "∑", "int" to "∫")) {
         text = text.replace("\\$key",value)
     }
-    return text.replace(Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}"""), "($1)⁄($2)")
-        .replace(Regex("""\\sqrt\{([^{}]+)\}"""), "√($1)")
-        .replace(Regex("""\^\{?([0-9])\}?(?![0-9])""")) { "⁰¹²³⁴⁵⁶⁷⁸⁹"[it.groupValues[1].toInt()].toString() }
+    text = text.replace(Regex("""([_^])(\{[+\-0-9]+\}|[0-9])""")) { match ->
+        val glyphs = if (match.groupValues[1] == "^") "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻" else "₀₁₂₃₄₅₆₇₈₉₊₋"
+        match.groupValues[2].trim('{','}').map { glyphs["0123456789+-".indexOf(it)] }.joinToString("")
+    }
+    repeat(8) {
+        val before = text
+        text = text.replace(Regex("""\\sqrt\{([^{}]+)\}"""), "√($1)")
+            .replace(Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}"""), "($1)⁄($2)")
+        if (before == text) return text
+    }
+    return text
 }

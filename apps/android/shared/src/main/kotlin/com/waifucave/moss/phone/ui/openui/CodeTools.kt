@@ -129,7 +129,7 @@ fun CwDraft(kind: String, title: String, body: String, recipient: String? = null
         }
         if (!email) {
             var show by remember { mutableStateOf(false) }
-            TextButton(onClick = { show = !show }) { Text("Preview") }
+            TextButton(enabled = !LocalVisualBlock.current.live, onClick = { show = !show }) { Text("Preview") }
             if (show) {
                 if (code) Text(draft, fontFamily = FontFamily.Monospace) else Text(visualInlineText(draft))
             }
@@ -145,11 +145,11 @@ internal fun CodeCarousel(count: Int, slide: @Composable (Int) -> Unit) {
     }
     val pager = rememberPagerState(pageCount = { count })
     val scope = rememberCoroutineScope()
-    HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth()) { i -> slide(i) }
+    HorizontalPager(state = pager, userScrollEnabled = !LocalVisualBlock.current.live, modifier = Modifier.fillMaxWidth()) { i -> slide(i) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(enabled = pager.currentPage > 0, onClick = { scope.launch { pager.scrollToPage(pager.currentPage - 1) } }) { Text("Previous") }
+        TextButton(enabled = !LocalVisualBlock.current.live && pager.currentPage > 0, onClick = { scope.launch { pager.scrollToPage(pager.currentPage - 1) } }) { Text("Previous") }
         Text("${pager.currentPage + 1} / $count", style = MossType.footnote)
-        TextButton(enabled = pager.currentPage < count - 1, onClick = { scope.launch { pager.scrollToPage(pager.currentPage + 1) } }) { Text("Next") }
+        TextButton(enabled = !LocalVisualBlock.current.live && pager.currentPage < count - 1, onClick = { scope.launch { pager.scrollToPage(pager.currentPage + 1) } }) { Text("Next") }
     }
 }
 
@@ -180,7 +180,7 @@ fun CwExplorer(title: String, items: List<CwItem>, mode: String? = null) {
         if (mode != "carousel") {
             CodeInput("Search", search) { search = it }
             if (groups.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                groups.forEach { g -> FilterChip(group == g, onClick = { group = if (group == g) "" else g }, label = { Text(g) }) }
+                groups.forEach { g -> FilterChip(group == g, enabled = !LocalVisualBlock.current.live, onClick = { group = if (group == g) "" else g }, label = { Text(g) }) }
             }
         }
         when {
@@ -215,7 +215,7 @@ fun CwDataTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
         CodeInput("Filter rows", query) { query = it }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             headers.forEachIndexed { i,h ->
-                FilterChip(column == i, onClick = { ascending = column != i || !ascending; column = i },
+                FilterChip(column == i, enabled = !LocalVisualBlock.current.live, onClick = { ascending = column != i || !ascending; column = i },
                     label = { Text(h + if (column != i) "" else if (ascending) " ↑" else " ↓") })
             }
         }

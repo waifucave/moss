@@ -105,6 +105,7 @@ struct CWSegments: View {
 @OpenUIName("Toggle")
 @OpenUIComponent
 struct CWToggle: View {
+    @Environment(\.colorScheme) private var scheme
     var name: String
     @OpenUIBinding var value: Bool?
     @Environment(\.visualBlock) private var block
@@ -113,6 +114,7 @@ struct CWToggle: View {
         OpenUIFormField(name, value: $value) { field in
             Toggle(slot?.label ?? name, isOn: Binding(get: { field.value == true }, set: { field.value = $0 }))
                 .labelsHidden().disabled(block.live)
+                .tint(scheme == .dark ? Color(uiColor: .systemGray) : Color.primary)
                 .visualFieldLine(slot: slot, fallbackLabel: name, words: field.value == true ? "Yes" : "No")
         }
     }

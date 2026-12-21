@@ -84,10 +84,26 @@ func codeNotation(_ tex: String) -> String {
     for (key, value) in [("\\times", "×"), ("\\cdot", "·"), ("\\pm", "±"), ("\\pi", "π"), ("\\theta", "θ"), ("\\alpha", "α"), ("\\beta", "β"), ("\\leq", "≤"), ("\\geq", "≥"), ("\\infty", "∞"), ("\\sum", "∑"), ("\\int", "∫")] {
         text = text.replacingOccurrences(of: key, with: value)
     }
-    text = text.replacingOccurrences(of: #"\\frac\{([^{}]+)\}\{([^{}]+)\}"#, with: "($1)⁄($2)", options: .regularExpression)
-    text = text.replacingOccurrences(of: #"\\sqrt\{([^{}]+)\}"#, with: "√($1)", options: .regularExpression)
-    for (i, glyph) in "⁰¹²³⁴⁵⁶⁷⁸⁹".enumerated() {
-        text = text.replacingOccurrences(of: "\\^\\{?\(i)\\}?(?![0-9])", with: String(glyph), options: .regularExpression)
+    let digits = Array("0123456789+-")
+    let raised = Array("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"), lowered = Array("₀₁₂₃₄₅₆₇₈₉₊₋")
+    // Take the braces only as a pair, so x^2 inside a radical keeps the
+    // radical's own closing brace.
+    if let scripts = try? NSRegularExpression(pattern: #"([_^])(\{[+\-0-9]+\}|[0-9])"#) {
+        let input = text as NSString
+        let result = NSMutableString(string: text)
+        for match in scripts.matches(in: text, range: NSRange(location: 0, length: input.length)).reversed() {
+            let glyphs = input.substring(with: match.range(at: 1)) == "^" ? raised : lowered
+            let raw = input.substring(with: match.range(at: 2))
+            let run = raw.compactMap { c in digits.firstIndex(of: c).map { glyphs[$0] } }
+            result.replaceCharacters(in: match.range, with: String(run))
+        }
+        text = result as String
+    }
+    for _ in 0..<8 {
+        let before = text
+        text = text.replacingOccurrences(of: #"\\sqrt\{([^{}]+)\}"#, with: "√($1)", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\\frac\{([^{}]+)\}\{([^{}]+)\}"#, with: "($1)⁄($2)", options: .regularExpression)
+        if before == text { break }
     }
     return text
 }
