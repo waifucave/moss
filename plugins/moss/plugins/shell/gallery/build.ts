@@ -77,7 +77,7 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
         body { margin: 0; display: flex; padding: 0 16px 16px; gap: 16px; font: 16px system-ui; background: light-dark(#e9e9eb,#090909) }
         section { flex: 1; min-width: 0 } header { display: flex; justify-content: space-between; align-items: center; height: 56px }
         span { opacity: .7; font-size: 14px } iframe { display: block; width: 100%; height: calc(100vh - 72px); border: none; border-radius: 14px; color-scheme: light dark }
-      </style>` + ["A · More colour", "B · Neutral"].map(label => `<section><header><b>${label}</b>
+      </style>` + ["B · Neutral desktop", "B · Bright wallpaper"].map(label => `<section><header><b>${label}</b>
       <span>${app === "bot" ? "MOSS" : "MOSS Code"} · Simulated desktop</span></header>
       <iframe src="chrome-${app}.html" title="${label}"></iframe></section>`).join(""));
     const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css",

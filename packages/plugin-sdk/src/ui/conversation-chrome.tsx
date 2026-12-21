@@ -8,12 +8,12 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
     "--cl-reading-width": "728px",
     "--cl-input-width": "768px",
     // The title filter keeps the trace within eight levels even over dark bubbles.
-    "--cl-bar-cover": weight === "thin" ? "97%" : "95%",
+    "--cl-bar-cover": weight === "thin" ? "97%" : "96%",
     "--cl-bar-softness": weight === "thin" ? "20px" : "26px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
-    "--cl-control-weight": weight === "thin" ? "74%" : "52%",
+    "--cl-control-weight": "74%",
     // Equal neutral lift on the shared plane: (1 - cover) × (1 - contrast).
-    "--cl-input-contrast": weight === "thin" ? ".905" : ".915",
+    "--cl-input-contrast": weight === "thin" ? ".905" : ".874",
   } as CSSProperties;
 }
 
@@ -42,8 +42,21 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       const height = dock.offsetHeight;
       // Stop inside the glass. The model row and bottom gutter must never
       // have a second line of text behind them at the viewport boundary.
-      const box = dock.querySelector(".composer__box, .cl-composer__box");
-      const bottom = box ? box.getBoundingClientRect().bottom - dock.getBoundingClientRect().top : height;
+      const box = dock.querySelector('[data-moss-material="composer"]');
+      const input = box?.getBoundingClientRect();
+      const bounds = dock.getBoundingClientRect();
+      const bottom = input ? input.bottom - bounds.top : height;
+      // The input can be narrower than its scrollport, off centre beside a
+      // panel, or below attachments. Match the empty blur layer to the box,
+      // never to the full dock. Its margins must net to zero in the column.
+      const edge = dock.previousElementSibling;
+      if (box && input && edge instanceof HTMLElement && edge.classList.contains("cl-conversation-edge")) {
+        const area = pane.getBoundingClientRect();
+        edge.style.setProperty("--cl-edge-left", input.left - area.left + "px");
+        edge.style.setProperty("--cl-edge-right", area.right - input.right + "px");
+        edge.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
+        edge.style.borderRadius = getComputedStyle(box).borderRadius;
+      }
       if (height === last && bottom === lastBottom) return;
       lastBottom = bottom;
       pane.style.setProperty("--cl-input-bottom", bottom + "px");
@@ -54,7 +67,10 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(dock, { box: "border-box" });
+    // Observe the available width too. The centred dock stops growing at
+    // its maximum width, and Code can change its padding to shift the axis.
+    observer.observe(pane);
+    observer.observe(dock);
     return () => {
       observer.disconnect();
       pane.removeEventListener("scroll", onScroll, true);

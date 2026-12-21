@@ -20,14 +20,14 @@
 [data-translucent] [data-moss-material="sidebar"] {
   /* AppKit / acrylic has already blurred and toned the desktop. */
   --cl-side-tone: color-mix(in srgb, var(--cl-solid) 94%, var(--cl-tint));
-  --cl-material-fill: color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 55%), transparent);
+  --cl-material-fill: color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent);
 }
 
 [data-moss-material="bar"] {
   /* Soften luminance independently of colour, then diffuse the result.
-     At 95% cover, even black to white contributes 255 × .18 × .05 < 3.
+     At 96% cover, even black to white contributes 255 × .18 × .04 < 2.
      The input's lighter cover gives the same neutral lift at rest. */
-  --cl-material-filter: contrast(.18) saturate(var(--cl-bar-colour, 8)) blur(var(--cl-bar-softness, var(--cl-radius)));
+  --cl-material-filter: contrast(.18) saturate(var(--cl-bar-colour, 1.4)) blur(var(--cl-bar-softness, var(--cl-radius)));
   --cl-material-fill: var(--cl-title-fill, var(--cl-tint));
   --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
 }
@@ -47,10 +47,12 @@
     pointer-events: none;
     position: relative;
     flex: none;
-    height: calc(var(--cl-underlap, 0px) + 8px);
-    margin-block: -8px calc(0px - var(--cl-underlap, 0px));
+    height: calc(var(--cl-underlap, 0px) - var(--cl-edge-top, 0px));
+    margin-block: var(--cl-edge-top, 0px) calc(0px - var(--cl-underlap, 0px));
+    margin-left: var(--cl-edge-left, 0px);
+    margin-right: var(--cl-edge-right, 0px);
     backdrop-filter: blur(14px);
-    mask-image: linear-gradient(transparent, black 18px);
+    mask-image: linear-gradient(transparent, black 10px);
   }
   .cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
   [data-dock-clear] [data-moss-material="composer"] {
@@ -58,8 +60,8 @@
     --cl-bar-softness: 4px;
   }
   [data-moss-material="composer"] {
-    --cl-material-filter: contrast(var(--cl-input-contrast, .915)) saturate(var(--cl-input-colour, 1.8)) blur(var(--cl-bar-softness, 26px));
-    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 52%), transparent);
+    --cl-material-filter: contrast(var(--cl-input-contrast, .874)) saturate(var(--cl-input-colour, 1.05)) blur(var(--cl-bar-softness, 26px));
+    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 74%), transparent);
   }
 }
 

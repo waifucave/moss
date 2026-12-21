@@ -84,7 +84,7 @@ describe("the page goes see-through only where it has a material", () => {
     expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\)/);
     expect(css).toMatch(/:root\[data-translucent\] \.list \{[^}]*--cl-tint: var\(--glass-tint\);[^}]*background: var\(--cl-material-fill\);/);
     expect(material).toContain("color-mix(in srgb, var(--cl-solid) 94%, var(--cl-tint))");
-    expect(material).toContain("color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 55%), transparent)");
+    expect(material).toContain("color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent)");
     expect(css).toMatch(/:root\[data-translucent\] body \{ background: transparent; \}/);
     // Nothing else of the page goes see-through: the middle and the panel keep their own planes.
     expect(css).toMatch(/\.middle \{[^}]*background: var\(--bg\)/);

@@ -27,9 +27,9 @@ const wallpaper = `
 `;
 
 // Both treatments use the same material. Only this gallery changes its inputs.
-const quiet = `
-  :root { --cl-side-cover: 61%; --cl-bar-colour: 1.4; --cl-input-colour: 1.05 }
-  .conversation, .cl-window { --cl-control-weight: 74% !important; --cl-bar-cover: 96% !important; --cl-input-contrast: .874 !important }
+const vivid = `
+  :root { --cl-side-cover: 55%; --cl-bar-colour: 8; --cl-input-colour: 1.8 }
+  .conversation, .cl-window { --cl-control-weight: 52% !important; --cl-bar-cover: 95% !important; --cl-input-contrast: .915 !important }
 `;
 
 function placeSamples() {
@@ -98,6 +98,72 @@ async function readPatches({ data, points, brightness }) {
   });
 }
 
+// Look outside the rounded input on both sides, including the corners. A
+// striped log exposes even a small blur in the empty gutters. Recreate the
+// previous full-width edge as a positive control on the same scroll position.
+async function checkInputEdges(page, name) {
+  const pattern = await page.addStyleTag({ content: `
+    .messages, .cl-conv__viewport { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
+    .messages > *, .cl-conv__column > * { visibility: hidden !important }
+  ` });
+  const control = await page.addStyleTag({ content: "" });
+  try {
+    const area = await page.evaluate(() => {
+      const field = document.querySelector('[data-moss-material="composer"]');
+      const r = field.getBoundingClientRect();
+      const edge = document.querySelector(".cl-conversation-edge").getBoundingClientRect();
+      for (const k of ["left", "right", "top", "bottom"]) {
+        if (Math.abs(edge[k] - r[k]) > .5) throw new Error(`Input ${k} ${r[k]}, blur ${edge[k]}`);
+      }
+      const x = Math.floor(r.left) - 12, y = Math.floor(r.top) - 4;
+      return { clip: { x, y, width: Math.ceil(r.right) + 12 - x, height: Math.ceil(r.bottom) + 4 - y },
+        left: r.left - x, top: r.top - y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(field).borderTopLeftRadius) };
+    });
+    const shot = async css => {
+      await control.evaluate((el, text) => { el.textContent = text; }, css);
+      return (await page.screenshot({ clip: area.clip, caret: "hide" })).toString("base64");
+    };
+    const normal = await shot("");
+    const wide = await shot(".cl-conversation-edge { margin-inline: 0 !important; border-radius: 0 !important }");
+    const bare = await shot('.cl-conversation-edge, [data-moss-material="composer"] { visibility: hidden !important }');
+    const diff = await page.evaluate(async ({ area: a, shots }) => {
+      const images = await Promise.all(shots.map(async data => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + data;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height);
+      }));
+      const [reference, ...samples] = images;
+      const scale = reference.width / a.clip.width;
+      const radius = Math.min(a.radius, a.height / 2);
+      return samples.map(sample => {
+        const max = [0, 0];
+        for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
+          const dx = (x + .5) / scale - a.left - a.width / 2;
+          const dy = (y + .5) / scale - a.top - a.height / 2;
+          const outside = Math.hypot(Math.max(0, Math.abs(dx) - a.width / 2 + radius),
+            Math.max(0, Math.abs(dy) - a.height / 2 + radius)) - radius;
+          if (outside <= 1) continue; // antialiasing at the actual border
+          const i = (y * sample.width + x) * 4;
+          const side = dx < 0 ? 0 : 1;
+          for (let c = i; c < i + 3; c++) max[side] = Math.max(max[side], Math.abs(sample.data[c] - reference.data[c]));
+        }
+        return max;
+      });
+    }, { area, shots: [bare, wide, normal] });
+    console.log(`MATERIAL_EDGES ${name} left/right before ${diff[0]} after ${diff[1]}`);
+    if (diff[0].some(n => n < 20) || diff[1].some(n => n > 1)) throw new Error("Composer spill " + JSON.stringify(diff));
+  } finally {
+    await control.evaluate(el => el.remove());
+    await pattern.evaluate(el => el.remove());
+  }
+}
+
 export async function compareMaterials(browser, page, app, theme, capture) {
   const sheet = await page.addStyleTag({ content: wallpaper });
   await page.evaluate(placeSamples);
@@ -107,7 +173,7 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     let scroll;
     const colour = [];
     for (const look of ["colour", "neutral"]) {
-      if (look === "neutral") await sheet.evaluate((el, css) => { el.textContent += css; }, quiet);
+      await sheet.evaluate((el, css) => { el.textContent = css; }, wallpaper + (look === "colour" ? vivid : ""));
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const info = await page.evaluate(checkSamples);
       console.log(`MATERIAL ${app} ${theme} ${look} ${JSON.stringify(info)}`);
@@ -128,6 +194,12 @@ export async function compareMaterials(browser, page, app, theme, capture) {
       <img src="data:image/png;base64,${png.toString("base64")}"></section>`).join(""));
     await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
     await capture(`material--${app}-pair.png`, board);
+    await checkInputEdges(page, app + "-" + theme + " wide");
+    // Cross the input's width cap after mount. The left gutter changes
+    // even while the capped input itself is still the same width.
+    await page.setViewportSize({ width: 936, height: 768 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await checkInputEdges(page, app + "-" + theme + " narrow");
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
     if (colour[0].some((value, i) => value < 3 || value <= colour[1][i])) {
       throw new Error("Colour must come through all three surfaces more strongly in A");
@@ -189,7 +261,8 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
     const frames = page.mainFrame().childFrames();
     if (frames.length !== 2) throw new Error("Missing scroll comparison window");
     await Promise.all(frames.map(async (frame, i) => {
-      await frame.addStyleTag({ content: wallpaper + (i ? quiet : "") });
+      const neutral = "html, body { background: light-dark(#fafafa, #1c1c1c) !important }";
+      await frame.addStyleTag({ content: i ? wallpaper : neutral });
       await frame.waitForFunction(() => {
         const log = document.querySelector(".messages, .cl-conv__viewport");
         return log?.scrollHeight > 3200 && document.querySelector(".cl-conversation-edge")?.offsetHeight > 36;
