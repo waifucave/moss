@@ -691,7 +691,7 @@ async function workbenchIcons(ctx: ExampleCtx) {
       if (typeof result !== "string" || !result) continue;
       const facts = JSON.parse(result);
       why = result;
-      if (facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles) return result;
+      if (facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles) return d.session;
     }
     return undefined;
   }).catch(() => undefined);
@@ -711,6 +711,17 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const icons = await workbenchIcons(ctx);
         say(`${name} MOSS editor icons ${icons.why}`);
         if (!icons.found) into.problems.push(`${name}: missing MOSS Editor icon font, ${icons.why}`);
+        else if (width === "column" && scheme === "light") {
+          const { editorInkCheck } = await import("./editor-icon-ink");
+          const ink = await ctx.cdp.evaluate(icons.found, editorInkCheck())
+            .then(r => r as { count: number; worst: number; changed: [string, number][] })
+            .catch(() => undefined);
+          if (!ink?.count) into.problems.push(`${name}: could not compare the workbench font with the kit`);
+          else {
+            say(`${name} measured ${ink.count} editor drawings, largest difference in ink ${(100 * ink.worst).toFixed(2)}%`);
+            if (ink.changed.length) into.problems.push(`${name}: ${ink.changed.length} changed drawings ${JSON.stringify(ink.changed.slice(0, 12))}`);
+          }
+        }
       }
       if (panel?.key === "design" && plugin !== undefined) {
         const bar = await until("Design commands and canvas in " + scheme, 20_000, async () => {
