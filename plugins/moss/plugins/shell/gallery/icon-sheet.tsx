@@ -93,6 +93,12 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Review", names: ["accessibility", "add-note", "comment-next", "comment-previous", "track-changes", "citation", "mail-merge", "find-replace", "alt-text", "line-numbers", "footnote", "word-count", "watermark", "page-fit"] },
   { title: "Filters", names: ["magic-erase", "filter-grain", "filter-blur", "filter-sharpen", "filter-vignette", "filter-detail", "clone-tool", "healing-brush", "redness", "photo-flag", "photo-reject", "colour-wheels", "saturation", "adjust-hue"] },
   { title: "Illustration", names: ["shape-triangle", "shape-diamond", "shape-arc", "shape-hexagon", "polar-star", "objects-on-path", "pen-path", "mirror-cut", "shape-offset", "pattern-repeat", "vector-text", "chart-area", "chart-radar", "chart-stack"] },
+  { title: "Development", names: ["repository", "worktree", "branch-add", "branch-remove", "merge-conflict", "extensions", "binary", "markdown", "json", "code-review", "terminal-lock", "issue", "lightbulb", "bell-off"] },
+  { title: "Debugging", names: ["debug", "breakpoint", "breakpoint-if", "breakpoint-log", "debug-into", "debug-out", "debug-over", "debug-back", "debug-restart", "debug-disconnect", "run-all", "run-coverage", "test-stop", "pulse"] },
+  { title: "Code symbols", names: ["brackets", "snippet", "number-sign", "letter-string", "boolean", "regex", "whole-word", "white-space", "new-line", "tab-key", "at-sign", "project", "remote", "hierarchy"] },
+  { title: "Feedback", names: ["like", "dislike", "neutral", "sad", "upset", "rating", "award", "announcement", "inbox", "sign-in", "sign-out", "call", "gift", "coffee"] },
+  { title: "Utilities", names: ["wallet", "more-vertical", "inputs", "chart-bar", "left-circle", "right-circle", "map", "fold-page", "unarchive", "game", "vr", "music-keys", "briefcase", "shirt"] },
+  { title: "File types", names: ["file-video", "file-audio", "file-font", "file-config", "file-markup", "file-style", "file-script", "file-data", "file-model", "file-test", "file-license", "file-check", "file-remove", "file-link"] },
 ];
 const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
 
