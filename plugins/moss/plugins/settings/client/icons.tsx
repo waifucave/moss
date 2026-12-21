@@ -20,6 +20,9 @@ export const IconCheck = iconComponent("check", 16, "cl-settings-icon");
 const sections = new Map<string, MossIconName>([
   ["moss/character", "character"], ["moss/voice", "microphone"],
   ["moss/usage", "chart"], ["moss/delegation", "link"],
+  ["moss/browser", "browser"], ["moss/browser-view", "browser"], ["moss/canvas", "canvas"],
+  ["scene", "cube"], ["scene-files", "folder"], ["office", "sheet"], ["creative", "design"],
+  ["preview", "preview"], ["vscode", "code"], ["media", "video"], ["mochi-maker", "mochi"],
 ]);
 
 export function IconPlugin({ section }: { section: string }) {

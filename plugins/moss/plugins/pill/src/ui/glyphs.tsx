@@ -1,6 +1,5 @@
 // The menu and the moving canvas share the kit's paths, scale and pen.
-import { iconArt, MossIcon, type MossIconName, type MossIconProps } from "@waifucave/moss-plugin-sdk/ui";
-import { toolIconNames, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui/tool-icon";
+import { iconArt, MossIcon, toolIconNames, type ToolIconName, type MossIconName, type MossIconProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { ToolGlyph } from "../model/plume";
 
 export type PillGlyphName =

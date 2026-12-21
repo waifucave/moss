@@ -45,6 +45,8 @@ describe("the settings window", () => {
     const rows = [
       ["moss/character", "Avatar", "character"], ["moss/voice", "Voice", "microphone"],
       ["moss/usage", "Numbers", "chart"], ["moss/delegation", "Other apps", "link"], ["other", "Other", "plugin"],
+      ["creative", "Design", "design"], ["scene", "3D", "cube"], ["media", "Video", "video"], ["office", "Sheets", "sheet"],
+      ["moss/browser", "Browser", "browser"],
     ] as const;
     setup({ extraSections: rows.map(([id, title]) => ({ id: id + "#settings", title, render: () => null })) });
     const mark = (name: string) => screen.getByRole("tab", { name }).querySelector("svg")?.getAttribute("data-moss-icon");

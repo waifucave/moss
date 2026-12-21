@@ -34,7 +34,7 @@ export * from "./bridge";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";
 export { iconArt } from "./icons/art";
-export { toolIcon, type ToolIconName } from "./icons/tool";
+export { toolIcon, toolIconNames, type ToolIconName } from "./icons/tool";
 export { ToolIcon, hasToolMotion } from "./icons/ToolIcon";
 export { StatusGlyph, kindGlyph, type StatusGlyphName, type StatusGlyphProps } from "./icons/StatusGlyph";
 export { MossBrandMark } from "./icons/MossBrandMark";

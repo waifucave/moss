@@ -5,8 +5,8 @@
 // site's favicon — and rides the plume away. A value advanced by `tick`, never by a render loop, so its
 // whole behaviour is testable; kept in normalised terms and laid out only when drawn, at any size.
 
-import type { ToolIconName } from "@waifucave/moss-plugin-sdk/ui/tool-icon";
-export { toolIcon as toolGlyph } from "@waifucave/moss-plugin-sdk/ui/tool-icon";
+import type { ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
+export { toolIcon as toolGlyph } from "@waifucave/moss-plugin-sdk/ui";
 
 export interface PlumeThrow {
   /** Stable across renders: each is thrown once. */
