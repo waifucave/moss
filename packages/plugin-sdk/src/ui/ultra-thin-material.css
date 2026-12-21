@@ -23,9 +23,9 @@
   --cl-material-fill: color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent);
 }
 
-/* At the edge of a window a blur can sample transparent pixels. Tone the
-   transcript in a separate pass first, so even the part showing through
-   the blurred image has soft contrast. The pass adds no tint of its own. */
+/* A blur near a window boundary can sample transparent pixels. Soften
+   the transcript first. Restore colour only after diffusion, so a sharp
+   original edge can't show through the coloured glass. */
 .cl-title-tone {
   display: var(--cl-title-tone-display, none);
   pointer-events: none;
@@ -34,12 +34,12 @@
   height: var(--cl-title-height);
   border-radius: var(--cl-title-radius, 0);
   z-index: var(--cl-title-layer, 1);
-  --cl-bar-tone: brightness(1.8);
-  backdrop-filter: contrast(.045) saturate(var(--cl-bar-colour, 12)) var(--cl-bar-tone);
+  --cl-bar-tone: brightness(1.67);
+  backdrop-filter: contrast(.07) var(--cl-bar-tone);
 }
 
 [data-moss-material="bar"] {
-  --cl-material-filter: saturate(1.05) blur(var(--cl-bar-softness, var(--cl-radius)));
+  --cl-material-filter: blur(var(--cl-bar-softness, var(--cl-radius))) saturate(var(--cl-bar-colour, 9));
   --cl-material-fill: var(--cl-title-fill, var(--cl-tint));
   --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
 }
@@ -50,7 +50,7 @@
 
 @media (prefers-color-scheme: dark) {
   /* Mirror the lift about white so the dark surface stays dark. */
-  .cl-title-tone { --cl-bar-tone: invert(1) brightness(1.66) invert(1); }
+  .cl-title-tone { --cl-bar-tone: invert(1) brightness(1.555) invert(1); }
 }
 
 /* The same switch that lets the transcript run under the dock. A compact
@@ -80,7 +80,7 @@
     margin-right: var(--cl-edge-right, 0px);
     z-index: 0;
     border-radius: var(--cl-box-radius);
-    backdrop-filter: blur(14px);
+    backdrop-filter: blur(9px);
   }
   /* Leave the log visible all the way to the upper curve. Only the two
      lower corners need a solid backing where the log ends above the footer. */
@@ -102,18 +102,8 @@
     --cl-input-softness: 4px;
   }
   [data-moss-material="composer"] {
-    --cl-material-filter: contrast(var(--cl-input-contrast, .874)) saturate(var(--cl-input-colour, 1.05)) blur(var(--cl-input-softness, 26px));
-    /* A blur at the boundary can still carry sharp strokes. Ease into the
-       stronger rim tint inside the top and bottom of the rounded box. */
-    --cl-input-plane: var(--cl-glass-plane, var(--cl-solid));
-    --cl-input-rim: color-mix(in srgb, var(--cl-input-plane) var(--cl-input-rim-weight, 96%), transparent);
-    --cl-input-centre: color-mix(in srgb, var(--cl-input-plane) var(--cl-control-weight, 74%), transparent);
-    --cl-material-fill: linear-gradient(
-      var(--cl-input-rim) 2px,
-      var(--cl-input-centre) 12px,
-      var(--cl-input-centre) calc(100% - 12px),
-      var(--cl-input-rim) calc(100% - 2px)
-    );
+    --cl-material-filter: blur(var(--cl-input-softness, 26px)) contrast(var(--cl-input-contrast, .78)) saturate(var(--cl-input-colour, 1.2));
+    --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 85%), transparent);
   }
 }
 

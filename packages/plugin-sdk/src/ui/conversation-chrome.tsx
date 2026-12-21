@@ -6,15 +6,13 @@ export const conversationBar = "ultra-thin";
 export function conversationChrome(weight: "thin" | "ultra-thin" = conversationBar): CSSProperties {
   return {
     "--cl-input-width": "768px",
-    // The live bar and the centre of the input share one tint. Only the
-    // input's narrow rim needs the heavier cover at its clipped boundary.
-    "--cl-control-weight": "74%",
+    // One tint for the entire input and the conversation's title.
+    "--cl-control-weight": "85%",
     "--cl-bar-cover": weight === "thin" ? "97%" : "var(--cl-control-weight)",
     "--cl-bar-softness": weight === "thin" ? "20px" : "38px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
-    "--cl-input-rim-weight": weight === "thin" ? "97%" : "96%",
     "--cl-input-softness": weight === "thin" ? "20px" : "26px",
-    "--cl-input-contrast": weight === "thin" ? ".905" : ".874",
+    "--cl-input-contrast": weight === "thin" ? ".905" : ".78",
   } as CSSProperties;
 }
 

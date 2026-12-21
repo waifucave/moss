@@ -29,7 +29,7 @@ const wallpaper = `
 // Both treatments use the same material. Only this gallery changes its inputs.
 const vivid = `
   :root { --cl-side-cover: 55%; --cl-bar-colour: 16; --cl-input-colour: 1.8 }
-  .conversation, .cl-window { --cl-control-weight: 52% !important; --cl-input-rim-weight: 95% !important; --cl-input-contrast: .915 !important }
+  .conversation, .cl-window { --cl-control-weight: 52% !important; --cl-input-contrast: .915 !important }
 `;
 
 function placeSamples() {
@@ -79,7 +79,7 @@ function checkSamples() {
 
 // Read the finished pixels over the coral swatches and at the sidebar margin.
 // Use a small median patch so an icon or a single glyph can't pass the check.
-async function readPatches({ data, points, brightness }) {
+async function readPatches({ data, points, brightness, redBlue }) {
   const img = new Image();
   img.src = "data:image/png;base64," + data;
   await img.decode();
@@ -92,7 +92,8 @@ async function readPatches({ data, points, brightness }) {
     const values = [];
     for (let i = 0; i < pixels.length; i += 4) {
       const rgb = pixels.subarray(i, i + 3);
-      values.push(brightness ? Math.round((rgb[0] + rgb[1] + rgb[2]) / 3) : Math.max(...rgb) - Math.min(...rgb));
+      if (redBlue) values.push(rgb[0] - rgb[2]);
+      else values.push(brightness ? Math.round((rgb[0] + rgb[1] + rgb[2]) / 3) : Math.max(...rgb) - Math.min(...rgb));
     }
     return values.sort((a, b) => a - b)[60];
   });
@@ -263,6 +264,33 @@ export async function captureCrossing(page, app, capture) {
   await capture(`material--${app}-curve.png`, page, clip);
 }
 
+// A transparent tint alone preserves the sharp step between two colours.
+// Frost should retain the two fields but spread their transition over more
+// than the eight pixels immediately around the step.
+async function colourTransition(page, name) {
+  const samples = page.locator(".garden-palette");
+  const points = await samples.evaluateAll(panels => {
+    const surfaces = ["bar", "composer"];
+    return panels.flatMap((panel, i) => {
+      panel.style.background = "linear-gradient(to right, #ed5841 50%, #4466cf 50%)";
+      const r = panel.getBoundingClientRect();
+      const f = document.querySelector(`[data-moss-material="${surfaces[i]}"]`).getBoundingClientRect();
+      return [-60, -4, 4, 60].map(dx => [r.left + r.width / 2 + dx, f.top + f.height / 2]);
+    });
+  });
+  try {
+    const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+    const levels = await page.evaluate(readPatches, { data, points, redBlue: true });
+    const steps = [0, 4].map(i => ({
+      near: Math.abs(levels[i + 1] - levels[i + 2]), far: Math.abs(levels[i] - levels[i + 3]),
+    }));
+    console.log(`MATERIAL_DIFFUSION ${name} bar/input ${JSON.stringify(steps)}`);
+    return steps;
+  } finally {
+    await samples.evaluateAll(panels => panels.forEach(panel => panel.style.removeProperty("background")));
+  }
+}
+
 // Render the former 96% title over the same moving log. Keep the input
 // and sidebar fixed, and compare the real pixels under the title.
 async function compareTitle(page, board, app, theme, capture, current, colour) {
@@ -280,10 +308,14 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
       }
     }
     const ctx = document.createElement("canvas").getContext("2d");
-    ctx.fillStyle = style.backgroundColor;
-    ctx.fillRect(0, 0, 1, 1);
-    const alpha = ctx.getImageData(0, 0, 1, 1).data[3] / 255;
-    const weight = parseFloat(getComputedStyle(input).getPropertyValue("--cl-control-weight")) / 100;
+    const opacity = paint => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = paint.backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3] / 255;
+    };
+    const alpha = opacity(style);
+    const weight = opacity(getComputedStyle(input, input.matches(".cl-composer__box") ? "::before" : null));
     const r = title.getBoundingClientRect();
     const palette = document.querySelector(".garden-palette").getBoundingClientRect();
     return { alpha, weight, left: r.left, width: r.width, bottom: r.bottom, x: palette.x + palette.width * .14 };
@@ -303,7 +335,7 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
     header { display: flex; justify-content: space-between; align-items: center; height: 48px }
     div { overflow: hidden; width: ${width}px; height: 126px; border-radius: 12px }
     img { display: block; width: ${page.viewportSize().width}px; margin-left: -${box.left}px }
-  </style>` + [previous, current].map((png, i) => `<header><b>${i ? "Now · 74% tint" : "Before · 96% tint"}</b>
+  </style>` + [previous, current].map((png, i) => `<header><b>${i ? "Now · 85% tint" : "Before · 96% tint"}</b>
     <span>${app === "bot" ? "MOSS" : "MOSS Code"} · ${theme}</span></header>
     <div><img src="data:image/png;base64,${png.toString("base64")}"></div>`).join(""));
   await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
@@ -359,6 +391,7 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
     await capture(`material--${app}-pair.png`, board);
     const title = await compareTitle(page, board, app, theme, capture, pair[1], colour[1][0]);
+    const steps = await colourTransition(page, app + "-" + theme);
     await checkInputEdges(page, app + "-" + theme + " wide");
     // Cross the input's width cap after mount. The left gutter changes
     // even while the capped input itself is still the same width.
@@ -392,9 +425,12 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     if (colour[0].some((value, i) => value < 3 || value <= colour[1][i])) {
       throw new Error("Colour must come through all three surfaces more strongly in A");
     }
-    if (title.weight !== .74 || Math.abs(title.alpha - title.weight) > 1 / 255) throw new Error("Title and input tint differ");
+    if (Math.abs(title.weight - .85) > 1 / 255 || title.alpha !== title.weight) throw new Error("Expected 85% on both the title and input");
     if (title.colour <= title.before) throw new Error("No increase in colour through the title");
     if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
+    if (steps.some(step => step.far < 6 || step.near > step.far / 2)) {
+      throw new Error("Expected distinct colours with a soft transition: " + JSON.stringify(steps));
+    }
   } finally {
     await board.close();
     await sheet.evaluate(el => el.remove());
