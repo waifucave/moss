@@ -1459,7 +1459,21 @@ async function glassRow(s: UnitState): Promise<string> {
     composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
     edge: getComputedStyle(document.querySelector(".cl-conversation-edge")).display
   }))()`);
+  const scrollUnderGlass = async () => {
+    await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
+    // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
+    await w.eval(`(() => {
+      const m = document.querySelector('.messages'); const end = m.lastElementChild;
+      const rows = [...m.querySelectorAll('.bubble-row')];
+      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
+      return true; })()`);
+    // Put actual messages under both glass surfaces. At the end of the
+    // transcript the composer has only blank padding behind it.
+    await w.eval(`(() => { const m = document.querySelector('.messages'); m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2); return true; })()`);
+    await w.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  };
   try {
+    await scrollUnderGlass();
     const native = await materials();
     console.log("MOSS_MATERIAL native " + JSON.stringify(native));
     if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the native conversation bar has no blur with transparency enabled");
@@ -1485,18 +1499,8 @@ async function glassRow(s: UnitState): Promise<string> {
     await w.cdp.send("Page.reload", {}, await w.main());
     await w.waitFor("the page reloaded, told it has a material from its start", "document.documentElement.hasAttribute('data-translucent') && document.querySelectorAll('.list [data-bot-row]').length > 0 ? true : null", 30_000);
     await openBot(s, "alpha", "MOSS");
-    await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
     await media(false);
-    // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
-    await w.eval(`(() => {
-      const m = document.querySelector('.messages'); const end = m.lastElementChild;
-      const rows = [...m.querySelectorAll('.bubble-row')];
-      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
-      return true; })()`);
-    // Put actual messages under both glass surfaces. At the end of the
-    // transcript the composer has only blank padding behind it.
-    await w.eval(`(() => { const m = document.querySelector('.messages'); m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2); return true; })()`);
-    await w.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    await scrollUnderGlass();
     const normal = await materials();
     console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
     if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");

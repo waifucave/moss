@@ -272,8 +272,14 @@ describe("MOSS's window", () => {
     };
     fireEvent.scroll(log);
     expect(log.hasAttribute("data-at-end")).toBe(true);
+    expect(log.hasAttribute("data-at-start")).toBe(false);
+    top = 0;
+    fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-start")).toBe(true);
+    expect(log.hasAttribute("data-at-end")).toBe(false);
     top = 800;
     fireEvent.scroll(log);
+    expect(log.hasAttribute("data-at-start")).toBe(false);
     expect(log.hasAttribute("data-at-end")).toBe(false);
     // No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
     expect(r.container.querySelector("[data-jump]")).toBeNull();

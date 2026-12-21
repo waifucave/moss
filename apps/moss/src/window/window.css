@@ -538,15 +538,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   max-width: calc(var(--cl-input-width) + 36px);
   margin-inline: auto;
 }
-/* The log's padding clears these surfaces at rest. Avoid sampling a
-   wide radius of empty space on every animation frame. */
-.conversation[data-floating]:has(> .messages[data-at-start]) > .conversation__head,
-.conversation[data-floating]:has(> .messages[data-at-end]) > .composer {
-  --cl-bar-softness: 4px;
-}
-.conversation[data-floating] > .messages[data-at-end] + .cl-conversation-edge {
-  visibility: hidden;
-}
 .conversation[data-floating]:not(:has(.card)) > .conversation__head {
   background: rgb(var(--bar-channels) / var(--cl-bar-cover));
   backdrop-filter: blur(var(--cl-bar-softness));
@@ -565,10 +556,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   backdrop-filter: blur(var(--cl-bar-softness));
   will-change: backdrop-filter;
 }
-/* At the very end the log's bottom padding clears the entire input.
-   The backdrop is then just the solid conversation surface. Avoid two
-   wide blur passes on each face or typing-dot paint until text moves under it. */
+/* At either limit the log's padding clears that surface. Don't composite
+   a blur of solid colour for every face and typing-dot frame. */
 .conversation[data-floating]:has(> .messages[data-at-end]) { --cl-edge-display: none; }
+.conversation[data-floating]:not(:has(.card)):has(> .messages[data-at-start]) > .conversation__head,
 .conversation[data-floating] > .messages[data-at-end] ~ .composer .composer__box {
   backdrop-filter: none;
   will-change: auto;
