@@ -292,17 +292,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   align-items: center;
   pointer-events: none;
 }
-/* Keep scrolling words clear of the face without filtering the log or
-   the animated canvas. The small solid rim follows the portrait. */
-.conversation__who::before {
-  content: "";
-  position: absolute;
-  top: -8px;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: var(--bg);
-}
+/* Nothing is drawn behind the face (the owner, 2026-12-21: "nothing should be there"). */
 .conversation__who .face { position: relative; }
 .conversation__capsule {
   position: relative;

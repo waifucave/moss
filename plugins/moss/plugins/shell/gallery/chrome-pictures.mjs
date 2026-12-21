@@ -48,7 +48,8 @@ async function measure(page, session, name) {
 }
 
 // Invert text-sized stripes behind the portrait. Compare the same pixels
-// across both shots, including the space between the eyes and the name.
+// across both shots: the face's own box and the name's capsule. Nothing is
+// drawn around them (the owner, 2026-12-21), so the space between is not measured.
 async function checkPortrait(page, theme) {
   const clip = await page.evaluate(() => {
     const bar = document.querySelector(".conversation__head").getBoundingClientRect();
@@ -58,19 +59,28 @@ async function checkPortrait(page, theme) {
     for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(capsule), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
       if (style.backdropFilter !== "none" || style.filter !== "none") throw new Error("Unexpected portrait blur");
     }
-    return { x: Math.round(bar.left + bar.width / 2) - 26, y: bar.bottom + 1,
-      width: 52, height: Math.floor(name.bottom - bar.bottom - 5) };
+    const face = pane.querySelector(".conversation__who canvas").getBoundingClientRect();
+    // The face's middle (its round edge lets the page show at the corners) and the capsule's inside.
+    return [
+      // The canvas is larger than the drawn body (room for its motion): its middle third is always the body.
+      { x: Math.round(face.left + face.width / 3), y: Math.round(Math.max(face.top + face.height / 3, bar.bottom + 1)), width: Math.round(face.width / 3), height: Math.round(face.top + face.height * 2 / 3 - Math.max(face.top + face.height / 3, bar.bottom + 1)) },
+      { x: Math.round(name.left + 8), y: Math.round(name.top + 3), width: Math.round(name.width - 16), height: Math.round(name.height - 6) },
+    ].filter((c) => c.width > 0 && c.height > 0);
   });
+  if (clip.length !== 2) throw new Error("The portrait or its name has no area to measure");
   const style = await page.addStyleTag({ content: `
     .messages > * { visibility: hidden }
     .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
   ` });
-  const shot = async () => (await page.screenshot({ clip, animations: "disabled", caret: "hide" })).toString("base64");
-  const first = await shot();
+  const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
+  const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
-  const second = await shot();
+  const seconds = await shot();
   await style.evaluate(el => el.remove());
-  const worst = await page.evaluate(async images => {
+  let worst = 0;
+  for (let k = 0; k < clip.length; k++) {
+    const first = firsts[k], second = seconds[k];
+    const trace = await page.evaluate(async images => {
     const pixels = await Promise.all(images.map(async data => {
       const img = new Image();
       img.src = `data:image/png;base64,${data}`;
@@ -83,7 +93,9 @@ async function checkPortrait(page, theme) {
       return ctx.getImageData(0, 0, img.width, img.height).data;
     }));
     return pixels[0].reduce((max, value, i) => Math.max(max, Math.abs(value - pixels[1][i])), 0);
-  }, [first, second]);
+    }, [first, second]);
+    worst = Math.max(worst, trace);
+  }
   console.log(`CHROME_PORTRAIT ${theme} maximum stripe trace ${worst}/255`);
   if (worst > 8) throw new Error(`${theme}: text shows through the portrait (${worst}/255)`);
 }
