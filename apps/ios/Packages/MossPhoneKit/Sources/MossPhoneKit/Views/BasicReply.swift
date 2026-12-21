@@ -52,6 +52,9 @@ enum BasicPart {
 }
 
 struct BasicReplyView: View {
+    // Hierarchical secondary inside a button would dim the bot tint as well.
+    static var detailColor: Color { Color(uiColor: .label).opacity(0.74) }
+
     let part: BasicPart
     let context: ReplyInterfaceContext
     let files: [ChatReplyFile]
@@ -90,9 +93,9 @@ struct BasicReplyView: View {
                         Button { openURL(url) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(verbatim: row.title ?? "").font(.body.weight(.medium))
-                                    if let caption = row.caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(.secondary) }
-                                    Text(verbatim: url.host ?? "").font(.footnote).foregroundStyle(.secondary).environment(\.layoutDirection, .leftToRight)
+                                    Text(verbatim: row.title ?? "").font(.body.weight(.medium)).foregroundStyle(Color(uiColor: .label))
+                                    if let caption = row.caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(BasicReplyView.detailColor) }
+                                    Text(verbatim: url.host ?? "").font(.footnote).foregroundStyle(BasicReplyView.detailColor).environment(\.layoutDirection, .leftToRight)
                                 }
                                 Spacer()
                                 Image(systemName: "arrow.up.right").accessibilityHidden(true)
@@ -111,8 +114,8 @@ struct BasicReplyView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(verbatim: title).font(.headline)
-                            Text("Open session · \(id)").font(.footnote).foregroundStyle(.secondary)
+                            Text(verbatim: title).font(.headline).foregroundStyle(Color(uiColor: .label))
+                            Text("Open session · \(id)").font(.footnote).foregroundStyle(BasicReplyView.detailColor)
                         }
                         Spacer()
                         Image(systemName: "chevron.forward").accessibilityHidden(true)
@@ -129,7 +132,7 @@ struct BasicReplyView: View {
                             Button { openFile?(file) } label: {
                                 Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(row.title ?? file.name)
                             }.buttonStyle(.plain)
-                        } else { Text("Photo unavailable").foregroundStyle(.secondary) }
+                        } else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor) }
                         }.tag(i)
                     }
                 }
@@ -137,7 +140,7 @@ struct BasicReplyView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         if let title = rows[selected].title { Text(verbatim: title).font(.headline) }
-                        if let caption = rows[selected].caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(.secondary) }
+                        if let caption = rows[selected].caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(BasicReplyView.detailColor) }
                     }
                     Spacer()
                     if rows.count > 1 {
@@ -149,7 +152,7 @@ struct BasicReplyView: View {
             case .map(let rows):
                 BasicPlaces(rows: rows, accent: accent)
             }
-            if failed { Text("That didn’t work. Try again.").font(.footnote).foregroundStyle(.secondary) }
+            if failed { Text("That didn’t work. Try again.").font(.footnote).foregroundStyle(BasicReplyView.detailColor) }
         }.tint(CardPalette.reply(accent, .text))
     }
 }

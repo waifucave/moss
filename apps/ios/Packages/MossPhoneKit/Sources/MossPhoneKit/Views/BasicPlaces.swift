@@ -104,8 +104,8 @@ struct BasicPlaces: View {
                     HStack {
                         Text("\(i + 1)").monospacedDigit()
                         VStack(alignment: .leading) {
-                            Text(verbatim: rows[i].title ?? "").font(.body.weight(.medium))
-                            if let text = rows[i].caption { Text(verbatim: text).foregroundStyle(.secondary).font(.footnote) }
+                            Text(verbatim: rows[i].title ?? "").font(.body.weight(.medium)).foregroundStyle(Color(uiColor: .label))
+                            if let text = rows[i].caption { Text(verbatim: text).foregroundStyle(BasicReplyView.detailColor).font(.footnote) }
                         }
                         Spacer()
                         if i == selected { Image(systemName: "checkmark") }
