@@ -1,3 +1,4 @@
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useContext, useId, useState } from "react";
 import { Formula } from "../../math";
 import { BlockContext } from "../block-context";
@@ -62,7 +63,9 @@ function Flow({ props }: RenderProps) {
         <div className={row}>
           <button type="button" className={button} disabled={live} aria-pressed={selected === i} onClick={() => select(i)}>{titles[i]}</button>
           {next.map((title, j) => <button type="button" key={j} className={button} disabled={live || !titles.includes(title)}
-            onClick={() => select(titles.indexOf(title))}>→ {title}</button>)}
+            aria-label={`Go to ${title}`} onClick={() => select(titles.indexOf(title))}>
+            <MossIcon className="cl-code-direction" name="arrow-right" size={14} /> {title}
+          </button>)}
           {!next.length && <small>End</small>}
         </div>
         {selected === i && <output>{words(s.detail)}</output>}

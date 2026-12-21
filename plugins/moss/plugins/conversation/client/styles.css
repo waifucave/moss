@@ -2863,6 +2863,8 @@ span.cl-conv-user__open {
 }
 .cl-code-row > .cl-conv-ui__input { flex: 1 1 9em; min-width: 0; }
 .cl-code-row > * { max-width: 100%; }
+.cl-code-direction { display: inline-block; vertical-align: middle; }
+.cl-code-row:dir(rtl) .cl-code-direction { transform: scaleX(-1); }
 .cl-code-group small, .cl-code-group summary { color: var(--moss-color-text-secondary); }
 .cl-code-group summary, .cl-code-segments label { cursor: pointer; }
 .cl-code-group pre { white-space: pre-wrap; overflow-wrap: anywhere; }
