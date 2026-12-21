@@ -14,6 +14,8 @@ function Places({ places }: { places: Place[] }) {
   const [requested, request] = useState(false);
   const [loading, wait] = useState(false);
   const serial = useRef(0);
+  const [nativeFailed, nativeFailure] = useState(false);
+  const mac = navigator.platform?.startsWith("Mac") && !!bridge().showPlaces;
   const center = project(places[picked]!, zoom);
   center.x %= 2 ** zoom;
   const move = (index: number, level: number, load = requested) => {
@@ -44,6 +46,9 @@ function Places({ places }: { places: Place[] }) {
       </div>
       {Object.keys(tiles).length > 0 && <button className="basic-map__source" type="button" onClick={() => void bridge().openLink("https://www.openstreetmap.org/copyright")}>© OpenStreetMap contributors</button>}
     </div>
+    {mac && !nativeFailed && <button className="basic-map__native" type="button" onClick={async e => {
+      if (e.nativeEvent.isTrusted && !await bridge().showPlaces?.(places).catch(() => false)) nativeFailure(true);
+    }}>Explore in Apple Maps ↗</button>}
     {!Object.keys(tiles).length && <button type="button" className="text-button" data-load-streets="" disabled={loading} onClick={() => move(picked, zoom, true)}>
       {loading ? "Loading streets" : requested ? "Streets unavailable · Try again" : "Show streets with OpenStreetMap"}
     </button>}
@@ -60,15 +65,39 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   const photo = photos[i]!;
   const file = message.files?.find(f => f.n === photo.file && f.kind === "image");
   const title = photo.title ?? file?.name ?? "Photo";
-  const go = (n: number) => { setMissing(false); setIndex((n + photos.length) % photos.length); };
+  const strip = useRef<HTMLDivElement>(null);
+  const go = (n: number) => {
+    const next = (n + photos.length) % photos.length;
+    setMissing(false); setIndex(next);
+    const el = strip.current;
+    const slide = el?.children[next] as HTMLElement | undefined;
+    if (el && slide && el.scrollTo) el.scrollTo({ left: slide.offsetLeft - (el.clientWidth - slide.clientWidth) / 2 });
+  };
   return <div className="basic-photos" role="group" aria-label="Photos" onKeyDown={e => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); go(i + (e.key === "ArrowRight" ? 1 : -1)); }
   }}>
-    {file?.preview && !missing ? <button className="basic-photos__open" type="button" aria-label={`Open ${title}`} onClick={async e => {
-      if (!e.nativeEvent.isTrusted || file.seq === undefined) return;
-      const result = await bridge().openReplyFile?.(bot, file.seq, photo.file, "open").catch(() => undefined);
-      if (!result?.ok) setMissing(true);
-    }}><img alt={title} src={file.preview} /></button> : <p role="status">Photo unavailable</p>}
+    <div className="basic-photos__track" ref={strip} onScroll={e => {
+      const el = e.currentTarget;
+      const first = el.firstElementChild as HTMLElement | null;
+      const step = (el.children[1] as HTMLElement | undefined)?.offsetLeft;
+      if (!first || !step) return;
+      const offset = (el.clientWidth - first.clientWidth) / 2;
+      const next = Math.min(photos.length - 1, Math.max(0, Math.round((el.scrollLeft + offset) / step)));
+      if (next !== i) { setMissing(false); setIndex(next); }
+    }}>
+      {photos.map((item, n) => {
+        const image = message.files?.find(f => f.n === item.file && f.kind === "image");
+        const label = item.title ?? image?.name ?? "Photo";
+        return <button className="basic-photos__open" type="button" key={n} aria-label={n === i ? `Open ${label}` : `Show ${label}`} onClick={async e => {
+          if (!e.nativeEvent.isTrusted) return;
+          if (n !== i) { go(n); return; }
+          if (image?.seq === undefined) return;
+          const result = await bridge().openReplyFile?.(bot, image.seq, item.file, "open").catch(() => undefined);
+          if (!result?.ok) setMissing(true);
+        }}>{image?.preview ? <img alt={label} src={image.preview} /> : "Photo unavailable"}</button>;
+      })}
+    </div>
+    {missing && <small role="alert">Couldn’t open this photo.</small>}
     <div className="basic-photos__footer">
       <span aria-live="polite"><strong>{title}</strong>{photo.caption && <small>{photo.caption}</small>}</span>
       {photos.length > 1 && <><button type="button" aria-label="Previous photo" onClick={() => go(i-1)}>‹</button>

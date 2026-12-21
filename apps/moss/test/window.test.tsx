@@ -1113,6 +1113,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
   test("each photo keeps its own title and caption when the person advances", async () => {
     const page = basic({ type: "photos", items: [{ file: 1, title: "Hill" }, { file: 2, title: "Beach", caption: "At dusk" }] });
     const r = await draw(IDLE(), page);
+    expect(r.container.querySelectorAll(".basic-photos__track > button").length).toBe(2);
     await realPress(r.container.querySelector('[aria-label="Next photo"]')!);
     expect(r.container.querySelector(".basic-photos__footer")?.textContent).toContain("BeachAt dusk");
     expect(r.container.querySelector(".basic-photos img")).toBeNull();

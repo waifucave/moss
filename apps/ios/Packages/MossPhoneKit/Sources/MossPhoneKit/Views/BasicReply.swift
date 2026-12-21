@@ -63,7 +63,7 @@ struct BasicReplyView: View {
     @Environment(\.openURL) private var openURL
     @State private var waiting = false
     @State private var failed = false
-    @State private var page = 0
+    @State private var page: Int? = 0
 
     private var accent: String? { CardPalette.customPin(bot?.bot.face?.color) ?? context.accent }
 
@@ -122,21 +122,30 @@ struct BasicReplyView: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.disabled(waiting || context.openSession == nil).multilineTextAlignment(.leading)
             case .photos(let rows):
-                let selected = min(page, rows.count - 1)
-                TabView(selection: $page) {
-                    ForEach(rows.indices, id: \.self) { i in
-                        let row = rows[i]
-                        Group {
-                        if let file = files.first(where: { $0.n == row.file && $0.picture }),
-                           let bytes = file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: bytes) {
-                            Button { openFile?(file) } label: {
-                                Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(row.title ?? file.name)
-                            }.buttonStyle(.plain)
-                        } else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor) }
-                        }.tag(i)
-                    }
+                let selected = min(page ?? 0, rows.count - 1)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 12) {
+                        ForEach(rows.indices, id: \.self) { i in
+                            let row = rows[i]
+                            Group {
+                                if let file = files.first(where: { $0.n == row.file && $0.picture }),
+                                   let bytes = file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: bytes) {
+                                    Button { openFile?(file) } label: {
+                                        Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(row.title ?? file.name)
+                                    }.buttonStyle(.plain)
+                                } else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor) }
+                            }
+                            .frame(height: 214)
+                            .containerRelativeFrame(.horizontal) { width, _ in rows.count == 1 ? width : width * 0.76 }
+                            .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 20))
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .id(i)
+                        }
+                    }.scrollTargetLayout()
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never)).frame(height: 200)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .always, anchor: .center))
+                .scrollIndicators(.hidden)
+                .scrollPosition(id: $page, anchor: .center)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         if let title = rows[selected].title { Text(verbatim: title).font(.headline) }

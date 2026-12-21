@@ -1,4 +1,5 @@
-import { sessionKey } from "../shared/basic-reply";
+import { parseBasicReply, sessionKey } from "../shared/basic-reply";
+import { createRequire } from "node:module";
 import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
@@ -1290,6 +1291,15 @@ function wireBridge(): void {
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);
+  });
+  handle("moss:show-places", (w, a) => {
+    if (headless || process.platform !== "darwin" || !personPressed(w)) return false;
+    try {
+      const part = parseBasicReply(JSON.stringify({ type: "map", items: a.places }));
+      if (part?.type !== "map") return false;
+      const show = createRequire(import.meta.url)(join(here, "native", "places.node"));
+      return show(JSON.stringify(part.items.map(({ title, lat, lon }) => ({ title, lat, lon })))) === true;
+    } catch { return false; }
   });
   handle("moss:street-tiles", (w, a) => personPressed(w) ? streetTiles(a.z, a.x, a.y) : {});
   handle("moss:open-link", (w, a) => {

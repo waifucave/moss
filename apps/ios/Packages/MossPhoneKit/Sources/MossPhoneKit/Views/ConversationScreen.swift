@@ -575,7 +575,12 @@ struct MessageRow: View {
         remaining.files.removeAll { $0.picture && $0.preview != nil && claimed.contains($0.n) }
         // Keep the full-width interactive region, with the same inner text
         // inset as its neighbouring paragraphs.
-        let inset = style.hasBubble ? ChatRhythm.horizontal : 0
+        let media = !claimed.isEmpty || segments.contains { segment in
+            guard message.role == .bot, case .visual(let code, let block) = segment,
+                  block.style == .code(language: "moss-bot"), case .map = BasicPart.parse(code) else { return false }
+            return true
+        }
+        let inset = style.hasBubble && !media ? ChatRhythm.horizontal : 0
         let answer = VStack(alignment: .leading, spacing: 12) {
             if firstProse == nil, let title = message.title {
                 Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true).padding(.horizontal, inset)
@@ -606,7 +611,7 @@ struct MessageRow: View {
             }
         }
         return VStack(alignment: .leading, spacing: 8) {
-            answer.modifier(ReplyBubble(style: style, wide: true, horizontal: 0))
+            answer.modifier(ReplyBubble(style: media ? .fullWidth : style, wide: true, horizontal: 0))
             if let f = message.file { FileCard(file: f) }
             if !remaining.files.isEmpty { ReplyFilesRow(message: remaining, onOpen: onOpenReplyFile) }
         }
