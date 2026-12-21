@@ -114,6 +114,12 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Browser controls", names: ["browser-refresh", "stop-loading", "page-find", "site-options", "tab-muted", "pop-out", "pop-up-blocked", "downloads", "reader", "picture-in-picture", "cookie", "page-translate", "screen-control", "responsive"] },
   { title: "3D surfaces", names: ["uv-map", "uv-unwrap", "normal-map", "texture", "roughness", "metal", "emission", "surface-paint", "skeleton", "ik-chain", "weight-paint", "axis-lock", "loop-cut", "mesh-weld"] },
   { title: "Directions", names: ["chevrons-right", "chevrons-up", "chevrons-down", "rotate-right", "arrow-up-left", "arrow-down-right", "arrow-down-left", "swap-vertical", "call-in", "call-out", "text-flow", "align-start", "align-end", "switch-windows"] },
+  { title: "Tone controls", names: ["monochrome", "colour-lookup", "levels", "colour-balance", "vibrance", "photo-filter", "posterize", "selective-colour", "threshold", "gradient-map", "brush-clean", "brush-replace", "gradient-reflect", "smart-filters"] },
+  { title: "Crop and mirror", names: ["crop-thirds", "crop-grid", "crop-diagonal", "crop-triangle", "crop-golden", "crop-spiral", "mirror-across", "mirror-upright", "mirror-diagonal", "mirror-both", "scale-width", "scale-height", "skew-width", "skew-height"] },
+  { title: "Align and split", names: ["spread-left", "spread-right", "spread-top", "spread-bottom", "spread-x", "spread-y", "gap-x", "gap-y", "cross-split", "split-across", "split-upright", "toggle-off", "toggle-on", "detach-panel"] },
+  { title: "Stroke and path", names: ["cap-butt", "cap-round", "cap-square", "join-miter", "join-round", "join-bevel", "stroke-inset", "stroke-centre", "stroke-outset", "dash-exact", "dash-corners", "route-straight", "route-elbow", "route-curve"] },
+  { title: "Type and masks", names: ["marquee-oval", "marquee-box", "marquee-column", "marquee-row", "magnetic-lasso", "object-select", "background-erase", "type-mask", "type-mask-vertical", "ligature", "all-caps", "small-caps", "paragraph-left", "paragraph-right"] },
+  { title: "Keyframes", names: ["key-linear", "key-auto", "key-continuous", "key-hold", "key-bezier", "key-previous", "key-next", "key-ease", "key-ease-in", "key-ease-out", "play-range", "step-forward", "track-keyframes", "voice-over"] },
 ];
 const labels: Partial<Record<MossIconName, string>> = {
   json: "JSON", pdf: "PDF", vr: "VR", wifi: "Wi-Fi", "wifi-off": "Wi-Fi off", "uv-map": "UV map",
