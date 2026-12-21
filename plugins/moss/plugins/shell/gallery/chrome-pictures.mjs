@@ -173,7 +173,20 @@ export async function chromePictures(browser, site, out, shard) {
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
-    if (app === "bot") await checkPortrait(page, theme);
+    if (app === "bot") {
+      // Done keeps animating even with reduced motion. Hold one live frame
+      // for the pixel comparison only, so the stripes are the only change.
+      const pauseFaces = paused => page.evaluate(value => {
+        document.documentElement.toggleAttribute("data-moss-paused", value);
+        document.dispatchEvent(new Event("moss:visibilitychange"));
+      }, paused);
+      await pauseFaces(true);
+      try {
+        await checkPortrait(page, theme);
+      } finally {
+        await pauseFaces(false);
+      }
+    }
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
