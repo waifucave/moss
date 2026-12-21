@@ -72,16 +72,18 @@ export function inspectIconControls({ required, art }) {
   return [...seen].sort();
 }
 
-// Review the same controls under three pens. Clone the live vectors after the
+// Review the same controls at two weights. Clone the live vectors after the
 // normal sheet has been measured, without changing a single production path.
 export function weightStudy(sheet, master) {
   const cases = [
-    ["sidebar", "Sidebar"], ["list", "List"], ["browser", "Browser"], ["attach", "Attach"],
+    ["share", "Share"], ["list", "List"], ["panel", "Panel"], ["sidebar", "Sidebar"],
+    ["browser", "Browser"], ["attach", "Attach"],
     ["terminal", "Terminal"], ["computer-use", "Computer use"], ["search", "Search"], ["folder", "Folder"],
     ["copy", "Copy"], ["paste", "Paste"], ["pen-nib", "Pen"], ["cube", "3D"], ["gear", "Settings"],
   ];
   const sizes = [32, 24, 18, 16];
-  const weights = [...new Set([master, 1.875, 1.75, 1.625])];
+  // The lighter pen is two physical pixels wide on a 32 px rendering.
+  const weights = [...new Set([master, 1.5, 1.875])];
   const panel = document.createElement("section");
   const style = getComputedStyle(sheet);
   const border = "1px solid " + style.getPropertyValue("--moss-color-hairline");
@@ -146,5 +148,23 @@ export function weightStudy(sheet, master) {
     if (pen !== weights[width] || box.width !== sizes[index % sizes.length] || box.height !== box.width)
       throw new Error("Weight sample changed during layout");
   }
+  const reference = [cell("At 32 px", 60)];
+  for (const weight of weights) {
+    const host = cell("", 60);
+    host.style.justifyItems = "center";
+    const strip = document.createElement("div");
+    strip.dataset.weight = String(weight);
+    Object.assign(strip.style, { display: "grid", gridTemplateColumns: "repeat(3, 68px)", placeItems: "center",
+      height: "60px", backgroundColor: style.backgroundColor });
+    for (const id of ["share", "list", "panel"]) {
+      const sample = samples.find(svg => svg.dataset.mossIcon === id && svg.getAttribute("width") === "32" &&
+        Number(svg.querySelector("path").getAttribute("stroke-width")) === weight);
+      if (!sample) throw new Error("Missing control for the 32 px comparison");
+      strip.append(sample.cloneNode(true));
+    }
+    host.append(strip);
+    reference.push(host);
+  }
+  panel.children[weights.length].after(...reference);
   return panel;
 }

@@ -53,18 +53,18 @@ test("the native and plugin icon names, ink and paths match the UI kit byte for 
 });
 
 test("one pen change reaches both phone renderers, theme weights and the SDK without moving the outlines", () => {
-  const alternate = 1.75;
+  const alternate = 1.5;
   const sources = new Map([...penSources(alternate), ...iconSources({ ...art, stroke: alternate })]);
-  expect(sources.get("packages/plugin-sdk/src/catalogs/icon-stroke.ts")).toContain("ICON_STROKE = 1.75;");
+  expect(sources.get("packages/plugin-sdk/src/catalogs/icon-stroke.ts")).toContain("ICON_STROKE = 1.5;");
   const theme = JSON.parse(sources.get("plugins/moss/plugins/base-theme/theme.json")!);
   expect(theme.tokens["icon.stroke"]).toBe(alternate);
   expect(theme.tokens["icon.stroke.bar"]).toBe(alternate);
   const swift = sources.get("apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/MossIcon.swift")!;
   const kotlin = sources.get("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/MossIcon.kt")!;
-  expect(swift).toContain("stroke: CGFloat = 1.75");
-  expect(kotlin).toContain("STROKE = 1.75f");
+  expect(swift).toContain("stroke: CGFloat = 1.5");
+  expect(kotlin).toContain("STROKE = 1.5f");
   for (const [file, text] of assetSources(alternate)) {
-    expect(text, file).toContain(file.endsWith(".xml") ? 'android:strokeWidth="1.75"' : 'stroke-width="1.75"');
+    expect(text, file).toContain(file.endsWith(".xml") ? 'android:strokeWidth="1.5"' : 'stroke-width="1.5"');
   }
   for (const path of [art.paths.paste, art.paths.sidebar, art.paths.attach, art.paths.terminal]) {
     expect(swift).toContain(path);

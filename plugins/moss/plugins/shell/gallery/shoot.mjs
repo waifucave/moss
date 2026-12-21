@@ -941,6 +941,12 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
             await study.asElement().screenshot({ scale, path: join(out, theme, file) });
             files.push(file);
           }
+          for (const pen of ["1.875", "1.5"]) {
+            const file = "icons--weight-" + pen.replace(".", "") + ".png";
+            const row = await study.asElement().$(`[data-weight="${pen}"]`);
+            await row.screenshot({ scale: "css", path: join(out, theme, file) });
+            files.push(file);
+          }
         } finally {
           await study.evaluate(el => el.remove());
           await study.dispose();
