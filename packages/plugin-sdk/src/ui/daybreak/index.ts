@@ -1,4 +1,4 @@
-import { iconElement } from "../icons/art";
+import { iconElement } from "../icons/element";
 // Both desktop roots use this before plugin frames exist. Keep it independent of React and the engine.
 import { materialSVG, type Material } from "../faces/materials";
 import * as face from "../faces/living-bots";

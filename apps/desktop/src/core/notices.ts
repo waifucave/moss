@@ -3,7 +3,7 @@
 // unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
-import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-art";
+import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import type { Call, Translate } from "./pages";
 
 export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }

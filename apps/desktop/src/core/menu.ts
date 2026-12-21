@@ -1,4 +1,4 @@
-import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-art";
+import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import { sessionButton, watchSessionList } from "./menu-row";
 import { botLiveSVG, botSVG } from "../../../../packages/plugin-sdk/src/ui/shards/shard-bots";
 import { codeShard, shardMood, type CodeMenuBridge, type CodeRow } from "../code-menu";

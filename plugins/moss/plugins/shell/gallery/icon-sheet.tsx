@@ -45,22 +45,22 @@ const gridTemplateColumns = `160px ${cellWidths.map(width => width + "px").join(
 const row = { display: "grid", gridTemplateColumns, alignItems: "center", justifyItems: "center" } as const;
 const letters = { color: "var(--moss-color-text)", background: "var(--moss-color-surface)", fontFamily: "var(--moss-font-sans)", padding: 24 };
 export const families: { title: string; names: MossIconName[] }[] = [
-  { title: "Essentials", names: ["sidebar", list", browser", tools", search", plus", minus", close", check", more", gear", controls", filter", filter-lines"] },
-  { title: "Navigation", names: ["arrow-up", arrow-right", arrow-down", arrow-left", chevron-up", chevron-right", chevron-down", chevron-left", chevrons-left", chevrons-vertical", open", expand", collapse", focus"] },
-  { title: "Workspace", names: ["window", menu-bar", tab", panel", show-panel", split", grid", canvas", home", layers", pin", unpin", pinboard", preview"] },
-  { title: "Actions", names: ["undo", redo", reply", send", copy", clipboard", paste", paperclip", share", share-nodes", save", save-as", print", edit"] },
-  { title: "Flow", names: ["sort", shuffle", refresh", sync", restore", reset", spinner", history", route", link", link-add", search-off", zoom-in", zoom-out"] },
-  { title: "Indicators", names: ["dot", circle", square", check-square", check-circle", plus-circle", minus-circle", up-circle", down-circle", dismiss", stop-circle", slash-circle", eye", eye-off"] },
-  { title: "Access", names: ["shield-plain", shield", shield-alert", lock", unlock", key", hand", power", alert", warning", help", info", question", timeout"] },
-  { title: "Conversations", names: ["chat", chats", agent", account", smile", people", people-add", bell", calendar", clock", bookmark", tag", flag", language"] },
-  { title: "Folders", names: ["folder", folder-open", folder-add", folder-help", archive", trash", file", file-text", file-image", file-diff", file-code", zip", pdf", file-add"] },
-  { title: "Code", names: ["terminal", prompt", code", branch", merge", pull-request", commit", database", chip", bug", flask", speed", wrench", plugin"] },
-  { title: "Devices", names: ["monitor", laptop", phone", devices", server", keyboard", hide-keyboard", pointer", plug", cloud", wifi", wifi-off", scan", cloud-off"] },
-  { title: "Playback", names: ["play", pause", stop", skip", film", video", microphone", waveform", volume", mute", music", motion", camera", microphone-off"] },
-  { title: "Creative", names: ["image", photos", palette", brush", pencil", vector", design", character", mochi", shapes", cube", sheet", slides", notebook"] },
-  { title: "Text", names: ["type", text-cursor", bold", italic", underline", strikethrough", text-color", fill-color", align-left", align-center", align-right", justify", wrap-text", quote"] },
-  { title: "Cells", names: ["merge-cells", borders", insert-row", delete-row", insert-column", delete-column", chart", trend", book", download", upload", row", column", sum"] },
-  { title: "Favorites", names: ["globe", compass", moon", sun", spark", bolt", zap-off", brain", rocket", leaf", flame", star", heart", location"] },
+  { title: "Essentials", names: ["sidebar", "list", "browser", "tools", "search", "plus", "minus", "close", "check", "more", "gear", "controls", "filter", "filter-lines"] },
+  { title: "Navigation", names: ["arrow-up", "arrow-right", "arrow-down", "arrow-left", "chevron-up", "chevron-right", "chevron-down", "chevron-left", "chevrons-left", "chevrons-vertical", "open", "expand", "collapse", "focus"] },
+  { title: "Workspace", names: ["window", "menu-bar", "tab", "panel", "show-panel", "split", "grid", "canvas", "home", "layers", "pin", "unpin", "pinboard", "preview"] },
+  { title: "Actions", names: ["undo", "redo", "reply", "send", "copy", "clipboard", "paste", "paperclip", "share", "share-nodes", "save", "save-as", "print", "edit"] },
+  { title: "Flow", names: ["sort", "shuffle", "refresh", "sync", "restore", "reset", "spinner", "history", "route", "link", "link-add", "search-off", "zoom-in", "zoom-out"] },
+  { title: "Indicators", names: ["dot", "circle", "square", "check-square", "check-circle", "plus-circle", "minus-circle", "up-circle", "down-circle", "dismiss", "stop-circle", "slash-circle", "eye", "eye-off"] },
+  { title: "Access", names: ["shield-plain", "shield", "shield-alert", "lock", "unlock", "key", "hand", "power", "alert", "warning", "help", "info", "question", "timeout"] },
+  { title: "Conversations", names: ["chat", "chats", "agent", "account", "smile", "people", "people-add", "bell", "calendar", "clock", "bookmark", "tag", "flag", "language"] },
+  { title: "Folders", names: ["folder", "folder-open", "folder-add", "folder-help", "archive", "trash", "file", "file-text", "file-image", "file-diff", "file-code", "zip", "pdf", "file-add"] },
+  { title: "Code", names: ["terminal", "prompt", "code", "branch", "merge", "pull-request", "commit", "database", "chip", "bug", "flask", "speed", "wrench", "plugin"] },
+  { title: "Devices", names: ["monitor", "laptop", "phone", "devices", "server", "keyboard", "hide-keyboard", "pointer", "plug", "cloud", "wifi", "wifi-off", "scan", "cloud-off"] },
+  { title: "Playback", names: ["play", "pause", "stop", "skip", "film", "video", "microphone", "waveform", "volume", "mute", "music", "motion", "camera", "microphone-off"] },
+  { title: "Creative", names: ["image", "photos", "palette", "brush", "pencil", "vector", "design", "character", "mochi", "shapes", "cube", "sheet", "slides", "notebook"] },
+  { title: "Text", names: ["type", "text-cursor", "bold", "italic", "underline", "strikethrough", "text-color", "fill-color", "align-left", "align-center", "align-right", "justify", "wrap-text", "quote"] },
+  { title: "Cells", names: ["merge-cells", "borders", "insert-row", "delete-row", "insert-column", "delete-column", "chart", "trend", "book", "download", "upload", "row", "column", "sum"] },
+  { title: "Favorites", names: ["globe", "compass", "moon", "sun", "spark", "bolt", "zap-off", "brain", "rocket", "leaf", "flame", "star", "heart", "location"] },
 ];
 const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
 
