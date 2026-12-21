@@ -160,6 +160,14 @@
   padding: 0 var(--moss-space-s) 2px;
 }
 
+/* The stock level and model row sits on the plain conversation plane.
+   A theme can instead place its controls inside the glass input. */
+.cl-composer__under:not([data-inside]) {
+  position: relative;
+  z-index: 1;
+  background: var(--cl-glass-plane, transparent);
+}
+
 .cl-composer__spacer {
   flex: 1 1 auto;
 }

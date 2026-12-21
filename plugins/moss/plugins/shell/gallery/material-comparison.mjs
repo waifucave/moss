@@ -133,24 +133,32 @@ async function checkInputEdges(page, name) {
         plane: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
     });
     const shot = async css => {
-      await control.evaluate((el, text) => { el.textContent = text; }, css);
+      await control.evaluate(async (el, text) => {
+        el.textContent = text;
+        // Let the footer's ResizeObserver place its labels before capture.
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      }, css);
       return (await page.screenshot({ clip: area.clip, caret: "hide" })).toString("base64");
     };
     const normal = await shot("");
     const wide = await shot(".cl-conversation-edge { margin-inline: 0 !important; border-radius: 0 !important }");
-    const bare = await shot('.cl-conversation-edge, [data-moss-material="composer"] { visibility: hidden !important }');
+    // Change only paint. Hiding the field can move focus and change how
+    // adjacent controls are rendered between the two pictures.
+    const clear = `
+      [data-moss-material="composer"], [data-moss-material="composer"]::before, .cl-conversation-edge {
+        background: none !important;
+        backdrop-filter: none !important;
+      }
+      .cl-conversation-edge::after { display: none !important }
+    `;
+    const bare = await shot(clear);
     // Chromium snaps the painted rectangle to pixels. A half-pixel origin
     // can put a sample outside it even when the DOM rectangle contains it.
     // Paint the same footprint flat to locate its edge without guessing or
     // dropping the boundary pixels. Keep the stripes outside for comparison.
-    const flat = await shot(`
-      [data-moss-material="composer"] { visibility: hidden !important }
-      .cl-conversation-edge {
-        border-radius: 0 !important;
-        backdrop-filter: none !important;
-        background: var(--cl-glass-plane) !important;
-      }
-      .cl-conversation-edge::after { display: none !important }
+    const flat = await shot(clear + `
+      .cl-conversation-edge { border-radius: 0 !important; background: var(--cl-glass-plane) !important }
     `);
     const diff = await page.evaluate(async ({ area: a, shots }) => {
       const images = await Promise.all(shots.map(async data => {
@@ -182,7 +190,7 @@ async function checkInputEdges(page, name) {
       const corners = [0, 0, 0, 0];
       const covered = [0, 0, 0, 0];
       const boundary = [0, 0, 0, 0];
-      let footer = 0;
+      let footer = 0, changed = 0, peak;
       const edges = samples.map(sample => {
         const max = [0, 0];
         for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
@@ -192,7 +200,9 @@ async function checkInputEdges(page, name) {
           const side = dx < 0 ? 0 : 1;
           if (sample === samples[1]) {
             if (py > a.bottom + 1) {
-              for (let c = i; c < i + 3; c++) footer = Math.max(footer, Math.abs(sample.data[c] - reference.data[c]));
+              const delta = Math.max(...[0, 1, 2].map(c => Math.abs(sample.data[i + c] - reference.data[i + c])));
+              if (delta) changed++;
+              if (delta > footer) { footer = delta; peak = [x, y]; }
             }
             const fromX = a.width / 2 - Math.abs(dx);
             const fromY = Math.min(py - a.top, a.bottom - py);
@@ -209,7 +219,7 @@ async function checkInputEdges(page, name) {
         }
         return max;
       });
-      return { edges, traces, corners, covered, boundary, footer };
+      return { edges, traces, corners, covered, boundary, footer, changed, peak };
     }, { area, shots: [bare, flat, wide, normal] });
     console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
     if (diff.traces.some(({before, after}) => before < 200 || after > 8)) {
