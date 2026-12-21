@@ -84,12 +84,12 @@
       {
         "source": "ci-artifact",
         "workflow": "craft-build.yml",
-        "run": 50624912684,
+        "run": 50791045235,
         "artifact": "craft-lightcraft-web",
         "files": {
           "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "LICENSE-MIT": "1470a5d44a88a9d385d9530763ea411ca199670d07f561a61d54256323972b92",
-          "MOSS-NOTICE.txt": "2d29a11a7fc032e183833b5381401912b56bdfcc72ed660d9b229a473a1cc167",
+          "MOSS-NOTICE.txt": "aaa57c78bfb73d5754480bc8cc7b572b6a05a5adcd66b51c2c1803f5129d5811",
           "NOTICE": "a73e743f1bcd2cba4f6b416e7cc782d3061d94bcf4aa517143006cfdaa0d8f14",
           "NOTICE-THIRD-PARTY.txt": "60203a232046c64dc2a5b37efc1bd8a9dd79a27968bb699e13449828123c787f",
           "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
@@ -99,12 +99,12 @@
           "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
           "index.html": "05f8e83e2405af69c9bbb58dc62332dc0fc677c0d4f2880cea66fb29c4bd18bb",
           "lightcraft_web.js": "4a530aee325901eb33d080ec77bc6acb125c5bbfcfc736d06d8992433248d0ed",
-          "lightcraft_web_bg.wasm": "1cfc014c601abdf9aad4b571ae894b6c7336b24e022fd87cb0475324b5741b0b",
+          "lightcraft_web_bg.wasm": "0729a1933b30e2c31c49f0d6bb9ce694b6b88d5aa57cfa44f669b1c9c6b83a43",
           "lightcraft_zh_hans.otf": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
           "moss-boot.js": "b26e56e35dc7e3b56e853f2b9af16c3da585542f27b66ac03411997094590d7d",
-          "moss-editor.json": "c2632fc0dc4b3e1bb24f9d67089cede2e7add89c477f4bf5b7c4454ef9419955",
+          "moss-editor.json": "b14fcb5a7539b0795b7f6481d492c1c245a4ef00f954e03d3b83ad0a3ea2a3b7",
           "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995",
-          "worker.js": "c56f203f815546987d3cc60dd28c0c603a6d02ad8c050e348d0c4d32dfd006c6"
+          "worker.js": "2579ba652b821b32f4c451a632deaa6fa893cbe23e2586c550132378668e843f"
         },
         "into": "editors/lightcraft-web"
       }
