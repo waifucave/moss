@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { cargoPatchSection, checkout, libsMembers, putCraftFonts, readPins } from "./prepare";
 import { panelControls, panelNames, panelSource, type Panel } from "./panel-icons";
-import { namedPainter } from "./ui-icons";
+import { commonControls, namedPainter } from "./ui-icons";
 
 export function insertAt(source: string, anchor: string, extra: string) {
   const offset = source.indexOf(anchor);
@@ -45,10 +45,15 @@ export function connectEnum(id: keyof typeof paint, source: string) {
 // An editor can also use this registry for its document or for third-party commands.
 // Preserve the registry lookup and direction. Replace only a recognised toolbar entry.
 export function connectRegistry(source: string) {
-  const signature = "if let Some(icon) = SvgIcon::of(tokens, direction, side, id, spec.mirror) {";
-  return insertAt(source, signature, `                if moss_icons::known(id.name()) {
-                    return moss_icons::paint(painter, square, id.name(), color, icon.mirrored);
-                }`) + "\nmod moss_icons;\n";
+  const latest = source.includes("enum LayerInks {");
+  const signature = latest ? "fn paint_in(&self, painter: &Painter, square: Rect, inks: LayerInks, fit: bool) {"
+    : "pub(crate) fn paint_layers(&self, painter: &Painter, square: Rect, inks: LayerInks) {";
+  const ink = latest ? "match inks { LayerInks::Single(ink) | LayerInks::Layered { ink, .. } => ink }" : "inks.ink";
+  return insertAt(source, signature, `        let name = svg_set::moss_control_name(self.entry);
+        if moss_icons::known(name) {
+            let ink = ${ink};
+            return moss_icons::paint(painter, square, name, ink, self.mirrored);
+        }`) + "\nmod moss_icons;\n";
 }
 
 // Documents also routes its text formatting controls through a typed glyph.
@@ -100,6 +105,16 @@ export function bindingVersion(lock: string) {
   return versions[0]![1]!;
 }
 
+export function lockedMembers(lock: string, rev: string) {
+  const members = new Set<string>();
+  for (const entry of lock.split("[[package]]")) {
+    if (!entry.includes('source = "git+https://github.com/storytold/craft-libs') || !entry.includes("#" + rev + '"')) continue;
+    const name = entry.match(/^name = "([a-zA-Z0-9_-]+)"/m)?.[1];
+    if (name) members.add(name);
+  }
+  return members;
+}
+
 function prepare(id: Panel, root: string, env: string) {
   const pin = panels[id];
   const controls = panelControls(id);
@@ -115,17 +130,31 @@ function prepare(id: Panel, root: string, env: string) {
     const contract = join(libs, "crates/ui-contract");
     if (!lock.includes("#" + pin.libsRev + '"')) throw new Error(`${id} does not lock the selected craft-libs`);
     checkout(pins.libs.repo, pin.libsRev, libs);
-    const code = namedPainter(controls);
+    const names = commonControls(readFileSync(join(contract, "icons/icons.toml"), "utf8"));
+    if (!(id in paint)) for (const [command, drawing] of controls) names.set(command, drawing);
     edit(join(contract, "src/primitives/icon.rs"), connectRegistry);
-    install(contract, "primitives/icon", code, bindgen);
-    appendFileSync(join(dir, ".cargo/config.toml"), "\n" + cargoPatchSection(libsMembers(libs)));
+    appendFileSync(join(contract, "src/primitives/svg_set.rs"), `
+pub(super) fn moss_control_name(entry: Entry) -> &'static str {
+    match entry {
+        Entry::Catalog(index) => names()[index],
+        Entry::App { set, icon } => app_icon(set, icon).0,
+    }
+}
+`);
+    install(contract, "primitives/icon", namedPainter(names), bindgen);
+    // Media editors lock some unrelated format crates at a different revision.
+    // Redirect just the packages belonging to this UI revision.
+    const packages = lockedMembers(lock, pin.libsRev);
+    const members = libsMembers(libs).filter(m => packages.has(m.name));
+    if (!members.some(m => m.name === "craft-ui-contract")) throw new Error(`${id} is missing the UI registry`);
+    appendFileSync(join(dir, ".cargo/config.toml"), "\n" + cargoPatchSection(members));
     if (id === "wordcraft") {
       appendFileSync(icons, "\nmod moss_icons;\n");
       edit(join(ui, "src/icons/glyphs.rs"), connectText);
-      install(ui, "icons", code, bindgen);
+      install(ui, "icons", namedPainter(controls), bindgen);
     }
-  } else {
-    if (!(id in paint)) throw new Error(`No toolbar entry point for ${id}`);
+  }
+  if (id in paint) {
     edit(icons, source => connectEnum(id as keyof typeof paint, source));
     install(ui, "icons", panelSource(id, controls), bindgen);
   }

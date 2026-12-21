@@ -20,7 +20,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { editorIcons } from "./ui-icons";
+import { commonControls, editorIcons, namedPainter } from "./ui-icons";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -290,6 +290,12 @@ async function main(argv: string[]): Promise<void> {
   const libsDir = join(into, "libs");
   checkout(pins.libs.repo, libsRev, libsDir);
   applyAll(libsDir, orderedPatches(pins.libs).map((n) => join(patchDir("libs"), n)));
+  const ui = join(libsDir, "crates/ui-contract");
+  const controls = commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"));
+  const registry = join(ui, "src/primitives/icon");
+  mkdirSync(registry, { recursive: true });
+  writeFileSync(join(registry, "moss_icons.rs"), namedPainter(controls));
+  console.log(`[craft] ${controls.size} shared UI commands have MOSS drawings`);
   if (rest.includes("--libs-only")) return;
   if (editor === undefined) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const dir = join(into, id);

@@ -4,6 +4,7 @@ import { toolIcon } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import type { Story } from "./story";
 import builds from "../../../../../vendor/craft/icons.json" with { type: "json" };
 import downloads from "../../../../../vendor/craft/panel-icons.json" with { type: "json" };
+import shared from "../../../../../vendor/craft/common-icons.json" with { type: "json" };
 
 // Keep the large drawings free of boxes. The second pass puts the same silhouettes side by side at the
 // sizes used by the desktop controls, the mobile controls and the session picker.
@@ -257,6 +258,7 @@ const guides = {
 } satisfies Record<keyof typeof downloads, [MossIconName, ...string[]]>;
 
 export const panelSheets = [
+  { id: "shared", title: "Shared editor controls", mark: "controls", names: controlNames(Object.values(shared)) },
   { id: "design", title: "Design", mark: "design", names: controlNames(built("figcraft"), ["move", "frame", "vector", "pen-path", "type", "image", "component", "layers", "tools", "chat"]) },
   { id: "sheets", title: "Sheets", mark: "sheet", names: controlNames(built("gridcraft"), ["save", "undo", "redo", "bold", "italic", "underline", "text-color", "fill-color", "align-left", "align-center", "align-right", "wrap-text"]) },
   ...(Object.keys(guides) as (keyof typeof guides)[]).map(id => {

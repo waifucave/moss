@@ -271,6 +271,7 @@
     "panel": "Slides",
     "tag": "v0.20.0",
     "commit": "99f845c691382f9d6e38d224cd19b617ac49096d",
+    "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
     "controls": {
       "accessibility": ["Accessibility"],
       "account": ["Account"],
@@ -787,6 +788,7 @@
     "panel": "Video",
     "tag": "v0.21.1",
     "commit": "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+    "libsRev": "a4db799563c9ccd7217e1731ec34c58f6ba57248",
     "controls": {
       "arrow-up": ["ArrowUp"],
       "automate": ["Automate"],
@@ -895,6 +897,7 @@
     "panel": "Motion",
     "tag": "v0.26.0",
     "commit": "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
+    "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
     "controls": {
       "adjustment": ["Adjustment"],
       "anchor-point": ["PanBehind"],

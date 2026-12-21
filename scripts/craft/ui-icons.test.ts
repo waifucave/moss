@@ -1,8 +1,25 @@
 import { expect, test } from "bun:test";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import mappings from "../../vendor/craft/icons.json" with { type: "json" };
-import { editorIcons } from "./ui-icons";
+import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
+import { commonControls, editorIcons, namedPainter } from "./ui-icons";
 import { outline } from "../icon-contours";
+
+test("the shared Craft control names select MOSS contours, including similar commands", () => {
+  const entry = (name: string) => `[[icon]]\nname = "${name}"\n`;
+  const commands = commonControls(Object.keys(shared).map(entry).join(""));
+  expect(commands.size).toBe(383);
+  for (const prefix of ["stroke_join_", "stroke_cap_", "stroke_align_", "crop_overlay_", "keyframe_"]) {
+    const icons = [...commands].filter(([key]) => key.startsWith(prefix)).map(([, name]) => name);
+    expect(icons.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(icons).size).toBe(icons.length);
+  }
+  const code = namedPainter(commands);
+  expect(code).toContain("if mirrored");
+  expect(code).toContain('"stroke_cap_round"');
+  expect(() => commonControls(entry("new_command"))).toThrow("Unknown or duplicate editor control");
+  expect(() => commonControls(entry("undo") + entry("undo"))).toThrow("Unknown or duplicate editor control");
+});
 
 test("the Craft adapters name every pinned icon and all the function book variants explicitly", () => {
   expect(Object.keys(mappings.figcraft)).toHaveLength(179);

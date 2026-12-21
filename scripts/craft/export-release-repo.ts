@@ -14,6 +14,7 @@ export const SAME_PATHS = [
   ".bun-version",
   "vendor/craft/pins.json",
   "vendor/craft/icons.json",
+  "vendor/craft/common-icons.json",
   "packages/plugin-sdk/src/ui/icons/icons.json",
   "scripts/craft/ui-icons.ts",
   "scripts/icon-contours.ts",

@@ -3,10 +3,28 @@
 // new editor pin needs a drawing before its web build can ship.
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import mappings from "../../vendor/craft/icons.json" with { type: "json" };
+import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
 import { outline } from "../icon-contours";
 
 const float = (n: number) => n.toFixed(4);
 const paths: Record<string, string> = art.paths;
+
+/** Read control keys only. A new command in a pinned library must have a MOSS drawing. */
+export function commonControls(manifest: string) {
+  const rows = (Bun.TOML.parse(manifest) as { icon?: unknown }).icon;
+  if (!Array.isArray(rows) || !rows.length) throw new Error("Missing editor control names");
+  const controls = new Map<string, string>();
+  for (const row of rows) {
+    const name: unknown = row?.name;
+    if (typeof name !== "string" || !Object.hasOwn(shared, name) || controls.has(name)) {
+      throw new Error(`Unknown or duplicate editor control: ${String(name)}`);
+    }
+    const drawing = shared[name as keyof typeof shared];
+    if (!Object.hasOwn(paths, drawing)) throw new Error(`Missing MOSS drawing: ${drawing}`);
+    controls.set(name, drawing);
+  }
+  return controls;
+}
 
 export function editorIcons(id: string): string {
   if (id !== "figcraft" && id !== "gridcraft") throw new Error(`Unknown editor: ${id}`);

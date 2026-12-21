@@ -38,6 +38,12 @@ canvas's `data-host`, `data-chrome` and `data-command-key`. It distinguishes a h
 chrome and supplies the host's Cmd or Ctrl label. Each editor must opt in and use the result when drawing its UI.
 The reader alone changes no editor's output.
 
+`libs/patches/0004-moss-control-names.patch` connects `crates/ui-contract/src/primitives/icon.rs` and
+`svg_set.rs` to the MOSS control names. The build looks up the commands in that revision's
+`icons/icons.toml`, checks each against `common-icons.json`, and writes the matching contours to
+`src/primitives/icon/moss_icons.rs`. The control keeps the editor's size, disabled state and reading direction.
+Commands added by a document or extension outside this list still go to their own renderer.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
@@ -159,8 +165,11 @@ This export does not modify any installed package.
 
 To see the controls inside the seven canvases, select `canvas_previews` in the Linux `picture-craft` job.
 Each preview checks out the source commit for the manifest's version, connects the editor's paint function
-to the MOSS paths, and builds its web canvas on the runner. Documents also connects its text formatting
-glyphs. Only names from the control list qualify, so a document's own artwork keeps its normal renderer.
+to the MOSS paths, and builds its web canvas on the runner. The preview changes the drawing entries in
+`crates/ui-egui/src/icons.rs` or the two UI registry files above as appropriate for the revision.
+Documents also uses `crates/ui-egui/src/icons/glyphs.rs` for text formatting controls. For picture jobs
+only, these crates' manifests use the editor's locked wasm-bindgen for the paint marker. Only names
+from the control list qualify, so a document's own artwork keeps its normal renderer.
 
 The preview uses the MOSS panel client to open a small sample in Chromium. A marker from the new painter
 and a nonblank canvas must both be present. The job prints the pictures as `<editor>-preview-light.png`

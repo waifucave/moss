@@ -1,0 +1,35 @@
+diff --git a/crates/ui-contract/src/primitives/icon.rs b/crates/ui-contract/src/primitives/icon.rs
+--- a/crates/ui-contract/src/primitives/icon.rs
++++ b/crates/ui-contract/src/primitives/icon.rs
+@@ -315,5 +315,7 @@
+     mirrored: bool,
+     stroke: f32,
+ }
+-
++
++mod moss_icons;
++
+ impl SvgIcon {
+@@ -362,4 +364,8 @@
+     pub(crate) fn paint_layers(&self, painter: &Painter, square: Rect, inks: LayerInks) {
++        let name = svg_set::moss_control_name(self.entry);
++        if moss_icons::known(name) {
++            return moss_icons::paint(painter, square, name, inks.ink, self.mirrored);
++        }
+         let ctx = painter.ctx();
+         let ppp = ctx.pixels_per_point();
+         let (px, stroke_px) = self.pixels(square.width(), ppp);
+diff --git a/crates/ui-contract/src/primitives/svg_set.rs b/crates/ui-contract/src/primitives/svg_set.rs
+--- a/crates/ui-contract/src/primitives/svg_set.rs
++++ b/crates/ui-contract/src/primitives/svg_set.rs
+@@ -124,3 +124,10 @@
+ pub(crate) fn names() -> &'static [&'static str] {
+     &NAMES
++}
++
++pub(super) fn moss_control_name(entry: Entry) -> &'static str {
++    match entry {
++        Entry::Catalog(index) => names()[index],
++        Entry::App { set, icon } => app_icon(set, icon).0,
++    }
+ }
