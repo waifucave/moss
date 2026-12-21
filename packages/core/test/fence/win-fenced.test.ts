@@ -928,11 +928,23 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
     const calls: string[] = [];
     const exec = m.deps.exec;
-    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
-      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
-      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
-      return exec(argv, o);
-    } };
+    let stopping = false;
+    const polled = new Set<string>();
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000,
+      readFile(path) {
+        if (stopping && /\.(gen|used)$/.test(path)) throw new Error("synchronous pool read at shutdown");
+        return m.deps.readFile(path);
+      },
+      async readFileLater(path) {
+        if (stopping) polled.add(path);
+        return m.deps.readFile(path);
+      },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+        return exec(argv, o);
+      },
+    };
     const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
     const holdFirst = m.deps.leases().tryLock(poolStateFiles(m.deps.leasesDir, "moss-sb-aaaaaa-1").lock);
     await s.run(coding(cwd));
@@ -943,7 +955,10 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const logs: string[] = [];
     const err = console.error;
     console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+    stopping = true;
     try { await stopStandingStamps(500); } finally { console.error = err; }
+    expect([...polled].some(path => path.endsWith(".gen"))).toBe(true);
+    expect([...polled].some(path => path.endsWith(".used"))).toBe(true);
     expect(calls).toEqual(["restore S-1-5-21-1001"]);
     expect(logs.some((l) => l.includes("1 account(s) still carry this engine's stamps at its stop"))).toBe(true);
     dropStandingStamps();

@@ -1398,7 +1398,7 @@ function grantsInTurn<T>(f: () => Promise<T>): Promise<T> {
  *  holder). Keyed by pool folder and account. */
 interface Standing { sid: string; paths: Set<string>; /** The same paths by kind (a deny on read or on write). */ read: Set<string>; write: Set<string>; restoring: Promise<void> | null; /** The put-away walk for names that did not exist yet (a survivor could have made one): run once nothing of the account remains. */ afterReset?: () => void;
   /** Whether the account's reset has ended every process of it and no command holds it now (its stamps may come off), and the restore itself: for `stopStandingStamps`, which has no spawner at hand. */
-  safeToLift?: () => boolean; lift?: () => Promise<void> }
+  liftIfSafe?: (end: number) => Promise<void> }
 /** The most paths an account's stamps (and its journal) carry. A stamp that would carry more is refused: a path with no record is a path no restore or heal ever takes off. */
 export const MAX_STAMPED_PATHS = 50_000;
 /** A journal larger than this is not read (the cap's paths at a long path each fit). */
@@ -1426,7 +1426,7 @@ export async function stopStandingStamps(timeoutMs = 60_000): Promise<void> {
     const lifting: Promise<void>[] = [];
     for (const e of [...standingStamps.values()]) {
       if (e.restoring !== null) lifting.push(e.restoring);
-      else if (e.safeToLift?.() === true && e.lift !== undefined) lifting.push(e.lift());
+      else if (e.liftIfSafe) lifting.push(e.liftIfSafe(end));
     }
     // Bounded by the deadline whatever one restore is doing (a restore may take up to its own 120 s).
     await Promise.race([Promise.all(lifting), new Promise((r) => setTimeout(r, Math.max(0, end - Date.now())))]);
@@ -1507,6 +1507,22 @@ export function winFencedSpawner(o: {
     const problem = await launcherFresh();
     const at = problem === null ? installMarkerAt() : null;
     return installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at));
+  };
+  // Reset polls only need to know whether the installation is still there.
+  // Never reuse a failure to release anything. Recheck the marker every time,
+  // and do a full check for an unknown or changed image. Launches and setup
+  // still call installLater directly, always hashing the image.
+  const installedForReset = async (): Promise<boolean> => {
+    const seen = launcherSeen.get(deps.launcher);
+    if (deps.launcherProblemLater && seen?.problem === null) {
+      const key = await statAsync(deps.launcher).then(launcherIdentity).catch(() => null);
+      if (key !== null && key === seen.key) {
+        const path = installMarkerAt();
+        const text = path === null ? null : deps.readFileLater ? await deps.readFileLater(path).catch(() => null) : deps.readFile(path);
+        if ("marker" in installOf(null, text)) return true;
+      }
+    }
+    return "marker" in await installLater();
   };
   // The read half of the Mac's fence (rule 8): the principal reads the user's home as a Mac command does, through
   // srt-win's profile read grant, which never grants the key and credential stores, browser data or the registry hives
@@ -2162,8 +2178,20 @@ export function winFencedSpawner(o: {
     e.sid = sid;
     for (const x of read) { e.paths.add(x); e.read.add(x); }
     for (const x of write) { e.paths.add(x); e.write.add(x); }
-    e.safeToLift = () => !heldNow.has(principal) && (isFreshGeneration(deps.readFile(poolStateFiles(deps.leasesDir, principal).gen), deps.readFile(poolStateFiles(deps.leasesDir, principal).used)) || "why" in install());
-    e.lift = () => restoreStanding(principal);
+    // A shutdown probe may finish after the deadline, or after a new command
+    // stamped the same account. Revalidate this exact registration and lease
+    // after the last await, immediately before starting the restore.
+    const liftIfSafe = async (end: number): Promise<void> => {
+      if (heldNow.has(principal)) return;
+      const files = poolStateFiles(deps.leasesDir, principal);
+      const read = (path: string) => deps.readFileLater ? deps.readFileLater(path).catch(() => null) : Promise.resolve(deps.readFile(path));
+      const gen = await read(files.gen);
+      const used = await read(files.used);
+      if (!isFreshGeneration(gen, used) && await installedForReset()) return;
+      if (Date.now() >= end || heldNow.has(principal) || standing.get(k)?.liftIfSafe !== liftIfSafe) return;
+      await restoreStanding(principal);
+    };
+    e.liftIfSafe = liftIfSafe;
     standing.set(k, e);
     return true;
   };
@@ -2229,7 +2257,7 @@ export function winFencedSpawner(o: {
     const look = async (): Promise<void> => {
       // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
       const remade = isFreshGeneration(await readGen(), usedGen);
-      if (remade || "why" in await installLater()) { done(remade); return; }
+      if (remade || !(await installedForReset())) { done(remade); return; }
       if (deps.ownerSid !== null && Date.now() < until && Date.now() - askedAt >= askAgain) {
         askedAt = Date.now();
         void deps.exec(runResetTaskArgs(deps.ownerSid), { timeoutMs: 30_000 }).catch(() => undefined);
@@ -2259,7 +2287,7 @@ export function winFencedSpawner(o: {
       }
       // `sandbox remove` deletes the install marker and unregisters the reset task: no reset will come, and srt-win's uninstall refuses (exit 22) while
       // this process holds a stamp. The stamps are no use once the sandbox is gone: they come off as soon as the marker does.
-      if ("why" in await installLater()) { void restoreStanding(principal); return; }
+      if (!(await installedForReset())) { if (!heldNow.has(principal)) void restoreStanding(principal); return; }
       if (Date.now() < until) { const t = setTimeout(() => void look(), deps.resetPollMs ?? 1_000); (t as { unref?: () => void }).unref?.(); }
     };
     const t = setTimeout(() => void look(), deps.resetPollMs ?? 1_000);
