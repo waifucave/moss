@@ -1,0 +1,61 @@
+// The desktop coding-session extension. This module has no React dependency so
+// the prompt and the window can share a single source of names and signatures.
+import { createLibrary, defineComponent } from "@openuidev/lang-core";
+import { z } from "zod/v4";
+import { bindable, BLOCKS, Card, COMPONENTS, Form, FormControl, GROUPS, Option, ROOT, Stack, visualAnswersPrompt } from "../catalog";
+
+function part<T extends z.ZodRawShape>(name: string, description: string, shape: T) {
+  return defineComponent({ name, description, props: z.object(shape), component: null });
+}
+const text = z.string();
+const number = z.number();
+const strings = z.array(text);
+const opt = text.optional();
+const name = text;
+const value = () => bindable(text.optional());
+const options = z.array(Option.ref);
+const Segments = part("Segments", "One choice in a compact row.", { name, options, value: value() });
+const Toggle = part("Toggle", "Local switch.", { name, value: bindable(z.boolean().optional()) });
+const DatePicker = part("DatePicker", "Calendar day, YYYY-MM-DD.", { name, value: value() });
+const Suggest = part("Suggest", "Search with free text and suggestions.", { name, suggestions: strings, value: value() });
+const controls = [Segments, Toggle, DatePicker, Suggest];
+const fields = [Segments.ref, Toggle.ref, DatePicker.ref, Suggest.ref] as const;
+const field = defineComponent({
+  ...FormControl, props: FormControl.props.extend({ input: z.union([...FormControl.props.shape.input.options, ...fields]) }),
+});
+const form = defineComponent({ ...Form, props: Form.props.extend({ fields: z.array(field.ref) }) });
+const layout = [
+  part("Badge", "Short status in words.", { label: text }),
+  part("Help", "Expandable explanation.", { label: text, detail: text }),
+  part("Checklist", "Local interactive progress.", { steps: strings, done: strings.optional() }),
+  part("Copy", "Show and copy exact text.", { text }),
+  part("Draft", "Editable local draft. Code can be sent to the agent to run. Email is copy only.", {
+    kind: z.enum(["writing", "code", "email"]), title: text, body: text, recipient: opt,
+  }),
+];
+const Item = part("Item", "One option. Use a unique title, group for filtering, optional source.", {
+  title: text, summary: text, detail: opt, group: opt, url: opt,
+});
+const explore = [
+  part("Explorer", "Searchable list, selectable plan grid, entity details or swipeable comparisons. Selection stays local.", {
+    title: text, items: z.array(Item.ref), mode: z.enum(["list", "grid", "carousel"]).optional(),
+  }),
+  part("DataTable", "Sortable, searchable data. Use numbers for amounts and put units in headers.", {
+    headers: strings, rows: z.array(z.array(z.union([text, number, z.null()]))),
+  }),
+];
+const groups = { "Additional fields": controls, "Local tools": layout, "Discovery": explore };
+const data = [Item];
+const extra = Object.values(groups).flat();
+const refs = extra.map(c => c.ref);
+const children = z.array(z.union([...BLOCKS, ...refs]));
+const stack = defineComponent({ ...Stack, props: Stack.props.extend({ children }) });
+const card = defineComponent({ ...Card, description: "Root of the reply, integrated into the transcript.", props: Card.props.extend({
+  children: z.array(z.union([...BLOCKS, Stack.ref, ...refs])),
+}) });
+export const codeComponents = [...COMPONENTS.filter(c => c !== Card && c !== Stack && c !== FormControl && c !== Form), card, stack, field, form, ...extra, ...data];
+export const codeGroups = [...GROUPS, ...Object.entries({ ...groups, "Data entries": data }).map(([name, list]) => ({ name, components: list.map(c => c.name) }))];
+export const codeCatalog = createLibrary({ components: codeComponents, componentGroups: codeGroups, root: ROOT, id: "moss-code-replies" });
+export function codePrompt() {
+  return visualAnswersPrompt({}, codeCatalog);
+}

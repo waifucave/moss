@@ -2740,3 +2740,54 @@ span.cl-conv-user__open {
   vertical-align: middle;
   overflow-x: auto;
 }
+
+/* Coding sessions use the reading column as the surface. The widgets own only
+   their internal spacing and controls, including when a stack wraps. */
+.cl-conv__column .cl-conv-ui__card:has(.cl-code-group) { width: 100%; }
+.cl-code-group, .cl-code-list, .cl-code-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--moss-space-s);
+  font-variant-numeric: tabular-nums;
+}
+.cl-code-list > * + * {
+  padding-top: var(--moss-space-s);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+.cl-code-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(12em, 100%), 1fr));
+  align-items: start;
+  gap: var(--moss-space-l);
+}
+.cl-code-row, .cl-code-segments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
+}
+.cl-code-row > .cl-conv-ui__input { flex: 1 1 9em; min-width: 0; }
+.cl-code-row > * { max-width: 100%; }
+.cl-code-group small, .cl-code-group summary { color: var(--moss-color-text-secondary); }
+.cl-code-group summary, .cl-code-segments label { cursor: pointer; }
+.cl-code-group pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-code-group textarea[data-code] { font-family: var(--moss-font-mono, monospace); }
+.cl-code-group progress, .cl-code-row input, .cl-conv-ui input[role="switch"] { accent-color: var(--moss-color-text); }
+.cl-code-segments, .cl-code-badge {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--moss-radius-large);
+  padding: var(--moss-space-xs);
+  background: var(--moss-color-hover);
+}
+.cl-code-badge, .cl-code-segments label {
+  padding-inline: var(--moss-space-m);
+  font-size: var(--moss-font-size-control);
+}
+.cl-code-segments label { border-radius: inherit; padding-block: var(--moss-space-xs); }
+.cl-code-segments input { appearance: none; margin: 0; width: 0; }
+.cl-code-segments label:has(:focus-visible) { outline: 2px solid currentColor; }
+.cl-code-segments label:has(:checked), .cl-code-group .cl-conv-ui__button[aria-pressed="true"] {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}

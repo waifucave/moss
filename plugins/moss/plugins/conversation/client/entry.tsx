@@ -25,6 +25,9 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Com
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
 import { faceAccent, type ReplyAccent } from "./openui/palette";
+import { ReplyLibrary } from "./openui/Block";
+import { library } from "./openui/library";
+import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
@@ -288,6 +291,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   return (
     <SpotHints.Provider value={hints}>
+     <ReplyLibrary.Provider value={shownKind === "agent" ? codeLibrary : library}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
@@ -344,6 +348,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       )}
       </div>
      </TurnLiveContext.Provider>
+     </ReplyLibrary.Provider>
     </SpotHints.Provider>
   );
 }
