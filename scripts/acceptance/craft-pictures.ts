@@ -442,6 +442,8 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
         return ["cylinder", "sphere", "torus"].every(name => rows.some(row =>
           row.querySelector('[data-moss-icon="' + name + '"]') && row.querySelector('[data-moss-icon="eye"]')));
       })()`));
+      await until("the 3D call in the transcript", 30_000, () => inTree<boolean>(ctx,
+        `!!document.querySelector('.cl-conv-tools__summary .cl-conv-tools__icon[data-icon="cube"]')`));
       await pressInLayer(ctx, e.plugin, "Fit to view", ".moss-scene__bar button", "Fit to view");
       return "a cylinder, a sphere and a torus, framed in the 3D panel";
     }

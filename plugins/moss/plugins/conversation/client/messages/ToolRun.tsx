@@ -59,6 +59,10 @@ function runIcon(calls: readonly ToolCall[]): ToolIconName {
     return toolIcon(child?.name ?? active.name);
   }
   const names = new Set(calls.map(c => toolIcon(c.name)));
+  // Looking up a command and then using it is one operation in the collapsed
+  // transcript. Keep the lookup's own drawing in its expanded row.
+  const actions = [...names].filter(name => name !== "glossary" && name !== "tool-search");
+  if (actions.length === 1) return actions[0]!;
   return names.size === 1 ? [...names][0]! : "tools";
 }
 

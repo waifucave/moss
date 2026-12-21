@@ -413,6 +413,24 @@ describe("user and bot messages", () => {
     expect(summary().querySelector('[data-moss-icon="attach"]')).not.toBeNull();
   });
 
+  test("a lookup followed by a single tool family keeps that family's icon in the summary", () => {
+    const calls = (...names: string[]) => names.map((name, i) => tool(at(0, 1, i), { name, status: "succeeded" }));
+    const { container, rerenderWith } = renderView({ items: calls("Glossary", "mcp__scene-scene__scene_add") });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    const icon = () => summary().querySelector(".cl-conv-tools__icon")?.getAttribute("data-icon");
+    expect(icon()).toBe("cube");
+    fireEvent.click(summary());
+    expect([...container.querySelectorAll(".cl-conv-call__icon")].map(e => e.getAttribute("data-icon")))
+      .toEqual(["glossary", "cube"]);
+    rerenderWith({ items: calls("ToolSearch", "Browser") });
+    expect(icon()).toBe("computer-use");
+    expect(summary().querySelector("[data-tool-motion]")).toBeNull();
+    rerenderWith({ items: calls("Glossary") });
+    expect(icon()).toBe("glossary");
+    rerenderWith({ items: calls("Glossary", "Read", "Browser") });
+    expect(icon()).toBe("tools");
+  });
+
   test("a run's tool set, one call's hint and its lines", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "notes/kyoto.md", output: "a\nb\nc\n" })] });
     const summary = container.querySelector(".cl-conv-tools__summary")!;
