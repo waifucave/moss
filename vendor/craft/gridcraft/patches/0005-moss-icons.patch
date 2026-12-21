@@ -4,7 +4,8 @@ diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
 @@ -306,8 +306,14 @@
      paint_with(p, rect, icon, c, &Palette::of(&Tokens::light()));
  }
- 
+-
++
 +mod moss_icons;
 +
  /// Draws `icon` into `rect` (square-ish), in colour `c`, with palette `pal`.
