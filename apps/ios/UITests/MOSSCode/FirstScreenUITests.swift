@@ -81,7 +81,7 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sessions"].exists)
         XCTAssertTrue(app.buttons["sessions-back"].isHittable)
         XCTAssertTrue(app.buttons["All"].isSelected)
-        let tabs = app.descendants(matching: .any).matching(identifier: "sidebar").firstMatch.segmentedControls["phone-tabs"]
+        let tabs = app.descendants(matching: .any).matching(identifier: "sidebar").firstMatch.otherElements["phone-tabs"]
         XCTAssertTrue(tabs.isHittable)
         XCTAssertGreaterThan(tabs.frame.minY, app.windows.firstMatch.frame.height * 0.7)
         app.buttons["sessions-more"].tap()

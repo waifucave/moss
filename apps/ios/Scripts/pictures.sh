@@ -382,7 +382,12 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
     prefix=moss; bid="$MOSS"
     if [ "$scheme" = MOSSCode ]; then prefix=code; bid="$CODE"; fi
     runner="$bid.uitests.xctrunner"
-    xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$SIM"       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO       -parallel-testing-enabled NO "-only-testing:${scheme}UITests/PhoneTabRowUITests/testHoldNativeSegmentForPicture"       > "$DD/row-hold-$prefix.log" 2>&1 &
+    # End the earlier simctl picture scenario before XCTest takes over the app.
+    xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$SIM" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+      -parallel-testing-enabled NO "-only-testing:${scheme}UITests/PhoneTabRowUITests/testHoldTabLensForPicture" \
+      > "$DD/row-hold-$prefix.log" 2>&1 &
     pid=$!
     for appearance in light dark; do
       while kill -0 "$pid" 2>/dev/null; do
@@ -397,6 +402,15 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
             if [ -f "$marker" ]; then
               xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-held-$appearance.png" || picture_failure=1
             fi
+          fi
+          if [[ "$PICTURES_ONLY" == *tab-motion* ]] && [ -f "$marker" ]; then
+            clip="$OUT/$prefix-tab-motion-$appearance.mp4"
+            xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$clip" >/dev/null 2>&1 &
+            video_pid=$!
+            while [ -f "$marker" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.5; done
+            kill -INT "$video_pid" 2>/dev/null || true
+            wait "$video_pid" || true
+            [ -s "$clip" ] || picture_failure=1
           fi
           break
         fi

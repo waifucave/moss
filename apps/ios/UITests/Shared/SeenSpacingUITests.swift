@@ -34,7 +34,7 @@ final class SeenSpacingUITests: XCTestCase {
         let last = transcript.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Both introductions are in the folder.")).firstMatch
         XCTAssertTrue(last.exists)
         XCTAssertLessThanOrEqual(last.frame.maxY, bar.frame.minY + 1, "The last reply rests above the composer")
-        XCTAssertGreaterThanOrEqual(transcript.frame.maxY, app.segmentedControls["phone-tabs"].frame.maxY - 1)
+        XCTAssertGreaterThanOrEqual(transcript.frame.maxY, app.otherElements["phone-tabs"].frame.maxY - 1)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         field.tap()
         field.typeText("One more change")
