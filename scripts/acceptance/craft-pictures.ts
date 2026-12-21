@@ -431,6 +431,29 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       return "a clip imported and a sequence made of it";
     }
     case "none": {
+      if (e.key === "mochi") {
+        // The Home sheet covers the toolbar in this new, disposable workspace.
+        // Press its standard Close button and wait for the real controls underneath.
+        const home = await until("Mochi Maker's Home sheet", 30_000, async () => {
+          for (const d of await layerDocs(ctx.cdp, e.plugin)) {
+            const at = await ctx.cdp.evaluate(d.session, `(() => {
+              const frame = document.querySelector("iframe");
+              const close = frame?.contentDocument?.querySelector('[data-testid="home"] .float-close[title="Close"]');
+              if (!close) return;
+              const r = close.getBoundingClientRect(), f = frame.getBoundingClientRect();
+              if (r.width && r.height) return [f.left + r.left + r.width / 2, f.top + r.top + r.height / 2];
+            })()`);
+            if (Array.isArray(at)) return { session: d.session, x: Number(at[0]), y: Number(at[1]) };
+          }
+          return undefined;
+        });
+        await ctx.cdp.click(home.session, home.x, home.y);
+        await until("Mochi Maker's controls in the workspace", 30_000, () => inLayer<boolean>(ctx, e.plugin, `(() => {
+          const doc = document.querySelector("iframe")?.contentDocument;
+          return doc && !doc.querySelector('[data-testid="home"]') && !!doc.querySelector('[data-testid="toolbar"]');
+        })()`));
+        return "the modeling tools and the empty model";
+      }
       if (e.key !== "scene") return "no document of the job's: the panel as it opens";
       // Draw the object-specific marks as well as the viewport tools. This is the picture job's
       // disposable scene. The panel loads the primitives from its own model as it does in a session.
@@ -711,6 +734,28 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
     try {
       await setScheme(ctx, scheme, panel?.plugin);
       const plugin = panel?.plugin;
+      if (panel?.ready === "mochi" && plugin !== undefined) {
+        const icons = await until("Mochi Maker's " + scheme + " controls", 20_000, async () => {
+          const result = await inLayer<string>(ctx, plugin, `(() => {
+            const doc = document.querySelector("iframe")?.contentDocument;
+            if (doc?.documentElement.dataset.mossAppearance !== "${scheme}") return "";
+            const bar = doc.querySelector('[data-testid="toolbar"]');
+            if (!bar) return "";
+            const marks = [...bar.querySelectorAll("button svg[data-moss-icon]")];
+            const valid = marks.every(icon => {
+              const r = icon.getBoundingClientRect(), path = icon.querySelector("path");
+              return r.width > 0 && r.width === r.height && path && parseFloat(doc.defaultView.getComputedStyle(path).strokeWidth) === 1.875;
+            });
+            return JSON.stringify({ valid, names: marks.map(icon => icon.dataset.mossIcon) });
+          })()`);
+          return result || undefined;
+        });
+        say(`${name} Mochi Maker controls ${icons}`);
+        const bar = JSON.parse(icons) as { valid: boolean; names: string[] };
+        if (!bar.valid || !["texture", "mesh", "vertex-select", "warp", "rotate", "pointer", "brush", "lasso", "undo", "redo"].every(key => bar.names.includes(key))) {
+          into.problems.push(`${name}: Mochi Maker's modeling icons are missing or squeezed`);
+        }
+      }
       if (panel?.ready === "vscode") {
         const icons = await workbenchIcons(ctx, scheme);
         say(`${name} MOSS editor icons ${icons.why}`);
@@ -804,8 +849,8 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const whole = regionStats(png, bodyOf(rect), scale, code);
         const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
-        if (panel?.ready === "vscode" && appearanceProblem(name, scheme, whole.lightness)) {
-          into.problems.push(`${name}: the workbench behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
+        if ((panel?.ready === "vscode" || panel?.ready === "mochi") && appearanceProblem(name, scheme, whole.lightness)) {
+          into.problems.push(`${name}: the editor behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
         }
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
       }
