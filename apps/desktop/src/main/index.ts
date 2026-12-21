@@ -4447,13 +4447,14 @@ async function smoke(): Promise<void> {
     composer: !!document.querySelector(".cl-bot-tab__composer textarea, .cl-bot-tab__composer [contenteditable], .cl-bot-tab__composer iframe"),
     frames: document.querySelectorAll("iframe").length,
     rendered: !!document.getElementById("moss-root")?.firstElementChild,
+    mediaDragOver: document.body?.dataset.mediaDragOver === "accepted",
     accent: getComputedStyle(document.documentElement).getPropertyValue("--moss-color-accent").trim(),
     insetTop: getComputedStyle(document.documentElement).getPropertyValue("--moss-frame-inset-top").trim(),
     sheets: document.querySelectorAll("style[data-moss-sheet]").length,
     themed: getComputedStyle(document.documentElement).textRendering,
     text: (document.body.innerText || "").slice(0, location.protocol === "moss-core:" ? 2000 : 600),
   }))()`;
-  type Probe = { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; text: string };
+  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; text: string };
   type Probed = Probe & { url: string; osPid: number };
   const probeWindow = async (w: BrowserWindow): Promise<Probed[]> => {
     const out: Probed[] = [];
@@ -4492,7 +4493,8 @@ async function smoke(): Promise<void> {
   let goneSeen = false;
   const waitMounts = Object.fromEntries((process.env.MOSS_SMOKE_WAIT_MOUNTS ?? "").split(",").filter((t) => t.includes(":")).map((t) => [t.slice(0, t.indexOf(":")), Number(t.slice(t.indexOf(":") + 1))])) as Partial<Record<"root" | "frame" | "inline" | "web", number>>;
   let hung = false;
-  let dropped = false;
+  let dropPhase: string = "waiting for media";
+  let dragTarget: number | undefined;
   // The UI test's user on the core's own pages (unpackaged runs only): a page to open once everything has drawn, and
   // steps in the root, one a turn, each once its element is there (a click, a tick, text typed into a field).
   const smokePage = process.env.MOSS_SMOKE_PAGE;
@@ -4978,19 +4980,38 @@ async function smoke(): Promise<void> {
         } catch (err) { if (!clickSaid) { clickSaid = true; log(`smoke click: ${String(err).slice(0, 120)}`); } }
       }
     }
-    // The shell drawing says nothing about the media surface. Its probe text
-    // appears after its drop listeners are installed. Dispatch the one drop then.
-    if (drawn && !dropped && !app.isPackaged && process.env.MOSS_SMOKE_DROP !== undefined &&
-        surfaceFacts.some((s) => s.id === "media" && s.frames.some((f) => f.origin === "moss-plugin://fixture-media" && f.rendered && f.text.includes("webgl:")))) {
-      dropped = true;
-      for (const w of [...surfaces.values()].filter((x) => x.id === "media").map((x) => x.win)) {
-        if (w.isDestroyed()) continue;
-        try {
-          if (!w.webContents.debugger.isAttached()) w.webContents.debugger.attach("1.3");
-          const data = { items: [], files: [process.env.MOSS_SMOKE_DROP], dragOperationsMask: 1 };
-          for (const type of ["dragEnter", "dragOver", "drop"]) await w.webContents.debugger.sendCommand("Input.dispatchDragEvent", { type, x: 24, y: 24, data });
-          log("smoke drop: sent to a surface window");
-        } catch (err) { log(`smoke drop: ${String(err).slice(0, 120)}`); }
+    // The fixture requests its size asynchronously. WebGL text means the
+    // listener exists, but Chromium may still be routing input to the root.
+    // Wait for the resized surface and an actual frame, then let its own
+    // trusted dragover acknowledge the gesture before the one drop.
+    if (!app.isPackaged && process.env.MOSS_SMOKE_DROP !== undefined) {
+      const media = surfaceFacts.find(s => s.id === "media" && s.bounds.width === 360 && s.bounds.height === 160);
+      const target = media?.frames.find(f => f.origin === "moss-plugin://fixture-media" && f.rendered && f.text.includes("webgl:"));
+      const w = [...surfaces.values()].find(s => s.id === "media" && s.pluginId === "fixture-media")?.win;
+      if (target && w && !w.isDestroyed()) {
+        const data = { items: [], files: [process.env.MOSS_SMOKE_DROP], dragOperationsMask: 1 };
+        // The middle of the fixture, clear of the video element's native drag handling.
+        const sendDrag = (type: string) => w.webContents.debugger.sendCommand("Input.dispatchDragEvent", { type, x: 180, y: 80, data });
+        if (dropPhase === "waiting for media") {
+          dropPhase = "painting";
+          const wc = w.webContents;
+          void wc.capturePage().then(async image => {
+            if (image.isEmpty() || w.isDestroyed()) { dropPhase = "no surface paint"; return; }
+            if (!wc.debugger.isAttached()) wc.debugger.attach("1.3");
+            dragTarget = w.id;
+            dropPhase = "entering";
+            await sendDrag("dragEnter");
+            await sendDrag("dragOver");
+            dropPhase = "waiting for trusted dragover";
+          }).catch(() => { dropPhase = "drag setup failed"; });
+        } else if (dropPhase === "waiting for trusted dragover" && dragTarget === w.id && target.mediaDragOver) {
+          dropPhase = "sending drop";
+          try {
+            await sendDrag("drop");
+            dropPhase = "sent";
+            log("smoke drop: sent to a surface window");
+          } catch { dropPhase = "drop failed"; }
+        }
       }
     }
     await new Promise((r) => setTimeout(r, 250));
@@ -5030,6 +5051,7 @@ async function smoke(): Promise<void> {
     frames: frames.map((f) => ({ ...f, sandboxed: metrics.find((m) => m.pid === f.osPid)?.sandboxed ?? null })),
     mounts: runtime.stats(),
     surfaces: surfaceFacts,
+    ...(!app.isPackaged && process.env.MOSS_SMOKE_DROP !== undefined ? { dropPhase } : {}),
     // The hidden windows of the background parts that run now (`app.background`), each its own.
     backgrounds: [...backgrounds.keys()],
     web: webFacts,

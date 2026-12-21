@@ -341,7 +341,19 @@ fun ConversationScreen(
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp)
     val appCtx = LocalContext.current
-    CompositionLocalProvider(LocalReplyInterface provides reply) {
+    var linked by remember(model) { mutableStateOf<ConversationModel?>(null) }
+    val openLinked: suspend (String) -> Boolean = { id ->
+        val destination = model.linkedConversation(id)
+        linked = destination
+        destination != null
+    }
+    linked?.let { destination ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { linked = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+            ConversationScreen(destination, cards, onBack = { linked = null })
+        }
+    }
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalOpenSession provides openLinked) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -679,9 +691,14 @@ internal fun MessageRow(
             val segments = remember(body, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
             }
+            val basic = remember(segments, message.role) {
+                if (message.role == MessageRole.bot) segments.filterIsInstance<MarkdownParser.Segment.Visual>()
+                    .filter { it.botPart }.associateWith { basicPart(it.code) } else emptyMap()
+            }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                val grouped = style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
+                val media = basic.values.any { it?.type == "photos" || it?.type == "map" }
+                val grouped = !media && style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
                 val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp) else Modifier
                 Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
                     var named = false
@@ -712,7 +729,11 @@ internal fun MessageRow(
                             }
                             is MarkdownParser.Segment.Visual -> {
                                 val key = message.id + "#" + n
-                                VisualBlock(
+                                if (segment.botPart) {
+                                    val part = basic[segment]
+                                    if (part != null && reply != null) BasicReply(part, message, reply, onOpenReplyFile)
+                                    else MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
+                                } else VisualBlock(
                                     code = segment.code, key = key,
                                     live = reply!!.running && reply.newestReplyId == message.id,
                                     canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
@@ -724,7 +745,11 @@ internal fun MessageRow(
                     }
                 }
                 message.file?.let { FileCard(it) }
-                if (message.files.isNotEmpty()) ReplyFilesRow(message, onOpenReplyFile)
+                if (message.files.isNotEmpty()) {
+                    val claimed = basic.values.filterNotNull().filter { it.type == "photos" }.flatMap { it.rows }.mapNotNull { it.file }.toSet()
+                    val remaining = message.files.filterNot { it.picture && it.preview != null && it.n in claimed }
+                    if (remaining.isNotEmpty()) ReplyFilesRow(message.copy(files = remaining), onOpenReplyFile)
+                }
                 if (answerActions) {
                     val context = LocalContext.current
                     Row(verticalAlignment = Alignment.CenterVertically) {

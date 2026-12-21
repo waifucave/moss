@@ -71,6 +71,7 @@ dependencies {
     api(libs.compose.foundation)
     api(libs.compose.material3)
     implementation(libs.compose.icons.extended)
+    implementation("com.google.maps.android:maps-compose:8.4.0")
     // A bot's interactive reply (OpenUI Lang) drawn natively: the renderer, and the processor that turns the annotated
     // components into the handles the library lists (the Kotlin compiler's own jar runs with it, at the build's Kotlin).
     implementation(libs.openui.compose)

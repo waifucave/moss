@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { MOUNT_DEADLINE, MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { liveFolderInput, liveFolderTreeTools } from "../../src/mount/live-folder-input";
-import { LeaseLate, leaseLateLine, WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
+import { LeaseLate, leaseLateLine, WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountPieceAsync, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
 
 const ACCOUNT = "S-1-5-21-1111111111-2222222222-3333333333-1013";
 const SCRATCH = "C:\\Users\\p\\.moss\\scratch\\luna";
@@ -233,6 +233,15 @@ describe("the fence's lease hook", () => {
 });
 
 describe("this environment's Windows piece", () => {
+  test("a fresh helper lookup sees removal between commands and checks WinFsp only with a helper", async () => {
+    let present = true, reads = 0;
+    const probe = () => windowsMountPieceAsync({ helper: "C:\\m.exe", exists: async () => present, installed: async () => { reads++; return true; } });
+    expect(await probe()).toEqual({ helper: "C:\\m.exe" });
+    present = false;
+    expect(await probe()).toEqual({ why: "no mount helper is installed beside the engine" });
+    expect(reads).toBe(1);
+  });
+
   test("WinFsp absent is a sentence naming what to install, told to the bot; no helper is a plain none", () => {
     expect(windowsMountPiece({ helper: "C:\\m.exe", exists: () => true, installed: () => false })).toEqual({ why: WINFSP_MISSING, tell: true });
     expect(WINFSP_MISSING).toContain("https://winfsp.dev");

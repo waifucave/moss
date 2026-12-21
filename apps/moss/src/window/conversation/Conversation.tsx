@@ -14,6 +14,8 @@
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
+import { galleryFiles } from "../../shared/basic-reply";
+import { BasicReply } from "./BasicReply";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
@@ -52,7 +54,6 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // A scroll event records the reader's position before a later render changes scrollHeight.
   const following = useRef(true);
   const lastTop = useRef(0);
-  const [, setJump] = useState<"end" | "answer" | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
@@ -69,7 +70,6 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const dock = useConversationDock(!props.compact, followEnd);
   useLayoutEffect(() => {
     following.current = true;
-    setJump(undefined);
     const el = scroller.current;
     if (!el || typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(followEnd);
@@ -113,21 +113,29 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       setMessages([]);
       setPressWhy(undefined);
     }
-    void bridge().conversation(id).then((page) => {
+    // The bot record can arrive before its conversation is served. Keep the
+    // subscription live while waiting for the first page, even across a reconnect.
+    let wake: ReturnType<typeof setTimeout> | undefined;
+    let delay = 250;
+    const readPage = async () => {
+      const page = await bridge().conversation(id);
       if (!live) return;
-      if ("waiting" in page) { setState("waiting"); return; }
+      if ("waiting" in page) {
+        setState("waiting");
+        wake = setTimeout(readPage, delay);
+        delay = Math.min(delay * 2, 10_000);
+        return;
+      }
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
       setOlder(more.current.hasMore ? "idle" : "start");
       setMessages((now) => (again ? page.messages : merge(page.messages, now)));
       setState("ready");
-    });
+    };
+    void readPage();
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
       if (!known.current.has(m.id)) {
-        if (m.from === "user") {
-          following.current = true;
-          setJump(undefined);
-        } else if (m.from === "bot" && !following.current) setJump("answer");
+        if (m.from === "user") following.current = true;
       }
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
       // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
@@ -138,7 +146,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       });
     });
     bridge().markRead(id);
-    return () => { live = false; off(); };
+    return () => { live = false; clearTimeout(wake); off(); };
   }, [id, rereads]);
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
@@ -173,13 +181,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     // A card can grow between a programmatic scroll and its event. Only an
     // actual move up leaves the end, not content growing under a stationary reader.
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
-    if (bottom) {
-      following.current = true;
-      setJump(undefined);
-    } else if (el.scrollTop < lastTop.current) {
-      following.current = false;
-      setJump((was) => was ?? "end");
-    }
+    if (bottom) following.current = true;
+    else if (el.scrollTop < lastTop.current) following.current = false;
     lastTop.current = el.scrollTop;
     if (el.scrollTop < OLDER_AT) void loadOlder();
   };
@@ -413,6 +416,8 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
+  const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
+  const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
@@ -431,10 +436,10 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
         </div>
       ))}
       {m.text !== "" && m.from === "bot"
-        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><AccentContext.Provider value={props.accent}><MarkdownText text={m.text} onOpenLink={openLink} renderFence={openUIFence} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider></div>
+        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><AccentContext.Provider value={props.accent}><MarkdownText text={m.text} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider></div>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <div className="bubble bubble--user" data-bubble="user" data-answer>{answerLines(m.text)}</div>
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
-      {m.from === "bot" && m.files !== undefined && m.files.length > 0 && <BotReplyFiles files={m.files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
+      {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}
       <DeliveryMark delivery={m.delivery} />
     </div>

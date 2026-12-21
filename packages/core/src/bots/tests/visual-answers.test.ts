@@ -8,6 +8,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { harnessPrompt } from "../../runtime-sdk/turn-loop/prompt";
 import { instructionsFile, recordFile } from "../records";
+import { BOT_REPLIES } from "../basic-replies";
 import { VISUAL_ANSWERS_TEXT, visualAnswersOn, withVisualAnswers } from "../visual-answers";
 import { boot, removeTemps, REPO, tempDir } from "./fixtures";
 
@@ -59,6 +60,14 @@ describe("the switch", () => {
 });
 
 describe("a bot's instructions", () => {
+  test("a bot only gets the five basic parts, a coding reply keeps the larger catalogue", () => {
+    expect(BOT_REPLIES).toContain("```moss-bot");
+    for (const type of ["choices", "links", "photos", "map", "session"]) expect(BOT_REPLIES).toContain(`"type":"${type}"`);
+    expect(BOT_REPLIES).not.toContain("openui-lang");
+    expect(BOT_REPLIES).not.toMatch(/BarChart|FormControl|CheckBoxGroup/);
+    expect(VISUAL_ANSWERS_TEXT).not.toContain("```moss-bot");
+  });
+
   test("carry the section after the bot's own text by default; the person's file stays as written; off leaves the text alone; null is on again", async () => {
     const home = tempDir();
     const b = await recordsBoot(home);
@@ -67,7 +76,7 @@ describe("a bot's instructions", () => {
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
     // On with no field in the record.
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBeUndefined();
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${VISUAL_ANSWERS_TEXT}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_REPLIES}`);
     expect(readFileSync(instructionsFile(home, "nova"), "utf8")).toBe("You are Nova.");
     expect(await call("bot.instructions.get", { id: "nova" })).toEqual({ text: "You are Nova." });
     const list = async () => ((await call("bot.records", {})).bots as { id: string; visualAnswers?: boolean }[]).find((x) => x.id === "nova")!;
@@ -85,11 +94,11 @@ describe("a bot's instructions", () => {
     // On again, by true and by null (which clears the field).
     await call("bot.edit", { id: "nova", patch: { visualAnswers: true } });
     expect((await list()).visualAnswers).toBe(true);
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${VISUAL_ANSWERS_TEXT}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_REPLIES}`);
     await call("bot.edit", { id: "nova", patch: { visualAnswers: false } });
     await call("bot.edit", { id: "nova", patch: { visualAnswers: null } });
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBeUndefined();
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${VISUAL_ANSWERS_TEXT}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_REPLIES}`);
     await b.shutdown();
   });
 
@@ -97,7 +106,7 @@ describe("a bot's instructions", () => {
     const b = await recordsBoot(tempDir());
     await methods(b)("bot.create", { name: "Nova" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
-    expect(ctx.current().instructions).toBe(VISUAL_ANSWERS_TEXT);
+    expect(ctx.current().instructions).toBe(BOT_REPLIES);
     expect(withVisualAnswers("", false)).toBe("");
     await b.shutdown();
   });
@@ -109,12 +118,12 @@ describe("a bot's instructions", () => {
     const bot = ctx.current();
     const prompt = harnessPrompt({ bot: { id: bot.id, name: "Nova", instructions: bot.instructions }, kind: "bot", computer: "Studio", memory: ctx.memoryBlock() });
     // The harness defuses harness tags in the text; the catalogue has none, so it passes through unchanged.
-    expect(prompt).toContain(VISUAL_ANSWERS_TEXT);
+    expect(prompt).toContain(BOT_REPLIES);
     const open = prompt.indexOf("<bot-instructions>");
     expect(open).toBeGreaterThan(-1);
     expect(prompt.indexOf("You are Nova.")).toBeGreaterThan(open);
-    expect(prompt.indexOf(VISUAL_ANSWERS_TEXT)).toBeGreaterThan(prompt.indexOf("You are Nova."));
-    expect(prompt.indexOf("</bot-instructions>")).toBeGreaterThan(prompt.indexOf(VISUAL_ANSWERS_TEXT));
+    expect(prompt.indexOf(BOT_REPLIES)).toBeGreaterThan(prompt.indexOf("You are Nova."));
+    expect(prompt.indexOf("</bot-instructions>")).toBeGreaterThan(prompt.indexOf(BOT_REPLIES));
     expect(prompt.indexOf("<memory>")).toBeGreaterThan(prompt.indexOf("</bot-instructions>"));
     await b.shutdown();
   });

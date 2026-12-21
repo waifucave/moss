@@ -256,7 +256,9 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + replyPrograms.keys.flatMap { page ->
+) + basicSamples.keys.map { page ->
+    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"))
+} + replyPrograms.keys.flatMap { page ->
     listOf(moss("catalogue-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
         code("catalogue-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
 } + listOf("coral", "custom").flatMap { pin ->
@@ -343,6 +345,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
+                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
                             if ("-catalogue-" in picture.name) {
                                 val page = picture.name.substringAfterLast('-')
                                 val question = when (page) {

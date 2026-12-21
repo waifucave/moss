@@ -18,6 +18,7 @@ import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
 import { S } from "./strings";
+import { IconToolType } from "./icons";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
 
 /** `tool.permissions`' answer. */
@@ -321,6 +322,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const [phoneAlerts, setPhoneAlerts] = useState<{ computer: string; rows: SettingsValues["phoneAlerts"] }>();
   const [attachRev, setAttachRev] = useState(0);
   const [toolType, setToolType] = useState<typeof attach>();
+  const [waitingForList, setWaitingForList] = useState(true);
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
   useEffect(() => {
     if (core === undefined) return;
@@ -329,6 +331,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       .then((r) => {
         if (!live) return;
         const mine = (r.computers ?? []).find((c) => c.self);
+        setWaitingForList(false);
         setPhoneAlerts(mine && { computer: mine.computer, rows: mine.entries?.flatMap(e =>
           e.id.startsWith("push.") && !e.id.startsWith("push.bot.") && e.change === "yes" && typeof e.value === "boolean"
             ? [{ id: e.id, title: e.title, help: e.help, value: e.value }] : []) });
@@ -346,7 +349,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         const e = mine?.entries?.find((x) => x.id === "computers.mode");
         if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
-      }, () => undefined);
+      }, () => { if (live) setWaitingForList(false); });
     return () => { live = false; };
   }, [core, attachRev]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
@@ -398,6 +401,13 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const extra: ExtraSection[] = useSpotEntries("settings.section").entries.map((e) => {
     const ref = `${e.pluginId}#${e.id}`;
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
+  });
+
+  // Reserve the coding tab while the first list is in flight. Otherwise its
+  // arrival moves every extension one row underneath a pending press.
+  if (core && waitingForList) extra.push({
+    id: "coding.toolType", title: "Tool type", icon: <IconToolType />,
+    render: () => <p role="status" className="cl-settings__note">Reading the tool type…</p>,
   });
 
   // One source for "the main computer" on both pages: the devices list's mark, the computer the person chose (what "Make X the

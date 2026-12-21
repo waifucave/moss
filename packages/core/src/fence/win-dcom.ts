@@ -302,7 +302,7 @@ export interface ReapDeps {
   readonly ownerSid: string | null;
   readonly leasesDir: string;
   exec(argv: readonly string[], o?: { timeoutMs?: number }): Promise<{ code: number }>;
-  readFile(path: string): string | null;
+  readFile(path: string): string | null | Promise<string | null>;
   /** Writes the request (the cutoff), without holding the event loop; false when it can't. The request is written WITHOUT a flush (`flush` is false: the reap task reads it right
    *  after it is written; if it is lost in a crash that reap simply isn't confirmed, and the next engine start writes a new request for each account it holds). A synchronous writer is fine too. */
   writeFile(path: string, text: string, flush: boolean): boolean | Promise<boolean>;
@@ -324,7 +324,7 @@ export async function reapAllConfirmed(deps: ReapDeps, principals: readonly stri
     if (started.code !== 0) return confirmed;
     for (const until = Date.now() + timeoutMs; Date.now() < until;) {
       for (const p of asked) {
-        if (confirmed.has(p) || (deps.readFile(reapedFile(deps.leasesDir, p)) ?? "").trim() !== cutoff) continue;
+        if (confirmed.has(p) || ((await deps.readFile(reapedFile(deps.leasesDir, p))) ?? "").trim() !== cutoff) continue;
         confirmed.add(p);
         // The caller's next step for that account (its lift) runs as soon as ITS word is in, so it can let go of the account's lock at once.
         if (onConfirmed !== undefined) { try { await onConfirmed(p); } catch { /* the caller's own step is best effort */ } }
@@ -351,7 +351,7 @@ export async function reapConfirmed(deps: ReapDeps, principal: string, timeoutMs
     if (started.code !== 0) return false;
     const done = reapedFile(deps.leasesDir, principal);
     for (const until = Date.now() + timeoutMs; Date.now() < until;) {
-      if ((deps.readFile(done) ?? "").trim() === cutoff) return true;
+      if (((await deps.readFile(done)) ?? "").trim() === cutoff) return true;
       await new Promise<void>((r) => setTimeout(r, 100));
     }
     return false;

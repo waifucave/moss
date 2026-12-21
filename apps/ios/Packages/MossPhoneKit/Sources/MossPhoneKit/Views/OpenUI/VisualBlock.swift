@@ -80,6 +80,7 @@ struct ReplyInterfaceContext {
     var running: Bool
     var canPress: Bool
     var send: @MainActor (String) async -> Bool
+    var openSession: (@MainActor (String) async -> Bool)? = nil
     /// The colour a card in this conversation's replies wears (a bot's face colour, one of the ten names); nil for neutral.
     var accent: String? = nil
 }

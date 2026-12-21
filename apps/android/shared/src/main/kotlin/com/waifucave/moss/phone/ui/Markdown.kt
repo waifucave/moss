@@ -78,7 +78,7 @@ object MarkdownParser {
     /** A reply cut where a top-level `openui-lang` fence sits: the prose around it and each interface block's source. */
     sealed interface Segment {
         data class Prose(val text: String) : Segment
-        data class Visual(val code: String) : Segment
+        data class Visual(val code: String, val botPart: Boolean = false) : Segment
     }
 
     /**
@@ -87,7 +87,7 @@ object MarkdownParser {
      * the Markdown makes of it, a code block. A fence that never closes is prose. One linear pass.
      */
     fun segments(text: String): List<Segment> {
-        if (!text.contains(VisualLibrary.FENCE_TAG)) return listOf(Segment.Prose(text))
+        if (!text.contains(VisualLibrary.FENCE_TAG) && !text.contains("moss-bot")) return listOf(Segment.Prose(text))
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         val out = ArrayList<Segment>()
         val prose = ArrayList<String>()
@@ -114,7 +114,7 @@ object MarkdownParser {
             }
             val fence = fenceOf(line)
             val top = fence != null && listIndent == 0 && marker(line) == null
-            if (fence != null && top && fence.lang == VisualLibrary.FENCE_TAG) {
+            if (fence != null && top && (fence.lang == VisualLibrary.FENCE_TAG || fence.lang == "moss-bot")) {
                 var close = -1
                 var j = i + 1
                 while (j < lines.size) {
@@ -124,7 +124,7 @@ object MarkdownParser {
                 }
                 if (close > 0) {
                     flush()
-                    out.add(Segment.Visual(lines.subList(i + 1, close).joinToString("\n")))
+                    out.add(Segment.Visual(lines.subList(i + 1, close).joinToString("\n"), fence.lang == "moss-bot"))
                     i = close + 1
                     continue
                 }

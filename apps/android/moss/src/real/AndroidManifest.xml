@@ -13,6 +13,7 @@
         android:dataExtractionRules="@xml/moss_data_extraction_rules"
         android:fullBackupContent="@xml/moss_full_backup_content"
         tools:targetApi="31">
+        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapsAndroidKey}" />
         <provider android:name="com.waifucave.moss.phone.engine.PhonePairingProvider"
             android:authorities="com.waifucave.moss.android.pairing"
             android:permission="com.waifucave.moss.android.permission.PHONE_PAIRING"

@@ -19,6 +19,9 @@ const { slowFileDelay } = await import("../../packages/core/src/computers/node")
 const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
 const { join } = await import("node:path");
 const { startDaemon, stopWithin } = await import("../../packages/core/src/daemon");
+const { point } = await import("../../packages/core/src/loop-watch");
+const { writeHarnessTokenFile } = await import("../../packages/core/src/platform/pair/run-files");
+const { bunRunner } = await import("../../packages/core/src/platform/login/live");
 const { MemoryNetwork } = await import("../../packages/core/src/links/memory-wire");
 const { USAGE_INERT } = await import("../../packages/core/src/usage/wiring");
 const { fakeExa, searchOnlySeam } = await import("./fake-exa");
@@ -145,14 +148,15 @@ const fileSecrets = secretsDir === undefined ? {} : await (async () => {
   };
 })();
 const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
+point("acceptance: daemon listening");
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
 // The `computers` unit pairs two daemons through the product's own path: the four words reach only the user's terminal
 // (the CLI role, the harness token), so this daemon puts its harness token beside app.token for the run, as a test
 // build does (run-files.ts `writeHarnessTokenFile`); only under that unit's switch.
 if (linkBin !== undefined && linkBin !== "") {
-  const { writeHarnessTokenFile } = await import("../../packages/core/src/platform/pair/run-files");
-  const { bunRunner } = await import("../../packages/core/src/platform/login/live");
+  point("acceptance: writing the harness file");
   await writeHarnessTokenFile(join(process.env.MOSS_HOME!, "run"), daemon.tokens.harness, { os: process.platform === "darwin" ? "darwin" : "linux", run: bunRunner });
+  point("acceptance: harness file ready");
 }
 // A CI runner (run.ts sets MOSS_ACCEPT_DIAGNOSE): a tick every 500 ms; one that comes more than a second late says this daemon's loop was
 // held up (or the machine was), with the time, which the daemon's own lines do not carry. See stall-watch.ts.

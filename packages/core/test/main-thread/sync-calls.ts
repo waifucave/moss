@@ -198,6 +198,7 @@ export const OFF_MAIN_ENTRIES: readonly { file: string; what: string }[] = [
   { file: "computer-use/worker/entry.ts", what: "the automation worker process" },
   { file: "cowork/git/read-parser-entry.ts", what: "the git read parser process" },
   { file: "cowork/native/fd-receiver-worker.ts", what: "the fd receiver worker" },
+  { file: "fence/win-profile-worker.ts", what: "the Windows profile worker" },
   { file: "fence/linux-supervisor-worker.ts", what: "the Linux sandbox's supervisor worker" },
   { file: "fence/linux-sandbox-shim.ts", what: "the Linux sandbox shim process" },
   { file: "fence/linux-bus-relay.ts", what: "the Linux bus relay process" },
