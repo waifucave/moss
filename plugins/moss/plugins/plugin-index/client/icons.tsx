@@ -1,6 +1,7 @@
 import { iconComponent, MossBrandMark } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconSearch = iconComponent("search", 16, "cl-plugin-index-icon");
+export const IconBack = iconComponent("chevron-left", 14, "cl-plugin-index-icon");
 export const IconPlugin = iconComponent("plugin", 20, "cl-plugin-index-icon");
 
 export const MossMark = ({ size = 20 }: { size?: number }) => (

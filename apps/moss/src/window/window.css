@@ -509,7 +509,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-full.icon-button { position: absolute; right: 9px; top: 9px; border-radius: 50%; width: 36px; height: 36px; }
 .menu-name { height: 28px; border-radius: 16px; padding: 0 12px; max-width: 210px; position: relative; font-size: 15px; font-weight: 600; }
 .menu-bots { max-height: 116px; overflow: auto; margin: 6px 0; border-radius: 15px; }
-.menu-bots button { display: flex; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
+.menu-bots button { display: flex; align-items: center; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
+.menu-bots [data-moss-icon] { flex: none; }
 .menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: var(--menu-hover); }
 .menu-bots span, .menu-name span { display: block; overflow: hidden; white-space: nowrap; padding-right: 8px; margin-right: -8px; mask-image: linear-gradient(to left, transparent, black 8px); }
 .menu-field { margin-top: 12px; padding: 6px 6px 0; text-align: left; }
@@ -530,7 +531,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-bar-panel .composer .mic { background: transparent; color: var(--text); }
 .menu-bar-panel .send { background: var(--tint); width: 27px; height: 27px; }
 .menu-bar-panel .send:disabled { opacity: .48; }
-.menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 3px 9px; letter-spacing: 3px; align-self: flex-start; }
+.menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 2px 9px; display: flex; align-self: flex-start; }
 .menu-setting { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
 .menu-setting select { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 4px; }
 .solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }

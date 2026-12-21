@@ -139,6 +139,7 @@ const files = {
   "plugins/moss/plugins/character/assets/panel.svg": "character",
   "plugins/moss/plugins/screen-view/assets/panel.svg": "monitor",
   "plugins/moss/plugins/voice/assets/speak.svg": "volume",
+  "plugins/alpha/assets/pin.svg": "pin",
   "plugins/office/assets/documents.svg": "file-text",
   "plugins/office/assets/sheets.svg": "sheet",
   "plugins/office/assets/slides.svg": "slides",
@@ -156,9 +157,9 @@ const files = {
 
 export function assetSources(): [string, string][] {
   const sources = Object.entries(files).map(([file, id]): [string, string] => {
-    const size = id === "volume" ? 16 : 24;
+    const size = id === "volume" || id === "pin" ? 16 : 24;
     // The title bar uses the alpha channel as a mask. A standalone image also needs a stroke in both schemes.
-    const muted = id === "volume" || id === "archive";
+    const muted = size === 16 || id === "archive";
     const ink = muted ? "color.text.muted" : "color.text";
     const light = theme.tokens[ink], dark = theme.dark.tokens[ink];
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${art.grid} ${art.grid}" fill="none" stroke="currentColor" stroke-width="${art.stroke}" stroke-linecap="round" stroke-linejoin="round">
