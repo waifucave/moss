@@ -858,7 +858,7 @@ export function SettingsModal(input: SettingsModalProps) {
   }
   for (const { id, title, icon, index } of extras.values()) {
     const group = id === "menu-bar" ? groups.app : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
-    add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : <IconPlugin />) }, group, index ?? []);
+    add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : <IconPlugin section={id} />) }, group, index ?? []);
   }
   const tabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));
   const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (extras.get(section)?.title ?? "");

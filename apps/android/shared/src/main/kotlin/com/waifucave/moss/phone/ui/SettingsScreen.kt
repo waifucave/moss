@@ -1204,7 +1204,13 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
         "devices" -> MossIcon.Devices.vector
         "appearance" -> MossIcon.Palette.vector
         "notifications" -> MossIcon.Bell.vector
-        "plugins", "plugin" -> MossIcon.Plugin.vector
+        "plugins", "plugin" -> when (id) {
+            "plugin:moss/character" -> MossIcon.Character.vector
+            "plugin:moss/voice" -> MossIcon.Microphone.vector
+            "plugin:moss/usage" -> MossIcon.Chart.vector
+            "plugin:moss/delegation" -> MossIcon.Link.vector
+            else -> MossIcon.Plugin.vector
+        }
         "tools" -> MossIcon.Tools.vector
         "levels" -> MossIcon.Shield.vector
         "bot" -> MossIcon.Smile.vector

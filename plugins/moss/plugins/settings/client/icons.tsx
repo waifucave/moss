@@ -1,4 +1,4 @@
-import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
+import { iconComponent, MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import type { SettingsSection } from "./types";
 
 export const SECTION_ICONS: Record<SettingsSection, ReturnType<typeof iconComponent>> = {
@@ -13,11 +13,19 @@ export const SECTION_ICONS: Record<SettingsSection, ReturnType<typeof iconCompon
 };
 export const IconBack = iconComponent("arrow-left", 16, "cl-settings-icon");
 export const IconMenuBar = iconComponent("menu-bar", 16, "cl-settings-icon");
-export const IconToolType = iconComponent("tools", 16, "cl-settings-icon");
+export const IconToolType = iconComponent("prompt", 16, "cl-settings-icon");
 export const IconClose = iconComponent("close", 18, "cl-settings-icon");
 export const IconSearch = iconComponent("search", 16, "cl-settings-icon");
 export const IconCheck = iconComponent("check", 16, "cl-settings-icon");
-export const IconPlugin = iconComponent("plugin", 16, "cl-settings-icon");
+const sections = new Map<string, MossIconName>([
+  ["moss/character", "character"], ["moss/voice", "microphone"],
+  ["moss/usage", "chart"], ["moss/delegation", "link"],
+]);
+
+export function IconPlugin({ section }: { section: string }) {
+  const plugin = section.split("#", 1)[0]!.replace(/^moss-/, "moss/");
+  return <MossIcon name={sections.get(plugin) ?? "plugin"} size={16} className="cl-settings-icon" />;
+}
 
 /** The tabs of a bot's own panel in MOSS, drawn as Settings' are: its face, model, visual answers, instructions, memory, and archive or delete. */
 export const BOT_TAB_ICONS = {

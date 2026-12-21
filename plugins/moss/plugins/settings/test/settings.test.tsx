@@ -41,6 +41,17 @@ describe("the settings window", () => {
     expect(h.onClose).toHaveBeenCalledTimes(1);
   });
 
+  test("Tools and the bundled plugin tabs have distinct drawings, including when a title changes", () => {
+    const rows = [
+      ["moss/character", "Avatar", "character"], ["moss/voice", "Voice", "microphone"],
+      ["moss/usage", "Numbers", "chart"], ["moss/delegation", "Other apps", "link"], ["other", "Other", "plugin"],
+    ] as const;
+    setup({ extraSections: rows.map(([id, title]) => ({ id: id + "#settings", title, render: () => null })) });
+    const mark = (name: string) => screen.getByRole("tab", { name }).querySelector("svg")?.getAttribute("data-moss-icon");
+    expect(mark("Tools")).toBe("tools");
+    for (const [, title, icon] of rows) expect(mark(title)).toBe(icon);
+  });
+
   test("search keeps matching groups, including plugin pages, and Back returns to the app", () => {
     const h = setup({ extraSections: [{ id: "usage#settings", title: "Usage", render: () => null }] });
     const headings = () => [...document.querySelectorAll(".cl-settings__group")].map(el => el.textContent);

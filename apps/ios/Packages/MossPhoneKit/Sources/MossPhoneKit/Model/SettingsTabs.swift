@@ -38,6 +38,10 @@ extension SettingsModel {
         case "appearance": return .palette
         case "notifications": return .bell
         case "plugins": return .plugin
+        case "plugin:moss/character": return .character
+        case "plugin:moss/voice": return .microphone
+        case "plugin:moss/usage": return .chart
+        case "plugin:moss/delegation": return .link
         case "tools": return .tools
         case "levels": return .shield
         default:
