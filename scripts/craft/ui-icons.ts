@@ -82,6 +82,16 @@ ${kind === "name" ? "" : "use super::Icon;\n"}use egui::{Color32, Painter, Pos2,
 
 type Contour = (bool, &'static [(f32, f32)]);
 
+// Some panels assign a hue to each toolbar category. Keep its brightness
+// and disabled opacity on MOSS outlines. Leave the document's colours alone.
+fn neutral(ink: Color32) -> Color32 {
+    let [r, g, b, a] = ink.to_array();
+    if r == g && g == b { return ink; }
+    let square = |n: u8| f32::from(n) * f32::from(n);
+    let grey = (0.2126 * square(r) + 0.7152 * square(g) + 0.0722 * square(b)).sqrt().round() as u8;
+    Color32::from_rgba_premultiplied(grey, grey, grey, a)
+}
+
 fn contours(icon: ${source}) -> &'static [Contour] {
     match icon {
 ${arms.join("\n")}
@@ -92,6 +102,7 @@ ${kind === "name" ? "pub(super) fn known(name: &str) -> bool { !contours(name).i
     if !p.is_visible() || !p.clip_rect().intersects(rect) { return; }
     let side = rect.width().min(rect.height());
     if side <= 0.0 { return; }
+    let ink = neutral(ink);
     let k = side / ${float(art.grid)};
     let start = rect.center() - egui::vec2(side, side) * 0.5;
     let pen = Stroke::new(${float(art.stroke)} * k, ink);

@@ -134,7 +134,7 @@ it links to no outside chat or site; the credit and licences stay (below).
 
 The two `0005-moss-icons.patch` files connect the editor's `crates/ui-egui/src/icons.rs` to MOSS's drawings.
 Design uses them when embedded. Sheets uses them with the host theme, including the formula bar and optional
-ribbon. The editors still supply the ink, so hover, selection and disabled controls follow the panel's palette.
+ribbon. MOSS strokes use a neutral tone from the editor's foreground and keep its disabled opacity.
 File artwork and custom paths in a document remain the document's own.
 
 `icons.json` in this folder maps the pinned editors' command names to the shared UI kit.

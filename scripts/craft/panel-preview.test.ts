@@ -26,6 +26,8 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
     expect("libsRev" in pin).toBe(id !== "lightcraft");
     const rust = named ? namedPainter(controls) : panelSource(id, controls);
     expect(rust).toContain(`Stroke::new(${art.stroke.toFixed(4)} * k, ink)`);
+    expect(rust).toContain("let ink = neutral(ink);");
+    expect(rust).toContain("from_rgba_premultiplied(grey, grey, grey, a)");
     expect(rust.includes("turn.unwrap_or")).toBe(id === "lightcraft");
     expect(rust.includes("if mirrored")).toBe(named);
     expect(rust.includes("_ => &[]")).toBe(named);
