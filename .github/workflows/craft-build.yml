@@ -65,6 +65,10 @@ jobs:
           grep -rn 'sensor-anchored' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v target/ | head -12 | cut -c1-400
           echo "--software-tag-lines"
           grep -rn 'Software tag' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v target/ | head -12 | cut -c1-400
+          echo "--quoted-lightcraft"
+          grep -rn '"LightCraft"' .craft-work/lightcraft/crates .craft-work/lightcraft/apps/lightcraft-web .craft-work/lightcraft/docs 2>/dev/null | grep -v target/ | head -20 | cut -c1-400
+          echo "--sensor-all"
+          grep -rn 'sensor' .craft-work/lightcraft/crates/raw/src 2>/dev/null | grep -i 'anchored\|Software' | head -12 | cut -c1-400
       - name: LightCraft look derivation (print patch, cargo check)
         if: inputs.targets == 'b2-look-light-derive'
         run: |
