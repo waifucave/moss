@@ -99,6 +99,18 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Feedback", names: ["like", "dislike", "neutral", "sad", "upset", "rating", "award", "announcement", "inbox", "sign-in", "sign-out", "call", "gift", "coffee"] },
   { title: "Utilities", names: ["wallet", "more-vertical", "inputs", "chart-bar", "left-circle", "right-circle", "map", "fold-page", "unarchive", "game", "vr", "music-keys", "briefcase", "shirt"] },
   { title: "File types", names: ["file-video", "file-audio", "file-font", "file-config", "file-markup", "file-style", "file-script", "file-data", "file-model", "file-test", "file-license", "file-check", "file-remove", "file-link"] },
+  { title: "Selection", names: ["group-select", "lasso-enclose", "quick-pen", "type-area", "vertical-area", "vertical-path", "touch-type", "ellipse", "circle-path", "flare", "blob-brush", "shaper", "smooth-path", "erase-path"] },
+  { title: "Distortion", names: ["knife", "line-cut", "box-cut", "reshape", "twirl", "pucker", "bloat", "scallop", "crystallize", "wrinkle", "free-transform", "fill-area", "live-select", "perspective-pick"] },
+  { title: "Symbol tools", names: ["symbol-shift", "symbol-tighten", "symbol-size", "symbol-spin", "symbol-tint", "symbol-fade", "symbol-style", "chart-bar-stack", "slice-select", "print-tiles", "rotate-view", "artboard", "mesh-gradient", "path-contour"] },
+  { title: "Clip editing", names: ["previous-edit", "next-edit", "go-in", "go-out", "remix", "sync-lock", "nest", "proxy", "mask-back", "mask-forward", "mask-back-one", "mask-forward-one", "automate", "sort-media"] },
+  { title: "Layer tools", names: ["roto-brush", "refine-edge", "object-matte", "puppet-bend", "puppet-firm", "puppet-overlap", "shy", "solo", "layer-quality", "adjustment", "draft", "solid", "null-object", "comp-add"] },
+  { title: "Photo library", names: ["album", "smart-album", "photo-survey", "photo-preset", "before-after", "mask-linear", "mask-radial", "grade-shadows", "grade-midtones", "grade-highlights", "face-region", "virtual-copy", "aperture", "histogram"] },
+  { title: "Documents", names: ["cover-page", "shape-add", "draw-table", "drop-cap", "dictionary", "contents", "bibliography", "endnote", "heading", "form-repeat", "caption", "ink-to-text", "ink-to-shape", "ink-to-math"] },
+  { title: "Table editing", names: ["delete-table", "split-cells", "split-table", "repeat-header", "select-table", "insert-above", "insert-below", "insert-left", "insert-right", "row-height", "column-width", "chart-data", "chart-swap", "cell-margins"] },
+  { title: "Writing", names: ["space-before", "space-after", "compare", "cross-reference", "merge-field", "hyphenation", "list-multilevel", "text-outline", "text-shadow", "text-ltr", "text-rtl", "text-link", "text-select", "comment-quote"] },
+  { title: "Presenting", names: ["animate-in", "animate-out", "emphasis", "animation-pane", "rehearse", "coach", "cameo", "screen-record", "bring-front", "send-back", "reset-slide", "slide-sorter", "outline-view", "handout"] },
+  { title: "Browser controls", names: ["browser-refresh", "stop-loading", "page-find", "site-options", "tab-muted", "pop-out", "pop-up-blocked", "downloads", "reader", "picture-in-picture", "cookie", "page-translate", "screen-control", "responsive"] },
+  { title: "3D surfaces", names: ["uv-map", "uv-unwrap", "normal-map", "texture", "roughness", "metal", "emission", "surface-paint", "skeleton", "ik-chain", "weight-paint", "axis-lock", "loop-cut", "mesh-weld"] },
 ];
 const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
 
