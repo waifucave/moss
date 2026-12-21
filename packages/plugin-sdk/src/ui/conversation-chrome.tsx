@@ -18,13 +18,24 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
 }
 
 /** The outer composer includes attachments, errors and model controls. Reserve its real
- * height at the end of the log, even when the editor wraps. No scroll listener or render. */
+ * height at the end of the log, even when the editor wraps. */
 export function useConversationDock(enabled = true, onResize?: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const dock = ref.current;
     const pane = dock?.parentElement;
     if (!enabled || !dock || !pane || typeof ResizeObserver !== "function") return;
+    // At the end the log's own padding clears the entire dock. Keep the
+    // input's material but stop filtering an empty strip on every paint.
+    // Only crossing the boundary changes style. No React work while scrolling.
+    const viewport = ".messages, .cl-conv__viewport";
+    const updateEdge = (log: Element) => {
+      dock.toggleAttribute("data-dock-clear", log.scrollHeight - log.clientHeight - log.scrollTop <= 1);
+    };
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.matches(viewport)) updateEdge(event.target);
+    };
+    pane.addEventListener("scroll", onScroll, { capture: true, passive: true });
     let last = -1;
     let lastBottom = -1;
     const measure = () => {
@@ -38,12 +49,16 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       pane.style.setProperty("--cl-input-bottom", bottom + "px");
       last = height;
       onResize?.();
+      const log = pane.querySelector(viewport);
+      if (log) updateEdge(log);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(dock, { box: "border-box" });
     return () => {
       observer.disconnect();
+      pane.removeEventListener("scroll", onScroll, true);
+      dock.removeAttribute("data-dock-clear");
       pane.style.removeProperty("--cl-input-bottom");
     };
   }, [enabled, onResize]);

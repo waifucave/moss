@@ -65,6 +65,9 @@ function checkSamples() {
   const editor = document.querySelector('[data-moss-material="composer"]');
   const ground = getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null);
   const filters = [getComputedStyle(bar).backdropFilter, ground.backdropFilter];
+  if (editor.closest("[data-dock-clear]") || getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility !== "visible") {
+    throw new Error("Missing edge while scrolling through the transcript");
+  }
   if (!filters.every(f => f.includes("blur(") && f.includes("saturate("))) throw new Error("Missing material " + filters);
   if (rect(first).top >= rect(bar).top || rect(first).bottom <= rect(bar).bottom ||
       rect(last).top >= rect(editor).top || rect(last).bottom <= rect(editor).top) throw new Error("Palette missed the glass");
@@ -139,6 +142,8 @@ export async function compareMaterials(browser, page, app, theme, capture) {
 // With the same ground behind each surface, compare rendered neutral levels.
 // The blank log is only a measuring fixture. No test paint enters the film.
 export async function checkRest(page, name) {
+  await page.waitForFunction(() => document.querySelector("[data-dock-clear]") &&
+    getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility === "hidden");
   const box = await page.evaluate(() => {
     const field = document.querySelector('[data-moss-material="composer"]');
     const bar = document.querySelector('[data-moss-material="bar"]');

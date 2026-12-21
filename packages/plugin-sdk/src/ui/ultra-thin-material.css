@@ -52,6 +52,11 @@
     backdrop-filter: blur(14px);
     mask-image: linear-gradient(transparent, black 18px);
   }
+  .cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
+  [data-dock-clear] [data-moss-material="composer"] {
+    /* Only plain ground under the control. Keep the same tone and rim. */
+    --cl-bar-softness: 4px;
+  }
   [data-moss-material="composer"] {
     --cl-material-filter: contrast(var(--cl-input-contrast, .915)) saturate(var(--cl-input-colour, 1.8)) blur(var(--cl-bar-softness, 26px));
     --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) var(--cl-control-weight, 52%), transparent);
