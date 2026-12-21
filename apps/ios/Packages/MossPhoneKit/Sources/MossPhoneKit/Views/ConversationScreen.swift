@@ -25,6 +25,11 @@ public struct ConversationScreen: View {
     @State private var watching: TabWatchModel?
     /// A fetched reply file, shown in the share sheet (Save / Share).
     @State private var shareFile: ShareFile?
+    private struct Linked: Identifiable {
+        let id: String
+        let model: ConversationModel
+    }
+    @State private var linked: Linked?
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
@@ -327,6 +332,20 @@ public struct ConversationScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
+        .sheet(item: $linked) { target in
+            NavigationStack {
+                AnyView(ConversationScreen(model: target.model, cards: cards))
+                    .environment(\.botControls, nil)
+                    .environment(\.sessionControls, nil)
+                    .safeAreaInset(edge: .top) {
+                        HStack {
+                            Text(target.model.title).font(.headline).fadesWhenLong(wrapLines: 1)
+                            Spacer()
+                            Button("Done") { linked = nil }
+                        }.padding(.horizontal).padding(.vertical, 8)
+                    }
+            }
+        }
         .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
@@ -362,7 +381,11 @@ public struct ConversationScreen: View {
         if let b = topBot { accent = CardPalette.botAccent(name: b.name, face: b.face) }
         return ReplyInterfaceContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
                                   running: model.isRunning, canPress: model.canPress,
-                                  send: { await model.sendPress($0) }, accent: accent)
+                                  send: { await model.sendPress($0) }, openSession: { id in
+                                      guard let session = await model.linkedConversation(id) else { return false }
+                                      linked = Linked(id: id, model: session)
+                                      return true
+                                  }, accent: accent)
     }
 
     private var emptyText: String {
@@ -543,6 +566,13 @@ struct MessageRow: View {
     private func drawnReply(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext) -> some View {
         let firstProse = segments.firstIndex { if case .prose = $0 { return true }; return false }
         let nested = nestedFence
+        let claimed = Set(segments.flatMap { segment -> [Int] in
+            guard message.role == .bot, case .visual(let code, let block) = segment,
+                  block.style == .code(language: "moss-bot"), case .photos(let items) = BasicPart.parse(code) else { return [] }
+            return items.compactMap(\.file)
+        })
+        var remaining = message
+        remaining.files.removeAll { $0.picture && $0.preview != nil && claimed.contains($0.n) }
         // Keep the full-width interactive region, with the same inner text
         // inset as its neighbouring paragraphs.
         let inset = style.hasBubble ? ChatRhythm.horizontal : 0
@@ -562,14 +592,23 @@ struct MessageRow: View {
                     }
                     .padding(.horizontal, inset)
                 case .visual(let code, let block):
-                    visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
+                    if block.style == .code(language: "moss-bot") {
+                        if message.role == .bot, let part = BasicPart.parse(code) {
+                            BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile)
+                                .padding(.horizontal, inset)
+                        } else {
+                            MarkdownBlockView(block: block).padding(.horizontal, inset)
+                        }
+                    } else {
+                        visualSlot(code: code, block: block, messageID: message.id, context: context, inset: inset)
+                    }
                 }
             }
         }
         return VStack(alignment: .leading, spacing: 8) {
             answer.modifier(ReplyBubble(style: style, wide: true, horizontal: 0))
             if let f = message.file { FileCard(file: f) }
-            if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
+            if !remaining.files.isEmpty { ReplyFilesRow(message: remaining, onOpen: onOpenReplyFile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -234,6 +234,7 @@ public actor FakeEngineClient: EngineClient {
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
             if let replyPage, replyPage.hasPrefix("catalogue-") {
                 let key = String(replyPage.dropFirst("catalogue-".count))
                 let questions = ["report": "Can you put together a weekend by the coast?", "charts": "How does the weather look this weekend?",
