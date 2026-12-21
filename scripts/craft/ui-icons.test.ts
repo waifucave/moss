@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import mappings from "../../vendor/craft/icons.json" with { type: "json" };
-import { editorIcons, outline } from "./ui-icons";
+import { editorIcons } from "./ui-icons";
+import { outline } from "../icon-contours";
 
 test("the Craft adapters name every pinned icon and all the function book variants explicitly", () => {
   expect(Object.keys(mappings.figcraft)).toHaveLength(179);
