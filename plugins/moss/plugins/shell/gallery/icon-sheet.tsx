@@ -130,6 +130,7 @@ const labels: Partial<Record<MossIconName, string>> = {
   "sheet-rtl": "Sheet RTL", "fx": "Function", "chart-bar-stack": "Stacked bars", "comp-add": "New composition",
   "corner-tl": "Top left", "corner-tr": "Top right", "corner-br": "Bottom right", "corner-bl": "Bottom left",
   "puppet-firm": "Puppet stiffness",
+  "enclose-character": "Enclosed letter", "character-border": "Letter border", "sub-text": "Subscript", "super-text": "Superscript",
   "pop-up-blocked": "Block pop-ups",
 };
 const label = (name: MossIconName) => labels[name] ?? name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
@@ -276,6 +277,33 @@ const fontRows = downloads.wordcraft.fontRows.map(row => row.map(key => {
   return name;
 }));
 
+// The same frame and two sizes across the core and type controls. Keeping the
+// reference marks in the picture makes optical width and corner shape comparable.
+const comparisons = [
+  ["sidebar", "list", "search", "attach", "folder", "chat", "terminal", "browser"],
+  ["font-increase", "font-decrease", "change-case", "clear-format", "phonetic-guide", "bold", "italic", "underline"],
+  ["strikethrough", "sub-text", "super-text", "character-border", "enclose-character", "type-effects", "highlighter", "text-color"],
+] as const satisfies readonly (readonly MossIconName[])[];
+
+function TypeComparison() {
+  const titles = ["Core controls", "Font controls", "Character styles"];
+  return <div data-type-comparison="" style={{ ...letters, width: 864, margin: "0 auto", padding: "8px 0 16px" }}>
+    {comparisons.map((names, i) => <div key={i} style={{ borderBottom: rule, padding: "18px 0" }}>
+      <div style={{ display: "flex", padding: "0 16px 16px", alignItems: "baseline", gap: 12 }}>
+        <strong style={{ fontSize: 15 }}>{titles[i]}</strong>
+        <span style={{ fontSize: 13, color: muted }}>40 and 18 px</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 1fr)" }}>
+        {names.map(name => <div key={name} style={{ display: "grid", justifyItems: "center", gap: 10 }}>
+          <MossIcon name={name} size={40} />
+          <MossIcon name={name} size={18} />
+          <span style={{ fontSize: 11, color: muted }}>{label(name)}</span>
+        </div>)}
+      </div>
+    </div>)}
+  </div>;
+}
+
 const vectorKeys = new Map<string, string>(Object.entries(shared));
 for (const [drawing, keys] of Object.entries(downloads.vectorcraft.controls)) {
   for (const key of keys) vectorKeys.set(key, drawing);
@@ -314,12 +342,13 @@ function PanelReference({ panel }: { panel: (typeof panelSheets)[number] }) {
         <span style={{ marginLeft: "auto", fontSize: 13, color: muted }}>{panel.names.length} drawings · 24 and 16 px</span>
       </div>
       {panel.id === "wordcraft" && <div style={{ borderBottom: rule }}>
+        <TypeComparison />
         <div data-font-group="" style={{ ...letters, width: 720, boxSizing: "border-box", padding: "20px 24px", margin: "0 auto" }}>
           <strong style={{ fontSize: 15 }}>Documents · Font controls</strong>
           {fontRows.map((row, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 16 }}>
             {row.map((name, j) => <div key={j} style={{ display: "flex", alignItems: "center", gap: 12 }}>
               {i === 0 && j < 2 && <span style={{ color: muted, fontSize: 15, minWidth: j === 0 ? 110 : 28 }}>{j === 0 ? "Font" : "20"}</span>}
-              <MossIcon name={name} size={name === "chevron-down" ? 18 : 28} />
+              <MossIcon name={name} size={28} />
             </div>)}
           </div>)}
         </div>

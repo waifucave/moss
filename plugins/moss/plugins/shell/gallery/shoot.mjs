@@ -934,6 +934,11 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const files = [base + ".png", base + "-1x.png"];
       if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png", "icons--terminal-inline.png");
       if (id === "icons/panel-wordcraft") {
+        const study = frame.locator("[data-type-comparison]");
+        const comparison = "icons--type-comparison.png";
+        if (await study.locator("svg").count() !== 48) throw new Error("Missing type samples");
+        await study.screenshot({ scale: "css", path: join(out, theme, comparison) });
+        files.push(comparison);
         const file = "icons--font-group.png";
         const group = frame.locator("[data-font-group]");
         if (await group.locator("svg").count() !== 23 || await group.locator('[data-moss-icon="chevron-down"]').count() !== 7)
