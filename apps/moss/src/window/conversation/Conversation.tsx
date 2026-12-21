@@ -36,6 +36,13 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
+// Keep full blur only where there is transcript content behind the glass.
+// CSS changes only at an edge, without scheduling a React render per scroll.
+function updateGlass(el: HTMLDivElement) {
+  el.toggleAttribute("data-at-start", el.scrollTop <= 0);
+  el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
+}
+
 export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
@@ -57,6 +64,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
     }
+    if (el) updateGlass(el);
   }, []);
   const dock = useConversationDock(!props.compact, followEnd);
   useLayoutEffect(() => {
@@ -161,6 +169,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const onScroll = (): void => {
     const el = scroller.current;
     if (!el) return;
+    updateGlass(el);
     // A card can grow between a programmatic scroll and its event. Only an
     // actual move up leaves the end, not content growing under a stationary reader.
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;

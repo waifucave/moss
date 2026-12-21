@@ -552,6 +552,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   max-width: calc(var(--cl-input-width) + 36px);
   margin-inline: auto;
 }
+/* The log's padding clears these surfaces at rest. Avoid sampling a
+   wide radius of empty space on every animation frame. */
+.conversation[data-floating]:has(> .messages[data-at-start]) > .conversation__head,
+.conversation[data-floating]:has(> .messages[data-at-end]) > .composer {
+  --cl-bar-softness: 4px;
+}
+.conversation[data-floating] > .messages[data-at-end] + .cl-conversation-edge {
+  visibility: hidden;
+}
 .conversation[data-floating]:not(:has(.card)) > .conversation__head {
   background: rgb(var(--bar-channels) / var(--cl-bar-cover));
   backdrop-filter: blur(var(--cl-bar-softness));
