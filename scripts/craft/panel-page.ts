@@ -40,15 +40,22 @@ export async function show(id: Panel, files: Files, documentName: string) {
     const row = await panel.add(documentName, bytes);
     if (row.fileName !== documentName) throw new Error("Missing photo");
   } else if (panel instanceof FilmEditor || panel instanceof EffectEditor) {
+    const before = new Set((await panel.mediaRows()).map(row => row.item));
     const imported = await panel.importMedia(documentName, bytes);
-    if (!imported.items.length) throw new Error("Missing media");
     // Reveal the normal playback and timeline controls, as in the full-window pictures.
     if (panel instanceof FilmEditor) {
+      if (!imported.items.length) throw new Error("No clip returned for the sequence");
       await panel.call("execute", ["file.newSequenceFromClip", { items: imported.items }]);
     } else {
+      // Motion returns a virtual path. Only its project inspector reports
+      // the IDs of imported footage. Read that list once the composition is open.
+      if (!imported.path) throw new Error("No path returned for the footage");
       await panel.call("execute", ["comp.new", { name: "Picture", width: 960, height: 540, frameRate: 24, duration: 2 }]);
       await panel.call("execute", ["layer.newSolid", { color: "#a16244" }]);
     }
+    const rows = await panel.mediaRows();
+    if (!rows.some(row => !before.has(row.item) && row.status === "online"))
+      throw new Error(id + " did not report new online media");
   } else {
     // Documents opens on its start screen with no window to inspect. Give
     // it the same blank document that the Office panel creates on first use.
