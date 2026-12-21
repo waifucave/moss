@@ -3,6 +3,12 @@ import art from "./icons.json" with { type: "json" };
 export type MossIconName = keyof typeof art.paths;
 export const mossIconNames = Object.keys(art.paths) as readonly MossIconName[];
 
+// Put the ink on each path. A window's default svg rule would otherwise change
+// the moving cursor's weight when the static drawing becomes a running tool.
+export const iconInk = {
+  fill: "none", stroke: "currentColor", strokeWidth: art.stroke, strokeLinecap: "round", strokeLinejoin: "round",
+} as const;
+
 /** Source for both the React layer and the app's plain DOM controls. */
 export function iconArt(name: MossIconName) {
   return { grid: art.grid, viewBox: `0 0 ${art.grid} ${art.grid}`, path: art.paths[name], strokeWidth: art.stroke };

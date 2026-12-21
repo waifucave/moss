@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { iconArt, type MossIconName } from "./art";
+import { iconArt, iconInk, type MossIconName } from "./art";
 export { mossIconNames, type MossIconName } from "./art";
 
 export interface MossIconProps {
@@ -19,7 +19,7 @@ export function MossIcon({ name, size = 16, selected = false, ...props }: MossIc
   return (
     <svg {...props} data-moss-icon={name} width={size} height={size} viewBox={drawing.viewBox}
       aria-hidden="true" focusable="false">
-      <path d={drawing.path} fill={selected ? "currentColor" : "none"} stroke="currentColor" strokeWidth={drawing.strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={drawing.path} {...iconInk} fill={selected ? "currentColor" : iconInk.fill} />
     </svg>
   );
 }

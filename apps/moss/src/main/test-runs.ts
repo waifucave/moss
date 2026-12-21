@@ -241,6 +241,12 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       const svg = line.querySelector("[data-moss-icon]");
       if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
         throw new Error("Missing tool icon " + expected);
+      const box = svg.getBoundingClientRect();
+      const paths = [...svg.querySelectorAll("path")];
+      if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : 2) ||
+          paths.some(p => parseFloat(getComputedStyle(p).strokeWidth) !== 1.875 ||
+            getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
+        throw new Error("A status glyph changed size or pen in the MOSS window: " + expected);
       if (expected !== "attach") {
         const part = svg.querySelector("[data-tool-motion]");
         const loop = part?.getAnimations()[0];

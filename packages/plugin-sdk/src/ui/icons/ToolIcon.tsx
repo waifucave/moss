@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { MossIcon, type MossIconProps } from "./index";
-import { iconArt } from "./art";
+import { iconArt, iconInk } from "./art";
 import type { ToolIconName } from "./tool";
 import motion from "./tool-motion.json" with { type: "json" };
 
@@ -21,7 +21,7 @@ interface Props extends Pick<MossIconProps, "size" | "className"> {
 // Keyframes give milliseconds, x, y, opacity and the drawn fraction of the cursor.
 function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "running"> & { name: Moving }) {
   const part = useRef<SVGPathElement>(null);
-  const { path, strokeWidth, viewBox } = iconArt(name);
+  const { path, viewBox } = iconArt(name);
   const lines = path.split(/ (?=M)/);
   const { fixed, frames } = motion[name];
   useEffect(() => {
@@ -74,10 +74,9 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
 
   return (
     <svg data-moss-icon={name} className={className} width={size} height={size} viewBox={viewBox}
-      aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
-      strokeLinecap="round" strokeLinejoin="round">
-      <path d={lines.slice(0, fixed).join(" ")} />
-      <path ref={part} data-tool-motion={name} d={lines.slice(fixed).join(" ")}
+      aria-hidden="true" focusable="false">
+      <path d={lines.slice(0, fixed).join(" ")} {...iconInk} />
+      <path ref={part} data-tool-motion={name} d={lines.slice(fixed).join(" ")} {...iconInk}
         {...(name === "terminal" ? { pathLength: 1, strokeDasharray: "1 1" } : {})} />
     </svg>
   );

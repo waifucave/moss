@@ -137,7 +137,7 @@ body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }
-svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 
@@ -245,7 +245,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .notices__meta { margin: 3px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .notices__x { position: absolute; top: 6px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .notices__x:hover { background: var(--hover); }
-.notices__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.notices__x svg { width: 12px; height: 12px; }
 .account__dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; }
 .account__name { flex: 1; }
 .face { display: block; flex: none; }
@@ -395,7 +395,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .mic.is-on { background: var(--live); color: var(--on-live); opacity: 1; }
 .send { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); flex: none; }
 .send:disabled { opacity: 0.25; cursor: default; }
-.send svg { width: 16px; height: 16px; stroke-width: 2; }
+.send svg { width: 16px; height: 16px; }
 
 /* ---- The side panel ---- */
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; padding-top: var(--bar-h); border-left: 1px solid var(--line); background: var(--panel-bg); }
@@ -475,7 +475,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .jump-end[data-jump="end"] { padding: 0; }
 .jump-end[data-jump="busy"] { background: var(--bot-bg); color: var(--bot-text); }
 .jump-end:hover { border-color: var(--ring); }
-.jump-end svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; user-select: none; pointer-events: none; cursor: default; }
 .status-line .bubble--bot:has(> [data-moss-icon]) { display: flex; align-items: center; gap: 6px; }
