@@ -1,6 +1,17 @@
 import SwiftUI
 import UIKit
 
+/// Clear only the control's own backing. UIKit retains the selection,
+/// highlight, and glass layers, including during a drag.
+private final class PageSegments: UISegmentedControl {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let fill = layer.backgroundColor, fill.alpha > 0 {
+            layer.backgroundColor = nil
+        }
+    }
+}
+
 /// UIKit owns segment tracking, selection, appearance and accessibility traits.
 struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
@@ -43,15 +54,10 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> UISegmentedControl {
-        let control = UISegmentedControl(items: items.indices.map { icon(at: $0) })
+        let control = PageSegments(items: items.indices.map { icon(at: $0) })
         control.accessibilityIdentifier = "phone-tabs"
-        control.tintColor = .label
-        // Keep UIKit's material and tracking. A background image switches off
-        // the native lens. The unselected fill blends over the page colour.
-        control.backgroundColor = .systemBackground
-        control.selectedSegmentTintColor = UIColor { traits in
-            UIColor(white: traits.userInterfaceStyle == .dark ? 0.45 : 0.80, alpha: 1)
-        }
+        control.isOpaque = false
+        control.backgroundColor = .clear
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         context.coordinator.renderedScheme = scheme
         context.coordinator.renderedScale = scale
@@ -115,7 +121,6 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     let items: [(Choice, String, String)]
     let shardChoice: Choice?
     @Environment(\.pageBounds) private var bounds
-    @Environment(\.colorScheme) private var scheme
     @State private var keyboard = false
 
     func body(content: Content) -> some View {
@@ -130,9 +135,6 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if !keyboard {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice)
-                            // UIKit's dark track uses a translucent fill. The same
-                            // contrast as light mode leaves a visible grey strip.
-                            .contrast(scheme == .dark ? 5 : 1.38)
                             .padding(.bottom, clearance)
                     }
                 }
