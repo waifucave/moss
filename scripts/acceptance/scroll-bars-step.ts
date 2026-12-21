@@ -206,7 +206,7 @@ export interface Sample {
 }
 
 /** The thumb and the track of a vertical bar at the right edge of `box` (in the page's CSS px) in a PNG of the page at `scale`: the bar's
- *  middle column, its commonest colour the track, its longest run of another colour the thumb. Undefined when no thumb is there. */
+ *  middle column against the clear two-pixel inset. A thumb can occupy more than half of the track. */
 export function sampleBar(png: Buffer, box: { x: number; y: number; w: number; h: number; br: number; bt: number; bb: number }, scale = 1): Sample | undefined {
   const { width, height, bpp, rows } = readPng(png);
   const at = (x: number, y: number): number[] => { const o = x * bpp; const r = rows[y]!; return [r[o]!, r[o + 1]!, r[o + 2]!]; };
@@ -216,7 +216,14 @@ export function sampleBar(png: Buffer, box: { x: number; y: number; w: number; h
   const col: number[][] = [];
   for (let y = y0; y < y1; y++) col.push(at(xc, y));
   const counts = new Map<string, number>();
-  for (const c of col) counts.set(c.join(","), (counts.get(c.join(",")) ?? 0) + 1);
+  // Sample the guaranteed transparent inset next to the thumb, regardless
+  // of its length or scroll position. Do not infer the theme from brightness.
+  const inset = Math.floor((box.x + box.w - box.br - 1) * scale);
+  if (inset < 0 || inset >= width) return undefined;
+  for (let y = y0; y < y1; y++) {
+    const key = at(inset, y).join(",");
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   const track = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0].split(",").map(Number);
   let best = { from: 0, len: 0 };
   for (let i = 0; i < col.length;) {
@@ -336,7 +343,7 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     // Judge all widths above, but only sample pixels belonging to the page in front.
     const target = placed
       .filter(b => app !== "moss" || name !== "settings" || b.inSettings)
-      // A thumb well short of its track: the track's colour is the column's commonest, the thumb the run that differs.
+      // Keep enough track exposed to judge the thumb against it.
       .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120 && b.hold > 0 && b.show / b.hold <= 0.7)
       .sort((a, b) => b.h - a.h)[0];
     if (app === "moss" && name === "settings" && !target) problems.push("MOSS Settings: no visible provider-list thumb to sample");

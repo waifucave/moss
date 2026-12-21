@@ -65,6 +65,16 @@ describe("the scroll bars row's reading", () => {
     expect(sampleProblems("dark", s).join("")).toContain("kept the light colours");
     const blue = sampleBar(pngOf(40, 100, (x, y) => (x >= 32 && x < 38 && y >= 40 && y < 60 ? [0x40, 0x80, 0xFF] : [0xFF, 0xFF, 0xFF])), { x: 0, y: 0, w: 40, h: 100, br: 0, bt: 0, bb: 0 })!;
     expect(sampleProblems("light", blue).join("")).toContain("not a neutral grey");
+    // A long thumb is the most common colour in the middle column.
+    for (const scheme of ["light", "dark"] as const) {
+      const track = scheme === "light" ? 255 : 30;
+      const thumb = scheme === "light" ? 193 : 85;
+      const long = pngOf(40, 100, (x, y) => Array(3).fill(x >= 32 && x < 38 && y >= 10 && y < 75 ? thumb : track));
+      const sample = sampleBar(long, { x: 0, y: 0, w: 40, h: 100, br: 0, bt: 0, bb: 0 })!;
+      expect(sample.run).toBe(65);
+      expect(sample.trackRgb).toEqual([track, track, track]);
+      expect(sampleProblems(scheme, sample)).toEqual([]);
+    }
     // No thumb drawn: nothing to sample.
     expect(sampleBar(pngOf(40, 100, () => [0xFF, 0xFF, 0xFF]), { x: 0, y: 0, w: 40, h: 100, br: 0, bt: 0, bb: 0 })).toBeUndefined();
   });

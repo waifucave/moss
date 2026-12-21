@@ -28,7 +28,12 @@ export function CardFrame(props: { card: CardRow; room?: number; /** The frame's
   }, [props.card.id]);
   // Reserve the entire device footer inside this window even when the strip
   // is short. The sealed page itself scrolls its comparison, never the actions.
-  const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456))) : height;
+  // A tall strip card needs its own scrollport too. Otherwise the strip
+  // clips the top of the iframe to expose the footer, so the frame cannot
+  // establish that its controls are unobstructed. Keep the header outside
+  // the frame and let the sealed page scroll under its sticky actions.
+  const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
+    : props.room === undefined ? height : Math.min(height, Math.max(CARD_DEFAULT_HEIGHT, Math.floor(props.room - ITEM_EXTRA)));
   return (
     <div className="card" data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined

@@ -58,8 +58,7 @@ export async function chromePictures(browser, site, out, shard) {
     await page.goto(pathToFileURL(join(site, `chrome-${app}.html`)).href);
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
-      const edge = document.querySelector(".cl-conversation-edge");
-      return log && log.scrollHeight > 3200 && edge && edge.offsetHeight > 36;
+      return log && log.scrollHeight > 3200 && document.querySelector(".cl-conversation-edge");
     });
     await page.evaluate(async () => { await document.fonts.ready; });
     const log = page.locator(".messages, .cl-conv__viewport").first();
@@ -128,7 +127,7 @@ export async function chromePictures(browser, site, out, shard) {
       const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
-      if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
+      if (document.querySelector(".cl-conversation-edge").offsetHeight <= 36 || !edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
         under: rect(log).bottom - rect(input).bottom };
     });
