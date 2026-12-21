@@ -6048,11 +6048,8 @@ async function computersRun(): Promise<void> {
       const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
       await toOwnFolder();
       await bothAt("automatic", bothOnline);
-      const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
-      if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
-      const alphaFrom = readLog(alpha.log).length;
-      // A measurement beside the engines: a small process of its own writing and flushing its own file, so a stall of
-      // Alpha's while Beta stops and starts is set beside one of the machine's (the same seconds: the machine's).
+      // Include the first online read. A slow disk can already interrupt it
+      // before Beta is asked to stop, so the watch must cover that failure too.
       const diskWatch = startDiskWatch();
       let diskDone = false;
       const diskSaid = async (): Promise<string> => {
@@ -6063,6 +6060,9 @@ async function computersRun(): Promise<void> {
         return line;
       };
       try {
+        const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+        if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
+        const alphaFrom = readLog(alpha.log).length;
         betaProc.kill("SIGTERM");
         await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
         await until("Beta offline on Alpha", 60_000, async () => {
