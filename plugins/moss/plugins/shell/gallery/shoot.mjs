@@ -933,6 +933,14 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const base = id.replaceAll("/", "--");
       const files = [base + ".png", base + "-1x.png"];
       if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png", "icons--terminal-inline.png");
+      if (id === "icons/panel-wordcraft") {
+        const file = "icons--font-group.png";
+        const group = frame.locator("[data-font-group]");
+        if (await group.locator("svg").count() !== 23 || await group.locator('[data-moss-icon="chevron-down"]').count() !== 7)
+          throw new Error("Incomplete font controls reference");
+        await group.screenshot({ scale: "css", path: join(out, theme, file) });
+        files.push(file);
+      }
       if (id === "icons/panel-vectorcraft") {
         const file = "icons--vector-column.png";
         const column = frame.locator("[data-vector-column]");

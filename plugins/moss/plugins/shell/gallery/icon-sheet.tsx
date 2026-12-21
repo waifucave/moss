@@ -122,6 +122,7 @@ export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Type and masks", names: ["marquee-oval", "marquee-box", "marquee-column", "marquee-row", "magnetic-lasso", "object-select", "background-erase", "type-mask", "type-mask-vertical", "ligature", "all-caps", "small-caps", "paragraph-left", "paragraph-right"] },
   { title: "Keyframes", names: ["key-linear", "key-auto", "key-continuous", "key-hold", "key-bezier", "key-previous", "key-next", "key-ease", "key-ease-in", "key-ease-out", "play-range", "step-forward", "track-keyframes", "voice-over"] },
   { title: "Live data", names: ["partly-cloudy", "rain", "snowflake", "wind", "thermometer", "candlestick", "exchange", "bank", "payment-card", "parcel", "ticket", "scoreboard", "calendar-check", "shopping-bag"] },
+  { title: "Font detail", names: ["character-border", "enclose-character", "phonetic-guide", "type-effects", "double-strike", "double-underline", "wavy-underline", "dotted-underline", "word-spacing", "letter-width", "highlight-off", "font-replace", "font-missing", "dialog-launcher"] },
 ];
 const labels: Partial<Record<MossIconName, string>> = {
   json: "JSON", pdf: "PDF", vr: "VR", wifi: "Wi-Fi", "wifi-off": "Wi-Fi off", "uv-map": "UV map",
@@ -265,6 +266,16 @@ const guides = {
   effectcraft: ["motion", "Motion", "Layer tools"],
 } satisfies Record<keyof typeof downloads, [MossIconName, ...string[]]>;
 
+const fontCommands = new Map<string, MossIconName>();
+for (const [drawing, keys] of Object.entries(downloads.wordcraft.controls)) {
+  for (const key of keys) fontCommands.set(key, drawing as MossIconName);
+}
+const fontRows = downloads.wordcraft.fontRows.map(row => row.map(key => {
+  const name = fontCommands.get(key);
+  if (!name || !kit.includes(name)) throw new Error("Missing MOSS font control for " + key);
+  return name;
+}));
+
 const vectorKeys = new Map<string, string>(Object.entries(shared));
 for (const [drawing, keys] of Object.entries(downloads.vectorcraft.controls)) {
   for (const key of keys) vectorKeys.set(key, drawing);
@@ -285,6 +296,7 @@ export const panelSheets = [
     const panel = downloads[id];
     const priority = rowsOf(...first).filter(name => Object.hasOwn(panel.controls, name));
     if (id === "vectorcraft") priority.unshift(...vectorColumn.map(icon => icon.name));
+    if (id === "wordcraft") priority.unshift(...fontRows.flat());
     return { id, title: panel.panel, mark, names: controlNames(Object.keys(panel.controls), priority) };
   }),
   { id: "scene", title: "3D", mark: "cube", names: controlNames(rowsOf("3D forms", "3D editing", "3D view", "3D surfaces"),
@@ -301,6 +313,17 @@ function PanelReference({ panel }: { panel: (typeof panelSheets)[number] }) {
         <strong style={{ fontSize: 20, fontWeight: 600 }}>{panel.title}</strong>
         <span style={{ marginLeft: "auto", fontSize: 13, color: muted }}>{panel.names.length} drawings · 24 and 16 px</span>
       </div>
+      {panel.id === "wordcraft" && <div style={{ borderBottom: rule }}>
+        <div data-font-group="" style={{ ...letters, width: 720, boxSizing: "border-box", padding: "20px 24px", margin: "0 auto" }}>
+          <strong style={{ fontSize: 15 }}>Documents · Font controls</strong>
+          {fontRows.map((row, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 16 }}>
+            {row.map((name, j) => <div key={j} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {i === 0 && j < 2 && <span style={{ color: muted, fontSize: 15, minWidth: j === 0 ? 110 : 28 }}>{j === 0 ? "Font" : "20"}</span>}
+              <MossIcon name={name} size={name === "chevron-down" ? 18 : 28} />
+            </div>)}
+          </div>)}
+        </div>
+      </div>}
       {panel.id === "vectorcraft" && <div data-vector-column="" style={{ ...letters, padding: "22px 0", borderBottom: rule }}>
         <strong style={{ fontSize: 15 }}>Vector · Right panel in order</strong>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(11, 1fr)", rowGap: 18, marginTop: 18 }}>

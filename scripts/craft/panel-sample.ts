@@ -49,5 +49,8 @@ if (import.meta.main) {
   if (!result.success || result.outputs.length !== 1) throw new AggregateError(result.logs, "The preview page did not build");
   await Bun.write(join(out, "page.js"), result.outputs[0]!);
   writeFileSync(join(out, "sample"), data);
-  writeFileSync(join(out, "file.json"), JSON.stringify({ id, name, files, rail: id === "vectorcraft" ? panels.vectorcraft.rail : [] }));
+  writeFileSync(join(out, "file.json"), JSON.stringify({
+    id, name, files, rail: id === "vectorcraft" ? panels.vectorcraft.rail : [],
+    fontRows: id === "wordcraft" ? panels.wordcraft.fontRows : [],
+  }));
 }

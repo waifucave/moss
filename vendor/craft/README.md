@@ -49,6 +49,9 @@ The reader alone changes no editor's output.
 Commands added by a document or extension outside this list still go to their own renderer.
 `libs/patches/0005-vector-control-names.patch` does the same in Vector's revision of these two files.
 It handles both single-ink and layered commands at their common paint entry point.
+`libs/patches/0006-moss-disclosures.patch` connects `crates/ui-widgets/src/controls/disclosure.rs`
+to a MOSS chevron for menus, split buttons, pickers and expanding rows. It follows the open state and
+the reading direction. Photo library has its own icon enum and does not use this widget.
 
 ### FigCraft
 
@@ -174,12 +177,14 @@ Each MOSS client opens a sample in fresh light and dark browser contexts. CI req
 paint events, a nonblank canvas and different toolbar brightness in the two pictures. It prints
 `<editor>-preview-light.png` and `<editor>-preview-dark.png`. Vector must also draw all 22 panel
 buttons in order in the same column. The pictures include that column at native size as
-`vectorcraft-strip-light.png` and `vectorcraft-strip-dark.png`.
+`vectorcraft-strip-light.png` and `vectorcraft-strip-dark.png`. Documents must draw the two rows of its
+font group in order, including all seven dropdown chevrons. See `wordcraft-strip-light.png` and
+`wordcraft-strip-dark.png`.
 
 ### VectorCraft, PdfCraft and LightCraft (batch 2)
 
-PDF takes the default four shared patches. Vector takes `0002-theme-name` and
-`0005-vector-control-names`. Photo library takes only `0004-lightcraft-names` and carries its own
+PDF takes the default five shared patches. Vector takes `0002-theme-name`,
+`0005-vector-control-names` and `0006-moss-disclosures`. Photo library takes only `0004-lightcraft-names` and carries its own
 `lightcraft:theme` message. All three use the built-in craft-fonts faces. Bars, panels and controls
 follow the host palette while the document area stays light in dark mode.
 

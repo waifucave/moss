@@ -20,7 +20,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { commonControls, editorIcons, namedPainter } from "./ui-icons";
+import { commonControls, disclosurePainter, editorIcons, namedPainter } from "./ui-icons";
 import { checkBundledRegistry, panelControls, panelSource } from "./panel-icons";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
@@ -264,6 +264,20 @@ function applyAll(dir: string, patches: string[]): void {
   }
 }
 
+// The menu arrow is a widget glyph. The SVG registry never sees it.
+// Separately downloaded editors use just this pinned widget patch in previews.
+export function prepareDisclosures(libs: string, preview?: Pins) {
+  const name = "0006-moss-disclosures.patch";
+  if (preview) {
+    const file = join(patchDir("libs"), name);
+    if (sha256(readFileSync(file)) !== preview.libs.patches[name]) throw new Error("Unpinned editor disclosure patch");
+    applyAll(libs, [file]);
+  }
+  const folder = join(libs, "crates/ui-widgets/src/controls/disclosure");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "moss_icons.rs"), disclosurePainter());
+}
+
 /** Each asset read from its pinned commit, checked against its blob hash, and written into the checkout. */
 async function putAssets(dir: string, a: Assets): Promise<void> {
   for (const [to, f] of Object.entries(a.files)) {
@@ -332,6 +346,7 @@ export async function prepareCraft(argv: string[]): Promise<void> {
   const names = new Map<string, string>();
   // The Photo library has its own enum and no shared SVG registry in this revision.
   if (sharedOnly || id !== "lightcraft") {
+    prepareDisclosures(libsDir);
     const ui = join(libsDir, "crates/ui-contract");
     for (const [command, drawing] of commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"))) names.set(command, drawing);
     if (!sharedOnly && (id === "vectorcraft" || id === "pdfcraft")) {

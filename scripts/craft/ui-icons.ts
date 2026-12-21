@@ -40,7 +40,13 @@ export function namedPainter(table: ReadonlyMap<string, string>): string {
   return painter(Object.fromEntries(table), "name");
 }
 
-function painter(table: Record<string, string | Record<string, string>>, kind: "name" | "turn" | "enum"): string {
+/** Menu, combo box and split-button arrows use the same path as an expanding row. */
+export function disclosurePainter() {
+  return painter({ dropdown: "chevron-right" }, "disclosure");
+}
+
+function painter(table: Record<string, string | Record<string, string>>, kind: "name" | "turn" | "enum" | "disclosure"): string {
+  const named = kind === "name" || kind === "disclosure";
   const patterns = new Map<string, string[]>();
   function map(variant: string, name: string) {
     if (!Object.hasOwn(paths, name)) throw new Error(`Missing MOSS drawing: ${name}`);
@@ -49,7 +55,7 @@ function painter(table: Record<string, string | Record<string, string>>, kind: "
     patterns.set(name, keys);
   }
   for (const [variant, target] of Object.entries(table)) {
-    if (kind === "name") {
+    if (named) {
       if (!/^[a-zA-Z][a-zA-Z0-9._-]*$/.test(variant) || typeof target !== "string") throw new Error(`Bad control: ${variant}`);
       map(JSON.stringify(variant), target);
       continue;
@@ -68,9 +74,16 @@ function painter(table: Record<string, string | Record<string, string>>, kind: "
     });
     return `        ${keys.join(" | ")} => &[ // ${name}\n${contours.join("\n")}\n        ],`;
   });
-  if (kind === "name") arms.push("        _ => &[],");
-  const source = kind === "name" ? "&str" : "Icon";
-  const placement = kind === "turn"
+  if (named) arms.push("        _ => &[],");
+  const source = named ? "&str" : "Icon";
+  const placement = kind === "disclosure"
+    ? `let (sin, cos) = (open.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+    let place = |&(x, y): &(f32, f32)| {
+        let v = start + egui::vec2(x, y) * k - rect.center();
+        let dx = cos * v.x - sin * v.y;
+        rect.center() + egui::vec2(if mirrored { -dx } else { dx }, sin * v.x + cos * v.y)
+    };`
+    : kind === "turn"
     ? `let (cos, sin) = turn.unwrap_or((1.0, 0.0));
     let place = |&(x, y): &(f32, f32)| {
         let v = start + egui::vec2(x, y) * k - rect.center();
@@ -78,7 +91,7 @@ function painter(table: Record<string, string | Record<string, string>>, kind: "
     };`
     : `let place = |&(x, y): &(f32, f32)| start + egui::vec2(${kind === "name" ? "if mirrored { " + float(art.grid) + " - x } else { x }" : "x"}, y) * k;`;
   return `// MOSS controls. Generated from the UI kit by scripts/craft/ui-icons.ts.
-${kind === "name" ? "" : "use super::Icon;\n"}use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke};
+${named ? "" : "use super::Icon;\n"}use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke};
 
 type Contour = (bool, &'static [(f32, f32)]);
 
@@ -98,7 +111,7 @@ ${arms.join("\n")}
     }
 }
 
-${kind === "name" ? "pub(super) fn known(name: &str) -> bool { !contours(name).is_empty() }\n\n" : ""}pub(super) fn paint(p: &Painter, rect: Rect, icon: ${source}, ink: Color32${kind === "name" ? ", mirrored: bool" : kind === "turn" ? ", turn: Option<(f32, f32)>" : ""}) {
+${kind === "name" ? "pub(super) fn known(name: &str) -> bool { !contours(name).is_empty() }\n\n" : ""}pub(super) fn paint(p: &Painter, rect: Rect, icon: ${source}, ink: Color32${kind === "disclosure" ? ", mirrored: bool, open: f32" : kind === "name" ? ", mirrored: bool" : kind === "turn" ? ", turn: Option<(f32, f32)>" : ""}) {
     if !p.is_visible() || !p.clip_rect().intersects(rect) { return; }
     let side = rect.width().min(rect.height());
     if side <= 0.0 { return; }

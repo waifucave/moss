@@ -136,6 +136,15 @@ describe("the gallery", () => {
     expect(shown.map(e => e.getAttribute("data-moss-icon")).sort()).toEqual([...toolIconNames].sort());
   });
 
+  test("the two font rows show every button, including all seven menu arrows", () => {
+    const group = root!.querySelector("[data-font-group]")!;
+    expect([...group.querySelectorAll("svg")].map(node => node.getAttribute("data-moss-icon"))).toEqual([
+      "chevron-down", "chevron-down", "font-increase", "font-decrease", "change-case", "chevron-down", "clear-format",
+      "phonetic-guide", "bold", "italic", "underline", "chevron-down", "strikethrough", "sub-text", "super-text",
+      "character-border", "enclose-character", "type-effects", "chevron-down", "highlighter", "chevron-down", "text-color", "chevron-down",
+    ]);
+  });
+
   test("the editor, 3D and browser references pair each drawing at button and inline size", () => {
     expect(panelSheets.map(p => p.title)).toEqual([
       "Shared editor controls", "Design", "Sheets", "Documents", "Slides", "Vector", "PDF", "Photo library", "Video", "Motion", "3D", "Browser",

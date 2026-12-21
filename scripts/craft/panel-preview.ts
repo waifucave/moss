@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
-import { cargoPatchSection, checkout, libsMembers, prepareCraft, putCraftFonts, readPins } from "./prepare";
+import { cargoPatchSection, checkout, libsMembers, prepareCraft, prepareDisclosures, putCraftFonts, readPins } from "./prepare";
 import { bundledPanel, checkNames, panelControls, panelNames, panelSource, type Panel } from "./panel-icons";
 import { commonControls, namedPainter } from "./ui-icons";
 
@@ -62,7 +62,7 @@ export function connectText(source: string) {
 
 // Picture builds only. Signal after a visible drawing, then record the
 // positions of the known panel controls without emitting any document data.
-export function observed(rust: string, rail: readonly string[] = []): string {
+export function observed(rust: string, rail: readonly string[] = [], group: "Vector" | "Font" = "Vector"): string {
   const hook = "            p.add(Shape::line(points, pen));\n        }\n    }";
   return insertAt(rust, hook, `    #[cfg(target_arch = "wasm32")]
     {
@@ -76,12 +76,12 @@ ${rail.map((name, i) => `        ${JSON.stringify(name)} => ${i},`).join("\n")}
         _ => return,
     };
     let (x, y) = (rect.center().x.round() as i32, rect.center().y.round() as i32);
-    if x < 620 || x >= 1240 || !(0..800).contains(&y) { return; }
+    if !(${group === "Vector" ? "620..1240" : "0..610"}).contains(&x) || !(0..${group === "Vector" ? 800 : 170}).contains(&y) { return; }
     std::thread_local! {
         static SEEN: std::cell::RefCell<std::collections::BTreeSet<(u8, i32, i32)>> = Default::default();
     }
     if SEEN.with(|set| set.borrow_mut().insert((slot, x, y))) {
-        mark(&format!("MOSS Vector ink {slot} {x} {y}"));
+        mark(&format!("MOSS ${group} ink {slot} {x} {y}"));
     }
 }
 ` : "") + `
@@ -102,10 +102,10 @@ function edit(file: string, transform: (s: string) => string) {
   writeFileSync(file, transform(source));
 }
 
-function install(crate: string, mod: string, rust: string, bindgen: string, rail?: readonly string[]) {
+function install(crate: string, mod: string, rust: string, bindgen: string, rail?: readonly string[], group?: "Vector" | "Font") {
   const output = join(crate, "src", mod, "moss_icons.rs");
   mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, observed(rust, rail));
+  writeFileSync(output, observed(rust, rail, group));
   // Use the wasm-bindgen version the editor already locks for this web app.
   appendFileSync(join(crate, "Cargo.toml"), `\n[target.'cfg(target_arch = "wasm32")'.dependencies.wasm-bindgen]\nversion = "=${bindgen}"\n`);
 }
@@ -153,6 +153,8 @@ async function prepare(id: Panel, root: string, env: string) {
     const contract = join(libs, "crates/ui-contract");
     if (!lock.includes("#" + pin.libsRev + '"')) throw new Error(`${id} does not lock the selected craft-libs`);
     checkout(pins.libs.repo, pin.libsRev, libs);
+    prepareDisclosures(libs, pins);
+    const font = id === "wordcraft" ? [...new Set(panels.wordcraft.fontRows.flat())] : [];
     const names = commonControls(readFileSync(join(contract, "icons/icons.toml"), "utf8"));
     if (!(id in paint)) for (const [command, drawing] of controls) names.set(command, drawing);
     edit(join(contract, "src/primitives/icon.rs"), connectRegistry);
@@ -168,7 +170,7 @@ pub(super) fn moss_control_name(entry: Entry) -> &'static str {
       checkNames("Documents", readFileSync(icons, "utf8"), /^\s*\(\s*"([\w.-]+)"\s*,\s*include_bytes!/gm, 330, names);
       checkNames("formatting", readFileSync(join(ui, "src/icons/glyphs.rs"), "utf8"), /\bTextIcon\("([\w.-]+)"\)/g, 62, controls);
     }
-    install(contract, "primitives/icon", namedPainter(names), bindgen);
+    install(contract, "primitives/icon", namedPainter(names), bindgen, font, "Font");
     // Media editors lock some unrelated format crates at a different revision.
     // Redirect just the packages belonging to this UI revision.
     const packages = lockedMembers(lock, pin.libsRev);
@@ -178,7 +180,10 @@ pub(super) fn moss_control_name(entry: Entry) -> &'static str {
     if (id === "wordcraft") {
       appendFileSync(icons, "\nmod moss_icons;\n");
       edit(join(ui, "src/icons/glyphs.rs"), connectText);
-      install(ui, "icons", namedPainter(controls), bindgen);
+      install(ui, "icons", namedPainter(controls), bindgen, font, "Font");
+      const widgets = join(libs, "crates/ui-widgets");
+      const widgetRust = readFileSync(join(widgets, "src/controls/disclosure/moss_icons.rs"), "utf8");
+      install(widgets, "controls/disclosure", widgetRust, bindgen, font, "Font");
     }
   }
   if (id in paint) {

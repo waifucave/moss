@@ -33,6 +33,7 @@ stops the build.
 - `0003-embedded-chrome.patch` reads the embedding page's command modifier and ownership of the editor bar.
 - `0004-moss-control-names.patch` uses MOSS drawings for shared editor controls in Design, Sheets and PDF.
 - `0005-vector-control-names.patch` connects Vector's version of the control registry to the same drawings.
+- `0006-moss-disclosures.patch` uses the MOSS chevron in menu buttons, pickers and expanding rows.
 
 `vendor/craft/figcraft/patches/` (FigCraft) adapts the Design canvas and its controls to the host theme, leaves the document bar to MOSS and removes the standalone branding. See the file-by-file record in `vendor/craft/README.md`.
 

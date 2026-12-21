@@ -12,7 +12,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "pi
 const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/package.json", import.meta.url))("playwright");
 const client = resolve(process.argv[2]);
 const dist = resolve(process.argv[3]);
-const { id, name, files, rail } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
+const { id, name, files, rail, fontRows } = JSON.parse(readFileSync(resolve(client, "file.json"), "utf8"));
 // Stream large editors directly into Chromium. Sending a wasm file through
 // Playwright's JSON protocol first requires a full extra base64 copy.
 const binary = resolve(dist, files.wasm);
@@ -61,8 +61,9 @@ try {
     const marks = [];
     page.on("console", message => {
       if (message.text() === "MOSS panel icon drawn") drawn = true;
-      const hit = message.text().match(/^MOSS Vector ink (\d+) (\d+) (\d+)$/);
-      if (hit) marks.push({ slot: Number(hit[1]), x: Number(hit[2]), y: Number(hit[3]) });
+      const hit = message.text().match(/^MOSS (Vector|Font) ink (\d+) (\d+) (\d+)$/);
+      if (hit && hit[1] === (id === "vectorcraft" ? "Vector" : "Font"))
+        marks.push({ slot: Number(hit[2]), x: Number(hit[3]), y: Number(hit[4]) });
       if (/^MOSS preview (starting|ready|opened|appearance)$/.test(message.text())) console.log(id, theme, message.text());
     });
     page.on("crash", () => console.error(id, theme, "canvas page crashed"));
@@ -103,6 +104,31 @@ try {
     chrome.set(theme, pixels.toolbar);
     console.log(id, theme, pixels, { drawn, errors });
     printPicture(id + "-preview-" + theme + ".png", png);
+    if (id === "wordcraft") {
+      // The registry, the text glyphs and the disclosure widget draw in
+      // different crates. Match every position, including repeated arrows.
+      const keys = [...new Set(fontRows.flat())];
+      const missing = [];
+      const rows = fontRows.map((row, i) => {
+        const y = marks.find(m => keys[m.slot] === (i === 0 ? "grow" : "bold"))?.y;
+        const hits = marks.filter(m => y !== undefined && Math.abs(m.y - y) <= 5 && m.x >= (i === 0 ? 140 : 0) && m.x <= 570)
+          .sort((a, b) => a.x - b.x);
+        let x = -1;
+        const buttons = [];
+        for (const key of row) {
+          const hit = hits.find(m => keys[m.slot] === key && m.x > x + 3);
+          if (hit) { buttons.push(hit); x = hit.x; }
+          else missing.push(key);
+        }
+        console.log("MOSS Font row", i, hits.map(m => keys[m.slot] + "@" + m.x).join(" "));
+        return buttons;
+      });
+      const clip = { x: 0, y: 64, width: 525, height: 94 };
+      printPicture("wordcraft-strip-" + theme + ".png", await page.screenshot({ clip, scale: "css" }));
+      console.log("MOSS Font group", theme, rows.flat().length, "missing", missing);
+      if (rows[0]?.length !== 8 || rows[1]?.length !== 15 || missing.length || rows[0][0].y >= rows[1][0].y)
+        throw new Error("Missing MOSS controls in the Documents font group");
+    }
     if (id === "vectorcraft") {
       // Only count paint events for the 22 buttons in the same right-hand
       // column, in order. A matching command elsewhere cannot satisfy it.

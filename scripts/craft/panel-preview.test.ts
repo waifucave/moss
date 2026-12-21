@@ -4,7 +4,7 @@ import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { checkVectorKeys, panelControls, panelNames, panelSource } from "./panel-icons";
 import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
-import { namedPainter } from "./ui-icons";
+import { disclosurePainter, namedPainter } from "./ui-icons";
 import { previewFiles } from "./panel-sample";
 
 test("Vector uses a specific MOSS control in each slot of the right-hand icon column", () => {
@@ -20,6 +20,26 @@ test("Vector uses a specific MOSS control in each slot of the right-hand icon co
   for (const [slot, key] of rail.entries()) expect(rust).toContain(JSON.stringify(key) + " => " + slot + ",");
   expect(() => checkVectorKeys('("not_a_known_tool", b"")', commands)).toThrow("Missing MOSS Vector drawing");
   expect(() => checkVectorKeys('("dc-align", b"")', commands)).toThrow("Expected 294");
+});
+
+test("all 23 font group positions have a kit drawing, including seven widget arrows", () => {
+  const commands = panelControls("wordcraft");
+  const rows = panels.wordcraft.fontRows;
+  expect(rows.map(row => row.map(name => commands.get(name)))).toEqual([
+    ["chevron-down", "chevron-down", "font-increase", "font-decrease", "change-case", "chevron-down", "clear-format", "phonetic-guide"],
+    ["bold", "italic", "underline", "chevron-down", "strikethrough", "sub-text", "super-text", "character-border",
+      "enclose-character", "type-effects", "chevron-down", "highlighter", "chevron-down", "text-color", "chevron-down"],
+  ]);
+  expect(rows.flat().filter(name => name === "dropdown")).toHaveLength(7);
+  const keys = [...new Set(rows.flat())];
+  for (const rust of [disclosurePainter(), namedPainter(commands)]) {
+    const source = observed(rust, keys, "Font");
+    expect(source).toContain("MOSS Font ink");
+    expect(source).toContain('"dropdown" => 0,');
+  }
+  expect(disclosurePainter()).toContain('"dropdown" => &[ // chevron-right');
+  expect(disclosurePainter()).toContain("open.clamp(0.0, 1.0)");
+  expect(disclosurePainter()).toContain("if mirrored { -dx }");
 });
 
 test("the PDF canvas pairs its own modules even beside the OCR worker", () => {
