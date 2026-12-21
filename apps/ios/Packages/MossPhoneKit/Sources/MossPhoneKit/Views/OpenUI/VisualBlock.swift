@@ -99,6 +99,9 @@ func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: 
                 accent: context.accent, inset: inset) {
         MarkdownBlockView(block: block)
     }
+    #if DEBUG
+    .accessibilityIdentifier("visual-reply-\(messageID)")
+    #endif
 }
 
 
