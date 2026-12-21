@@ -370,6 +370,7 @@ class MossWindow {
       // The first two height readings can both be the placeholder. A late resize moves the sticky
       // footer below the strip even though the frame's centre still shows. Recheck after the pointer
       // enters and the page is ready, before sending any press into the child frame.
+      let lastReading = "button has no visible centre";
       const btn = await this.x.until("Approve steady and fully visible in MOSS", 20_000, async () => {
         const at = await this.cdp.centerOf(doc.session, sel);
         if (!at) return undefined;
@@ -385,19 +386,28 @@ class MossWindow {
         await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "none", buttons: 0 }, doc.session);
         const visible = await this.cdp.evaluate(doc.session, `new Promise(resolve => {
           const button = document.querySelector(${JSON.stringify(sel)});
-          if (!button) return resolve(false);
-          const observer = new IntersectionObserver(([entry]) => {
+          if (!button) return resolve("button missing");
+          const observer = new IntersectionObserver(entries => {
+            // The first cross-process report can precede the parent's
+            // occlusion update. Keep observing inside the same one-second
+            // bound and require the latest report to meet every condition.
+            const entry = entries[entries.length - 1];
+            const r = button.getBoundingClientRect();
+            const ready = document.body.dataset.ready === "yes";
+            const steady = r.left + r.width / 2 === ${at.x} && r.top + r.height / 2 === ${at.y};
+            reading = "ready=" + ready + ", steady=" + steady + ", visible=" + entry.isVisible + ", ratio=" + entry.intersectionRatio;
+            if (!ready || !steady || entry.isVisible !== true || entry.intersectionRatio !== 1) return;
             observer.disconnect();
             clearTimeout(timer);
-            const r = button.getBoundingClientRect();
-            resolve(document.body.dataset.ready === "yes" && entry.isVisible && entry.intersectionRatio === 1 &&
-              r.left + r.width / 2 === ${at.x} && r.top + r.height / 2 === ${at.y});
+            resolve(true);
           }, { trackVisibility: true, delay: 100, threshold: 1 });
-          const timer = setTimeout(() => { observer.disconnect(); resolve(false); }, 1000);
+          let reading = "no visibility report";
+          const timer = setTimeout(() => { observer.disconnect(); resolve(reading); }, 1000);
           observer.observe(button);
         })`);
+        if (typeof visible === "string") lastReading = visible;
         return visible === true ? at : undefined;
-      }, 250);
+      }, 250).catch((err: unknown) => { throw new Error(this.x.why(err) + " (" + lastReading + ")"); });
       const from = this.x.readLog(this.log).length;
       await this.cdp.click(doc.session, btn.x, btn.y);
       const said = await this.x.until(`MOSS's answer for the card ${cardId}`, 15_000, () => {
@@ -1477,15 +1487,19 @@ async function glassRow(s: UnitState): Promise<string> {
     await openBot(s, "alpha", "MOSS");
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
     await media(false);
-    const normal = await materials();
-    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
     await w.eval(`(() => {
       const m = document.querySelector('.messages'); const end = m.lastElementChild;
       const rows = [...m.querySelectorAll('.bubble-row')];
       for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
       return true; })()`);
+    // Put actual messages under both glass surfaces. At the end of the
+    // transcript the composer has only blank padding behind it.
+    await w.eval(`(() => { const m = document.querySelector('.messages'); m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2); return true; })()`);
+    await w.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    const normal = await materials();
+    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
+    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();

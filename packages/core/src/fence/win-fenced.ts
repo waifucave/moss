@@ -57,8 +57,8 @@
 import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { open as openAsync, readFile as readFileAsync } from "node:fs/promises";
+import { type Stats, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -90,7 +90,8 @@ import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registry
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { launcherProblemLater } from "./windows-launcher";
 import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
-import { blocking, point } from "../loop-watch";
+import { blocking, during, point } from "../loop-watch";
+import { runProfile } from "./win-profile";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
@@ -743,6 +744,11 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     processStart: processStartTime,
     async exec(argv, x = {}) {
       try {
+        if (process.platform === "win32" && argv[0] === launcher && argv[1] === "profile" &&
+            (argv[2] === "grant" || argv[2] === "status") && x.stdin === undefined) {
+          return await during(argv[2] === "grant" ? "win fence: profile grant worker" : "win fence: profile status worker",
+            () => runProfile(launcher, argv.slice(1), env, x.timeoutMs ?? 120_000));
+        }
         const p = Bun.spawn([...argv], { stdin: x.stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
         if (x.stdin !== undefined && p.stdin) { p.stdin.write(x.stdin); await p.stdin.end(); }
         const timer = setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, x.timeoutMs ?? 120_000);
@@ -1425,11 +1431,8 @@ export async function settleStandingStamps(timeoutMs = 240_000): Promise<void> {
 /** The launcher's last full digest verdict per path, with the identity of the file it was read from (`launcherIdentity`). */
 const launcherSeen = new Map<string, { key: string; problem: string | null }>();
 /** A file's identity as its metadata gives it (size, times, file id): another file, or the same one written since, gives another. */
-function launcherIdentity(path: string): string | null {
-  try {
-    const st = statSync(path);
-    return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
-  } catch { return null; }
+function launcherIdentity(st: Stats): string | null {
+  return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
 }
 
 export function winFencedSpawner(o: {
@@ -1448,7 +1451,8 @@ export function winFencedSpawner(o: {
    *  holds): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
   const launcherNow = (): string | null => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
-    const key = launcherIdentity(deps.launcher);
+    let key: string | null;
+    try { key = launcherIdentity(statSync(deps.launcher)); } catch { key = null; }
     const seen = launcherSeen.get(deps.launcher);
     if (key !== null && seen?.key === key) return seen.problem;
     const problem = blocking("win fence: launcher digest read", () => deps.launcherProblem());
@@ -1458,7 +1462,11 @@ export function winFencedSpawner(o: {
   /** The full digest check, the launcher read off the event loop: every launch's. */
   const launcherFresh = async (): Promise<string | null> => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
-    const key = launcherIdentity(deps.launcher);
+    // Take the metadata snapshot before the digest as on the synchronous path.
+    // Even this stat can wait seconds on Windows. The digest is always read,
+    // including when no identity could be obtained for the status cache.
+    const key = await during("win fence: launcher identity", () =>
+      statAsync(deps.launcher).then(launcherIdentity).catch(() => null));
     const problem = await deps.launcherProblemLater();
     if (key !== null) launcherSeen.set(deps.launcher, { key, problem });
     else launcherSeen.delete(deps.launcher);
@@ -1914,7 +1922,9 @@ export function winFencedSpawner(o: {
           try { if (m !== undefined) await liftDeadHolders([m], new Set([principal]), (p) => mine.has(p)); } finally { letGo(principal); }
         };
         if ((deps.startReapMs ?? 30_000) > 0) {
-          await reapAllConfirmed({ ownerSid: deps.ownerSid, leasesDir: deps.leasesDir, exec: async (argv) => ({ code: (await deps.exec(argv, { timeoutMs: 30_000 })).code }), readFile: deps.readFile, writeFile: deps.writeFile },
+          await reapAllConfirmed({ ownerSid: deps.ownerSid, leasesDir: deps.leasesDir, exec: async (argv) => ({ code: (await deps.exec(argv, { timeoutMs: 30_000 })).code }),
+            readFile: (path) => deps.readFileLater ? during("win fence: read reap confirmation", () => deps.readFileLater!(path)) : deps.readFile(path),
+            writeFile: deps.writeFile },
             asked.map((m) => m.principal), deps.startReapMs ?? 30_000, done);
           // The accounts whose word did not come: their stamps stay (said once each), and their locks are let go.
           for (const m of asked) if (mine.has(m.principal)) {
@@ -2516,8 +2526,13 @@ export function winFencedSpawner(o: {
         // Rule 6: the command's home is a folder of its own inside its temp folder, made now and removed after it,
         // so what a tool keeps in its home (a git config, a cache) goes with the command too.
         runHome = win32.join(temp, `.moss-home-${randomBytes(6).toString("hex")}`);
-        const runHomeWhy = blocking("win fence: run home made", () => {
-          try { mkdirSync(win32.join(runHome!, "AppData", "Roaming"), { recursive: true }); mkdirSync(win32.join(runHome!, "AppData", "Local"), { recursive: true }); mkdirSync(commandRLibrary(runHome!), { recursive: true }); return null; }
+        const runHomeWhy = await during("win fence: run home made", async () => {
+          try {
+            await mkdirAsync(win32.join(runHome!, "AppData", "Roaming"), { recursive: true });
+            await mkdirAsync(win32.join(runHome!, "AppData", "Local"), { recursive: true });
+            await mkdirAsync(commandRLibrary(runHome!), { recursive: true });
+            return null;
+          }
           catch (e) { return e instanceof Error ? e.message : String(e); }
         });
         if (runHomeWhy !== null) return refuse(`its home folder ${runHome} can't be made (${runHomeWhy})`);
@@ -2891,7 +2906,11 @@ export function winFencedSpawner(o: {
         lease.release();
         heldNow.delete(lease.principal);
         letGoAtRemade(lease.principal, usedGen, releaseReads === null ? [] : [releaseReads]);
-        if (runHome !== null) { const gone = runHome; blocking("win fence: run home removed", () => { try { rmSync(gone, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }); }
+        if (runHome !== null) {
+          const gone = runHome;
+          await during("win fence: run home removed", () => rmAsync(gone, { recursive: true, force: true }))
+            .catch(() => { /* best effort: it is in the command's own temp */ });
+        }
         point("win fence: command let go");
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
         // account and checks that none remains before it writes the new generation). The account's stamps come off then.

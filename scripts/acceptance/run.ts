@@ -105,7 +105,7 @@ import { entryDifference } from "./entry-compare";
 import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
-import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
+import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, windowsThreadWatch } from "./stall-watch";
 import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
@@ -650,6 +650,8 @@ function baseEnv(): Record<string, string> {
 }
 mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
 
+let watchWindowsThread: ReturnType<typeof windowsThreadWatch> | undefined;
+
 function startChild(name: string, cmd: string, args: string[], env: Record<string, string>, cwd = REPO): { proc: ChildProcess; log: string } {
   const log = join(logs, `${name}.log`);
   const fd = openSync(log, "a");
@@ -657,6 +659,9 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   closeSync(fd);
   children.push({ name, proc });
   if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log, env.MOSS_HOME));
+  if (diagnosing() && process.platform === "win32" && env.MOSS_TEST_MOUNT_TRACE === "1" && proc.pid !== undefined && /^daemon/.test(name)) {
+    watchWindowsThread?.(proc.pid, name);
+  }
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
   if (diagnosing() && port !== undefined && proc.pid !== undefined) watchAppStall({ name, pid: proc.pid, port: Number(port), logs, say, alive: () => alive(proc) });
@@ -2610,7 +2615,7 @@ async function traceLayouts(cdp: Cdp, ms: number): Promise<string> {
 }
 
 /** What rows kept out of layout off screen could disturb, in her transcript as it is now: the view still at the bottom
- *  after a streamed reply, "Jump to latest" from the top landing at the bottom, and a row in view staying where it is
+ *  after a streamed reply, no jump control at the top, and a row in view staying where it is
  *  when the reader scrolls up past rows drawn for the first time and back down again. */
 async function scrollChecks(cdp: Cdp): Promise<string> {
   const expr = `new Promise(async (done) => {
@@ -2619,8 +2624,7 @@ async function scrollChecks(cdp: Cdp): Promise<string> {
     const gap = () => Math.round(v.scrollHeight - v.scrollTop - v.clientHeight);
     const out = { bottomAfterStream: gap() };
     v.scrollTop = 0; await wait(400);
-    const jump = document.querySelector('.cl-conv__jump'); out.jumpShown = !!jump;
-    if (jump) { jump.click(); await wait(1200); out.afterJump = gap(); }
+    out.jumpShown = !!document.querySelector('.cl-conv__jump');
     v.scrollTop = Math.round(v.scrollHeight / 2); await wait(400);
     const top = v.getBoundingClientRect().top;
     const rows = [...document.querySelectorAll('.cl-conv__unit')];
@@ -2653,9 +2657,9 @@ async function scrollChecks(cdp: Cdp): Promise<string> {
   for (const d of [...cdp.frames.values()].filter((f) => f.type === "page" || f.type === "iframe")) {
     const v = await cdp.evaluate(d.session, expr).catch(() => null);
     if (typeof v !== "string") continue;
-    const o = JSON.parse(v) as { bottomAfterStream: number; jumpShown: boolean; afterJump?: number; anchorMoved?: number; backAtBottom: number; copy?: { skipped: number; ruled: number; whole: number; same: boolean } };
+    const o = JSON.parse(v) as { bottomAfterStream: number; jumpShown: boolean; anchorMoved?: number; backAtBottom: number; copy?: { skipped: number; ruled: number; whole: number; same: boolean } };
     const copy = o.copy === undefined ? "select-all not tried" : `select-all with ${o.copy.skipped} rows out of layout off screen takes ${o.copy.ruled} characters, with every row in layout ${o.copy.whole}: ${o.copy.same ? "the same text" : "NOT the same text"}`;
-    return `at the bottom after the streamed reply: ${o.bottomAfterStream} px from it; "Jump to latest" ${o.jumpShown ? `from the top: ${o.afterJump} px from the bottom` : "not shown at the top"}; a row in view moved ${o.anchorMoved ?? "?"} px after scrolling up past first-drawn rows and back; back at the bottom: ${o.backAtBottom} px; ${copy}`;
+    return `at the bottom after the streamed reply: ${o.bottomAfterStream} px from it; jump control at the top: ${o.jumpShown ? "unexpectedly shown" : "absent"}; a row in view moved ${o.anchorMoved ?? "?"} px after scrolling up past first-drawn rows and back; back at the bottom: ${o.backAtBottom} px; ${copy}`;
   }
   return "no transcript document answered";
 }
@@ -2699,6 +2703,7 @@ async function cards(c: MossClient): Promise<Card[]> {
 async function main(): Promise<void> {
   if (shards > 1) return orchestrate();
   console.error(`acceptance: target ${target}${appBundle ? ` (${appBundle})` : ` (${REPO})`}; temp folder ${root}${shardUnits !== undefined ? `; units ${shardUnits.join(", ")}` : ""}`);
+  if (diagnosing() && process.platform === "win32" && shardUnits?.includes("computers")) watchWindowsThread = windowsThreadWatch(logs);
   if (diagnosing()) { startRunnerLog(logs); watchPingLines({ logs, say, apps: () => children.filter((c) => /app$/.test(c.name) && c.proc.pid !== undefined).map((c) => ({ name: c.name, pid: c.proc.pid!, alive: () => alive(c.proc) })) }); say(`the machine at the start: ${runnerState().split("\n").join("; ")}`); }
   if (target === "packaged") {
     const refused = checkTestBuild();
@@ -2724,9 +2729,15 @@ async function main(): Promise<void> {
   if (!copyUpgrade) writeSettings(fake.url);
   let app: { exe: string; args: string[] };
   try {
-    if (target === "source") { say("building the dev bundled plugins"); await buildBundledPlugins(); }
-    // The code-adapter row alone drives no window: its clause runs over the app's methods, so no app is built.
-    app = appless || mossOnly ? { exe: "", args: [] } : target === "source" ? sourceApp() : packagedApp(appBundle!);
+    // The Windows computers jobs drive the engines over their app connections.
+    // It never launches Electron. A staged pair already has its measured
+    // plugins beside the binaries and must not depend on a second dev copy.
+    const windowsComputers = process.platform === "win32" && shardUnits?.length === 1 && shardUnits[0] === "computers";
+    if (target === "source" && !(windowsComputers && packagedComputers() !== undefined)) {
+      say("building the dev bundled plugins");
+      await buildBundledPlugins();
+    }
+    app = appless || mossOnly || windowsComputers ? { exe: "", args: [] } : target === "source" ? sourceApp() : packagedApp(appBundle!);
     if (diagnosing()) { await settleLoad(say); say(`the machine when the rows start: ${runnerState().split("\n").join("; ")}`); }
   } catch (err) {
     for (let n = 1; n <= TOTAL; n++) record(n, "BLOCKED", n === 1 ? `setup: ${why(err)}` : "setup failed");
@@ -4875,12 +4886,12 @@ async function computersRun(): Promise<void> {
     };
 
     /** Both computers at `level`, each set on its own terminal, and both seen at it on Alpha. */
-    const bothAt = async (level: string) => {
+    const bothAt = async (level: string, ready?: () => Promise<boolean>) => {
       await ta.t.request("computer.setLevel", { name: "Alpha", level });
       await tb.t.request("computer.setLevel", { name: "Beta", level });
       await until(`Alpha and Beta at ${level} on Alpha`, 60_000, async () => {
         const at = async (name: string) => (await c.request<{ computer: { level?: string } }>("computer.get", { name }).catch(() => undefined))?.computer.level;
-        return (await at("Alpha")) === level && (await at("Beta")) === level ? true : undefined;
+        return (await at("Alpha")) === level && (await at("Beta")) === level && (!ready || await ready()) ? true : undefined;
       });
     };
 
@@ -6027,8 +6038,16 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_LIFE_STEP, async () => {
       // Beta running (a row before this one may have stopped it: on Windows the folder-forget row does).
       await betaRunning();
-      await bothAt("automatic");
+      // Returning the shell to Alpha can itself outlast a link change on a
+      // busy Windows runner. The online half starts with both live registries
+      // agreeing, not merely a running process and a cached permission level.
+      const linked = async (client: MossClient, name: string) => {
+        const got = await client.request<{ computer: { state: string } }>("computer.get", { name }).catch(() => undefined);
+        return got?.computer.state === "online";
+      };
+      const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
       await toOwnFolder();
+      await bothAt("automatic", bothOnline);
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
       const alphaFrom = readLog(alpha.log).length;
@@ -6063,10 +6082,8 @@ async function computersRun(): Promise<void> {
         betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
         opened.push(betaApp);
         tb = await terminal(betaHome);
-        await until("Beta online on Alpha again", 120_000, async () => {
-          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-          return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-        }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        await until("Alpha and Beta online again", 120_000, async () => await bothOnline() ? true : undefined)
+          .catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
         const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
         if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
         return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;

@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { chromePictures } from "./chrome-pictures.mjs";
-import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
+import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -320,7 +320,7 @@ async function checkEdgePixels(page, id) {
   const worst = [];
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
-    const normal = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const normal = await page.screenshot({ clip, caret: "hide" });
     if (band.fail) { failures.push(band.what); continue; }
     if (band.border) {
       // The nearest pixel to the border's colour in the three rows at the card's foot (of 255, per channel).
@@ -348,7 +348,7 @@ async function checkEdgePixels(page, id) {
       st.textContent = `[data-story="${id}"] ${hide} { visibility: hidden !important }`;
       document.head.append(st);
     }, [id, band.hide]);
-    const ground = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const ground = await page.screenshot({ clip, caret: "hide" });
     await page.evaluate(() => document.querySelectorAll("[data-edge-ground]").forEach((e) => e.remove()));
     const max = await page.evaluate(async ([a, b]) => {
       const load = async (b64) => {
@@ -385,7 +385,7 @@ async function checkTabRule(page, id) {
     return { x: w.left, w: w.width, y: t.bottom - 5, h: 12, rgb };
   }, id);
   if (!geo) return { has: false };
-  const shot = await page.screenshot({ clip: { x: geo.x, y: geo.y, width: geo.w, height: geo.h }, animations: "disabled", caret: "hide" });
+  const shot = await page.screenshot({ clip: { x: geo.x, y: geo.y, width: geo.w, height: geo.h }, caret: "hide" });
   const res = await page.evaluate(async ([b64, rgb]) => {
     const img = new Image();
     await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; });
@@ -420,7 +420,7 @@ async function checkBarBacking(page, id) {
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  const without = await page.screenshot({ clip, caret: "hide" });
   await page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const bar = story.querySelector(".cl-window__bar");
@@ -430,7 +430,7 @@ async function checkBarBacking(page, id) {
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
     main.append(line);
   }, id);
-  const withLine = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  const withLine = await page.screenshot({ clip, caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const worst = await page.evaluate(async ([a, b]) => {
@@ -536,7 +536,7 @@ async function checkSubject(page, id, theme) {
     let shot;
     try {
       await el.scrollIntoViewIfNeeded({ timeout: 5000 });
-      shot = await el.screenshot({ animations: "disabled", caret: "hide", timeout: 10000 });
+      shot = await el.screenshot({ caret: "hide", timeout: 10000 });
     } catch (e) {
       out.push(`${theme}/${id}: the subject ${sel} could not be pictured (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       continue;
@@ -591,6 +591,14 @@ async function openGallery(only) {
   }
   await page.evaluate(async () => {
     await document.fonts.ready;
+    // Leave scroll-driven overflow masks live across all the stories on
+    // this page. Disabling animations in a single screenshot cancels them
+    // on neighbouring stories too. Freeze only time-driven motion.
+    for (const a of document.getAnimations()) {
+      if (a.timeline !== document.timeline) continue;
+      if (a.effect?.getTiming().iterations === Infinity) a.pause();
+      else a.finish();
+    }
   });
 
   return page;
@@ -888,11 +896,9 @@ for (const [themeAt, theme] of themes.entries()) {
     // A story whose panel edge is focused, or that something was done to, is shot as a clip of the page (the focus and the pointer stay where they
     // were put), and says whether the edge still held it.
     const frameBox = focusEdges.has(id) || act ? await frame.boundingBox() : null;
-    // The fades drawn now are kept for the picture (the screenshot's "animations disabled" would cancel them: they run on scroll timelines).
-    await keepFades(page, id);
     const shot = frameBox
-      ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
-      : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+      ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
+      : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), caret: "hide" });
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
     if (id.startsWith("materials/") || id === "screen/project") {
       const label = id === "screen/project" ? "projects" : "bot-materials";
