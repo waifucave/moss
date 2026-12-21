@@ -49,6 +49,12 @@ The desktop and phone apps use the original MOSS drawings in [icons.json](../pac
 - For a drawing change, edit the master, add any new names to the shell gallery's [icon families](../plugins/moss/plugins/shell/gallery/icon-sheet.tsx), then run `scripts/pinned-bun scripts/ui-icons.ts` from the repository root. This refreshes both phone catalogs, the notification and plugin assets, and the 24 session drawings. Keep the session IDs in order, as each default choice depends on it.
 - In CI, the shell gallery prints `icons--all` and `icons--sizes-*` in light and dark at both pixel densities. Open `icons--tools-live.png` in a browser to see the running tool calls. The stills show the same marks with reduced motion.
 
+### Editor controls
+
+The Creative, Media, Office, 3D and device preview plugins use the kit in their own controls. Browser navigation uses the gridded globe, and opening, framing or rotating the page on a simulated device has its own control. The 3D scene list shows each object's shape, with separate controls for hiding and removing it.
+
+The [Craft build adapters](../vendor/craft/README.md#moss-icons-in-the-editor-canvas) also use the kit inside the Design and Sheets canvases. Documents, Slides, Vector, PDF, Photo library, Video and Motion load prebuilt editors. Their internal canvas drawings belong to those builds. A document's artwork, website favicons and the app and bot identities keep their own images.
+
 ## Your shard in MOSS Code
 
 Settings → Appearance → Shard edits one personal design. Tabs and the working indicator follow each session’s mood. The list heading and canvas toolbar show the same design, while rows and blocks identify the agent and its state. Paired phones read and write the account entry `plugin:moss/shell.appearance.shard` through `settings.list` and `settings.set`. Its text value is a seed alone or JSON text such as `{"seed":"Garden","shape":"tile","pieces":4,"seam":"#E76F81"}`. Only the seed is required. Version 1 accepts disc, egg, tile, dome, pebble or lozenge, 3–5 pieces and a six-digit hex seam. Use `makeBot("session-5")` (pink tile) when absent. Let the kit choose the cut by size. Use `moss settings get plugin:moss/shell.appearance.shard` to print the design or `moss settings set plugin:moss/shell.appearance.shard Garden` to set a seed.

@@ -13,6 +13,9 @@ import { fontLicences } from "./stage-web";
 export const SAME_PATHS = [
   ".bun-version",
   "vendor/craft/pins.json",
+  "vendor/craft/icons.json",
+  "packages/plugin-sdk/src/ui/icons/icons.json",
+  "scripts/craft/ui-icons.ts",
   "vendor/craft/README.md",
   "vendor/craft/release/about.toml",
   "vendor/craft/release/about.hbs",

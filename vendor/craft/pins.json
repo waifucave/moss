@@ -34,7 +34,8 @@
         "0001-host-theme-and-canvas-chrome.patch": "da050f522592fbac4ca20695a46e91e428b2843e859e3d0082c46735632a3413",
         "0002-names-out.patch": "deb40d4a5af2eb9f75f1180aa180505cf0392c0428c564567f7841450349533b",
         "0003-moss-command-bar.patch": "3c6abd53c4aee3d001385bf27041e88e17fe8d22a3d993a0c827ce857112d0f0",
-        "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624"
+        "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624",
+        "0005-moss-icons.patch": "c761265fea72e2201470f0232499b9b1ba2ae04a4ca241571fa4d9d89ff86c2e"
       },
       "assets": {
         "repo": "google/fonts",
@@ -76,7 +77,8 @@
         "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779",
         "0002-host-and-chrome.patch": "2327c36d4a2ea1cd41bd7ae3bff8177d6a38401ecfa7ced5c2c4d3e0e23c2914",
         "0003-command-help.patch": "839a01f6fce4f7a2c020fd0eb5d0bd55126987b67ade903ed8030f8c47f6c3ba",
-        "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1"
+        "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1",
+        "0005-moss-icons.patch": "e256dfc6397aef8f63744090bb21538febb2599a2d9eaef590bf60df1328a992"
       },
       "craftFonts": true
     }

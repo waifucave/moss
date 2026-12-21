@@ -124,6 +124,27 @@ it links to no outside chat or site; the credit and licences stay (below).
 - `crates/ui-egui/src/grid/interact.rs`: the freeze handles (two short grey bars where the headings meet) are drawn only
   while the pointer is near one or one is dragged; at rest they read as stray marks.
 
+## MOSS icons in the editor canvas
+
+The two `0005-moss-icons.patch` files connect the editor's `crates/ui-egui/src/icons.rs` to MOSS's drawings.
+Design uses them when embedded. Sheets uses them with the host theme, including the formula bar and optional
+ribbon. The editors still supply the ink, so hover, selection and disabled controls follow the panel's palette.
+File artwork and custom paths in a document remain the document's own.
+
+`icons.json` in this folder maps the pinned editors' command names to the shared UI kit.
+`scripts/craft/prepare.ts` runs `scripts/craft/ui-icons.ts` during preparation to write each build's
+`crates/ui-egui/src/icons/moss_icons.rs`. It evaluates the kit's curves and arcs once, keeps the original
+grid and pen and emits an exhaustive Rust match. A new editor variant needs an explicit mapping.
+Change the artwork in `packages/plugin-sdk/src/ui/icons/icons.json`.
+
+The bundled panels use these changes once the corresponding web builds reach their normal release pins.
+
+For pictures before a release, run `craft-build.yml` for each editor with the `web` target, one at a time.
+The `web_builds` input of `picture-craft.yml` takes `figcraft=RUN_ID,gridcraft=RUN_ID` or one of the two.
+It accepts successful builds of the picture job's commit. The runner reads the file digests printed by the build
+and stages the web files with the usual per-file checks. Leave the input empty to picture the bundled versions.
+The preview changes only the picture job's checkout.
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and

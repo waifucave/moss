@@ -20,6 +20,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { editorIcons } from "./ui-icons";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -299,6 +300,9 @@ async function main(argv: string[]): Promise<void> {
     if (!sources.length || sources.some((line) => !line.trimEnd().endsWith(`#${rev}"`))) throw new Error(`${id} Cargo.lock disagrees with ${repo}@${rev}`);
   }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
+  const icons = join(dir, "crates/ui-egui/src/icons");
+  mkdirSync(icons, { recursive: true });
+  writeFileSync(join(icons, "moss_icons.rs"), editorIcons(id));
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   if (editor.craftFonts === true) {
     const fonts = join(into, "craft-fonts");
