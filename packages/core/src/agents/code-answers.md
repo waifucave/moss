@@ -35,13 +35,13 @@ Props typed `ActionExpression` accept one @step, or Action([@steps...]) for seve
 Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
 
 ### Layout and text
-Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — Root of the reply, integrated into the transcript.
+Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack | Gallery | Entity | Pronounce | Video | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — Root of the reply, integrated into the transcript.
 CardHeader(title: string, subtitle?: string) — A card's title, with an optional line under it.
 TextContent(text: string, size?: "small" | "default" | "large") — A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks).
 Callout(title: string, description?: string, variant?: "info" | "success" | "warning" | "error") — A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning.
 Stat(label: string, value: string | number, color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 Separator() — A thin line between sections.
-Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], direction?: "row" | "column") — Lays its children out in a row or a column.
+Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Gallery | Entity | Pronounce | Video | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], direction?: "row" | "column") — Lays its children out in a row or a column.
 
 ### Lists, tables and charts
 List(items: ListItem[], ordered?: boolean) — A list of rows.
@@ -63,6 +63,12 @@ RadioGroup(name: string, options: Option[], value?: $binding<string>) — Option
 CheckBoxGroup(name: string, options: Option[], value?: $binding<string[]>) — Options of which any number are ticked.
 Option(value: string, label: string) — A choice for Select, RadioGroup or CheckBoxGroup.
 Slider(name: string, min: number, max: number, step?: number, value?: $binding<number>) — A number picked on a scale, for sums.
+
+### media
+Gallery(pictures: Picture[], mode?: "grid" | "carousel") — One image, grid or swipeable carousel. Include local Markdown images outside this fence so previews are available.
+Entity(title: string, detail: string, url?: string, icon?: "place" | "person" | "event" | "package" | "book" | "code") — Expandable details, optional link and icon.
+Pronounce(phrase: string, language: string, cue: string) — Speak a disambiguating phrase using an installed local voice. Include language tag and written cue.
+Video(title: string, source?: string, seconds?: number[], transcript?: string) — Local file player with chapter offsets in seconds. External source opens separately.
 
 ### learning
 Plot(title: string, points: Point[], kind?: "scatter" | "line", xLabel?: string, yLabel?: string) — Scatter or connected numeric coordinates. For irregular times use elapsed units and label each date.
@@ -92,6 +98,7 @@ Explorer(title: string, items: Item[], mode?: "list" | "grid" | "carousel") — 
 DataTable(headers: string[], rows: (string | number | any)[][]) — Sortable, searchable data. Use numbers for amounts and put units in headers.
 
 ### Data entries
+Picture(file: string, alt: string, source?: string) — File name of a local Markdown image in this same reply, alternative text and optional public source.
 Point(x: number, y?: number, label?: string) — One coordinate pair. Use null for a missing reading.
 Slice(label: string, amount?: number) — One amount, null when missing.
 Question(prompt: string, choices: string[], answer: string, explanation?: string, hint?: string) — Answer must match a choice exactly.

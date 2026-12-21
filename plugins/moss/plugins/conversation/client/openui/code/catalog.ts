@@ -61,8 +61,15 @@ const learning = [
   part("Flow", "Interactive flowchart. Start at the first step. Name branches with next, [] for an exit.", { steps: z.array(Step.ref) }),
   part("Trajectory", "Interactive projectile simulation, no drag.", { speed: number, angle: number }),
 ];
-const groups = { learning, "Additional fields": controls, "Local tools": layout, "Discovery": explore };
-const data = [Point, Slice, Question, Flashcard, Step, Item];
+const Picture = part("Picture", "File name of a local Markdown image in this same reply, alternative text and optional public source.", { file: text, alt: text, source: opt });
+const media = [
+  part("Gallery", "One image, grid or swipeable carousel. Include local Markdown images outside this fence so previews are available.", { pictures: z.array(Picture.ref), mode: z.enum(["grid","carousel"]).optional() }),
+  part("Entity", "Expandable details, optional link and icon.", { title: text, detail: text, url: opt, icon: z.enum(["place","person","event","package","book","code"]).optional() }),
+  part("Pronounce", "Speak a disambiguating phrase using an installed local voice. Include language tag and written cue.", { phrase: text, language: text, cue: text }),
+  part("Video", "Local file player with chapter offsets in seconds. External source opens separately.", { title: text, source: opt, seconds: z.array(number).optional(), transcript: opt }),
+];
+const groups = { media, learning, "Additional fields": controls, "Local tools": layout, "Discovery": explore };
+const data = [Picture, Point, Slice, Question, Flashcard, Step, Item];
 const extra = Object.values(groups).flat();
 const refs = extra.map(c => c.ref);
 const children = z.array(z.union([...BLOCKS, ...refs]));

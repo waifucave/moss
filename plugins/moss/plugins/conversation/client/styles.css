@@ -2803,3 +2803,16 @@ span.cl-conv-user__open {
 .cl-code-bar > svg { flex: 1; min-width: 2em; }
 .cl-code-bar > span:first-child { flex: 0 1 10em; }
 .cl-code-bar > span:last-child { text-align: end; }
+.cl-code-grid > [data-expanded] { grid-column: 1 / -1; }
+.cl-code-picture { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.cl-code-picture img, .cl-code-group video {
+  display: block;
+  width: 100%;
+  max-height: 18em;
+  object-fit: contain;
+  border-radius: var(--moss-radius-large);
+}
+[data-expanded] > .cl-code-picture { cursor: zoom-out; }
+[data-expanded] > .cl-code-picture img { max-height: 36em; }
+.cl-code-entity summary { cursor: pointer; font-weight: 550; }
+.cl-code-entity svg { vertical-align: middle; }

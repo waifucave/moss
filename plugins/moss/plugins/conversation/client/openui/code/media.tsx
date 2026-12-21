@@ -1,0 +1,94 @@
+import { BookOpen, Calendar, Code, MapPin, Package, User } from "lucide-react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { safeAsset } from "../../links";
+import { BlockContext, ReplyPictures } from "../block-context";
+import { type RenderProps, words } from "../components";
+import { InlineText } from "../inline";
+import { Carousel, Source, button, entries, group, list, row } from "./common";
+
+function Gallery({ props }: RenderProps) {
+  const files = useContext(ReplyPictures);
+  const { live } = useContext(BlockContext);
+  const [large, expand] = useState("");
+  const slides = entries(props.pictures).map((p, i) => {
+    const file = files.find(f => f.name === p.file && f.kind === "picture" && f.state === "ok");
+    const src = safeAsset(file?.previewUrl);
+    const alt = words(p.alt) || words(p.file);
+    return <div key={i} className={group} data-expanded={large === p.file || undefined}>
+      {src ? <button className="cl-code-picture" type="button" disabled={live} aria-expanded={large === p.file}
+        onClick={() => expand(large === p.file ? "" : words(p.file))}><img src={src} alt={alt} /></button> : <small>Preview unavailable</small>}
+      <span>{alt} <Source url={p.source} /></span>
+    </div>;
+  });
+  return props.mode === "carousel" ? <Carousel slides={slides} /> : <div className="cl-code-grid">{slides}</div>;
+}
+
+const icons = new Map([["book", BookOpen], ["place", MapPin], ["person", User], ["package", Package], ["event", Calendar], ["code", Code]]);
+function Entity({ props }: RenderProps) {
+  const Icon = icons.get(words(props.icon)) ?? BookOpen;
+  return <details className="cl-code-entity">
+    <summary><Icon size={16} aria-hidden="true" /> {words(props.title)}</summary>
+    <InlineText text={words(props.detail)} /> <Source url={props.url} />
+  </details>;
+}
+
+function Pronounce({ props }: RenderProps) {
+  const block = useContext(BlockContext);
+  const [status, say] = useState("");
+  const phrase = words(props.phrase);
+  const language = words(props.language).toLowerCase();
+  const unavailable = "Local voice unavailable";
+  return <div className={group}>
+    <strong>{phrase}</strong>
+    <div className={row}>
+      <button type="button" className={button} disabled={block.live || status === "Playing"} onClick={e => block.press(e, phrase, () => {
+        try {
+          const synth = window.speechSynthesis;
+          const voices = synth.getVoices().filter(v => v.localService);
+          const voice = voices.find(v => v.lang.toLowerCase() === language) ??
+            voices.find(v => v.lang.toLowerCase().split("-")[0] === language.split("-")[0]);
+          if (!voice) return say(unavailable);
+          const utterance = new SpeechSynthesisUtterance(phrase);
+          utterance.voice = voice;
+          utterance.lang = voice.lang;
+          utterance.onend = () => say("");
+          utterance.onerror = () => say(unavailable);
+          say("Playing");
+          synth.speak(utterance);
+        } catch { say(unavailable); }
+      })}>Listen</button>
+      {words(props.cue)} <output>{status}</output>
+    </div>
+  </div>;
+}
+
+function Video({ props }: RenderProps) {
+  const { live } = useContext(BlockContext);
+  const [src, set] = useState("");
+  const [duration, durationOf] = useState(0);
+  const [failed, fail] = useState(false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const player = useRef<HTMLVideoElement>(null);
+  useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
+  return <div className={group}>
+    <strong>{words(props.title)}</strong>
+    <div className={row}>
+      <button type="button" className={button} disabled={live} onClick={() => chooser.current?.click()}>Choose local video</button><input ref={chooser} hidden type="file" accept="video/*" disabled={live}
+        onChange={e => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          durationOf(0);
+          fail(false);
+          set(URL.createObjectURL(file));
+        }} />
+      <Source url={props.source}>Open video</Source>
+    </div>
+    {src && <video ref={player} src={src} controls preload="metadata" onLoadedMetadata={e => durationOf(e.currentTarget.duration)} onError={() => fail(true)} />}
+    {failed && <small>Playback unavailable</small>}
+    <div className={row}>{list(props.seconds).map((s, i) => typeof s === "number" && s >= 0 &&
+      <button key={i} type="button" className={button} disabled={live || !duration || s > duration || failed}
+        onClick={() => { if (player.current) player.current.currentTime = s; }}>{Math.floor(s/60)}:{String(Math.floor(s%60)).padStart(2, "0")}</button>)}</div>
+    {props.transcript && <details><summary>Transcript</summary>{words(props.transcript)}</details>}
+  </div>;
+}
+export const mediaTools = { Gallery, Entity, Pronounce, Video, Picture: () => null };

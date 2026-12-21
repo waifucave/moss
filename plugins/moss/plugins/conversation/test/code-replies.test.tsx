@@ -107,3 +107,26 @@ test("a hint preserves the answer and review does not send a turn", () => {
   expect(screen.getByText("Complete")).toBeTruthy();
   expect(send).not.toHaveBeenCalled();
 });
+
+import { ReplyPictures } from "../client/openui/block-context";
+
+test("the carousel uses the reply's previews, retains alt text and stops at the last slide", () => {
+  render(<ReplyPictures.Provider value={[{ kind: "picture", state: "ok", n: 1, name: "fern.jpg", previewUrl: "data:image/jpeg;base64,QUJD" }]}>
+    <ReplyLibrary.Provider value={codeLibrary}>
+      <MarkdownText text={openuiBlock('root = Card([Gallery([Picture("fern.jpg","Fern"),Picture("sea.jpg","Sea")],"carousel")])')} renderFence={openUIFence} />
+    </ReplyLibrary.Provider>
+  </ReplyPictures.Provider>);
+  expect(screen.getByAltText("Fern")).toBeTruthy();
+  fireEvent.click(screen.getByText("Next"));
+  expect(screen.getByText("Preview unavailable")).toBeTruthy();
+  expect(screen.getByText("Sea")).toBeTruthy();
+  expect((screen.getByText("Next") as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("video and pronunciation wait for a press and retain written cues", () => {
+  draw('Video("Talk",null,[18],"Opening"), Pronounce("Lead pipe","en","led"), Entity("Copper","Metal",null,"book")');
+  expect(document.querySelector("video")).toBeNull();
+  expect(screen.getByText("led")).toBeTruthy();
+  expect(screen.getByText("Copper")).toBeTruthy();
+  expect((screen.getByText("0:18") as HTMLButtonElement).disabled).toBe(true);
+});
