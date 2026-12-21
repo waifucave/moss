@@ -221,8 +221,10 @@ function ToolSets() {
       </div>
       <div data-terminal-example="" style={{ width: 198, height: 39, margin: "0 auto 12px", display: "flex", gap: 10,
         paddingLeft: 12, boxSizing: "border-box", alignItems: "center", fontSize: 16, whiteSpace: "nowrap", color: muted }}>
-        <ToolIcon name="terminal" size={16} running />
-        <span>Reading the settings</span>
+        <span style={{ display: "flex", flex: "0 0 16px", width: 16, height: 16 }}>
+          <ToolIcon name="terminal" size={16} running />
+        </span>
+        <span>Reading a file</span>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", borderTop: rule, paddingTop: 18, rowGap: 18 }}>
         {moreTools.map(([wire, label]) => (
