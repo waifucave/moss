@@ -119,5 +119,5 @@
 .creative__commands button:hover:not(:disabled) { background: var(--moss-state-hover-background); color: var(--moss-state-hover-text); }
 .creative__commands button:active:not(:disabled) { background: var(--moss-state-pressed-background); color: var(--moss-state-pressed-text); }
 .creative__commands button:focus-visible { outline: var(--moss-focus-ring-width, 2px) solid var(--moss-focus-ring-color); outline-offset: var(--moss-focus-ring-offset, 1px); }
-.creative__commands svg { width: var(--moss-icon-size-bar, 18px); height: var(--moss-icon-size-bar, 18px); stroke-width: var(--moss-icon-stroke-bar, 1.875); }
+.creative__commands svg { width: var(--moss-icon-size-bar, 18px); height: var(--moss-icon-size-bar, 18px); }
 .creative__commands [data-creative-command="undo"] { margin-inline-start: var(--moss-space-s, 8px); }

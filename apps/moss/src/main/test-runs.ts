@@ -2,6 +2,7 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
+import { iconInk } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -246,7 +247,7 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       const output = [...svg.querySelectorAll("line")];
       if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : 2) ||
           output.length !== (expected === "terminal" ? 3 : 0) ||
-          [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== 1.875 ||
+          [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== ${iconInk.strokeWidth} ||
             getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
         throw new Error("A status glyph changed size or pen in the MOSS window: " + expected);
       if (expected !== "attach") {

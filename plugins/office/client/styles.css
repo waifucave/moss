@@ -115,7 +115,7 @@
 .office .office__tool:hover { background: var(--moss-state-hover-background); color: var(--moss-state-hover-text); }
 .office .office__tool:active { background: var(--moss-state-pressed-background); color: var(--moss-state-pressed-text); }
 .office .office__tool:focus-visible { outline: var(--moss-focus-ring-width, 2px) solid var(--moss-focus-ring-color); outline-offset: var(--moss-focus-ring-offset, 1px); }
-.office__tool svg { width: var(--moss-icon-size-bar, 18px); height: var(--moss-icon-size-bar, 18px); stroke-width: var(--moss-icon-stroke-bar, 1.875); }
+.office__tool svg { width: var(--moss-icon-size-bar, 18px); height: var(--moss-icon-size-bar, 18px); }
 .office .office__tool[data-menu] { gap: 1px; padding: 0 2px 0 6px; }
 .office__tool .office__caret { width: 12px; height: 12px; opacity: 0.7; }
 .office__tooltext { font-size: var(--moss-font-size-caption, 12px); font-weight: 600; font-variant-numeric: tabular-nums; }

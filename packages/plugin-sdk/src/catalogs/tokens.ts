@@ -39,6 +39,8 @@
 // The frame's variables (`FRAME_VARIABLES`) are set by the shell and lane E's window, never by a theme: the room the
 // title bar and the window's own controls take, for what sits under them.
 
+import { ICON_STROKE } from "./icon-stroke";
+
 export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint", "keyword"] as const;
 /** `paint` is a CSS background: a colour or a gradient. `keyword` is one lowercase word (`light`). */
 export type TokenType = (typeof TOKEN_TYPES)[number];
@@ -210,9 +212,9 @@ export const TOKENS: readonly TokenInfo[] = [
   t("line.width", "dimension", "1px", undefined, "A separator's width: between tabs, between the window's columns, the bar's bottom rule (shell `.cl-window__sidebar`, `.cl-window__panel`, `.cl-window__bar`)."),
   // One pen on the 24-unit icon grid. The bar and rows differ only in their display size.
   t("icon.size", "dimension", "24px", undefined, "The icon grid a panel icon is drawn on."),
-  t("icon.stroke", "number", 1.875, undefined, "An icon's stroke on that grid, in the grid's units."),
+  t("icon.stroke", "number", ICON_STROKE, undefined, "An icon's stroke on that grid, in the grid's units."),
   t("icon.size.bar", "dimension", "18px", undefined, "An icon in the bar and a panel's header (shell `icons.tsx`)."),
-  t("icon.stroke.bar", "number", 1.875, undefined, "The same stroke on the bar's icon grid."),
+  t("icon.stroke.bar", "number", ICON_STROKE, undefined, "The same stroke on the bar's icon grid."),
   t("icon.size.small", "dimension", "16px", undefined, "A small icon in a row or a tab (shell `icons.tsx`)."),
   // The appearance in effect, set by resolution itself (never by a theme): `light` or `dark`, never `system`.
   t("appearance", "keyword", "light", "dark", "The appearance in effect in this part: `light` or `dark`, never `system`. Set by the app, not by a theme."),

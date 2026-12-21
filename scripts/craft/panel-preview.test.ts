@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { panelControls, panelNames, panelSource } from "./panel-icons";
 import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
@@ -13,7 +14,7 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
     if ("libsRev" in pin) expect(pin.libsRev).toMatch(/^[a-f0-9]{40}$/);
     expect("libsRev" in pin).toBe(id !== "lightcraft");
     const rust = named ? namedPainter(controls) : panelSource(id, controls);
-    expect(rust).toContain("Stroke::new(1.8750 * k, ink)");
+    expect(rust).toContain(`Stroke::new(${art.stroke.toFixed(4)} * k, ink)`);
     expect(rust.includes("turn.unwrap_or")).toBe(id === "lightcraft");
     expect(rust.includes("if mirrored")).toBe(named);
     expect(rust.includes("_ => &[]")).toBe(named);

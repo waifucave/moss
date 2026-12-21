@@ -39,7 +39,9 @@ Never edit an output by hand. To change an icon:
 
 ## Control icons
 
-The desktop and phone apps use the original MOSS drawings in [icons.json](../packages/plugin-sdk/src/ui/icons/icons.json). Each drawing uses a 24-unit square and one 1.875-unit stroke with round ends and joins. Balance a new drawing by changing its contour and the space between lines. Keep the same pen in both appearances.
+The desktop and phone apps use the original MOSS drawings in [icons.json](../packages/plugin-sdk/src/ui/icons/icons.json). Each drawing uses a 24-unit square with round ends and joins. Balance a new drawing by changing its contour and the space between lines. Keep the same pen in both appearances.
+
+To change line weight across the kit, edit only the top-level `stroke` in that file and run `scripts/pinned-bun scripts/ui-icons.ts`. The generator updates both theme defaults, the SDK catalog, both phone catalogs and the static plugin and notification icons. The desktop vectors, tray menu, editor fonts and Craft canvas builds read the same value. Rebuild the affected apps and editors to pick it up. Existing installed editor packages keep the drawings compiled into them.
 
 - In a React part, import `MossIcon` from `@waifucave/moss-plugin-sdk/ui` and use `<MossIcon name="tools" size={16} />`. The control supplies the accessible name, touch area and foreground colour. A plain DOM control can use `iconElement` from `@waifucave/moss-plugin-sdk/ui/icon-element`.
 - On iPhone, use `MossGlyph(.tools)` or a menu label such as `Label("Tools", moss: .tools)`. On Android use `MossIcon.Tools.vector` with the native `Icon` control.

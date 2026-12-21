@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
-import { chromePictures } from "./chrome-pictures.mjs";
+import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons } from "./icon-measures.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
@@ -960,13 +960,13 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const menu = frame.locator(".cl-browser__device");
       await menu.waitFor({ state: "visible", timeout: 5000 });
       if (await opener.getAttribute("aria-expanded") !== "true") throw new Error(`${theme}/${id}: Device didn't announce the menu`);
-      const buttons = await menu.locator("button").evaluateAll(items => items.map(b => {
+      const buttons = await menu.locator("button").evaluateAll((items, stroke) => items.map(b => {
         const svg = b.querySelector("svg[data-moss-icon]");
         const r = svg?.getBoundingClientRect();
         const path = svg?.querySelector("path");
-        return r && r.width > 0 && Math.abs(r.width - r.height) < .01 && path && parseFloat(getComputedStyle(path).strokeWidth) === 1.875
+        return r && r.width > 0 && Math.abs(r.width - r.height) < .01 && path && parseFloat(getComputedStyle(path).strokeWidth) === stroke
           ? svg.dataset.mossIcon : "invalid";
-      }));
+      }), art.stroke);
       if (buttons.join(" ") !== "fit phone tablet rotate-device") problems.push(`${theme}/${id}: device drawings ${buttons.join(" ")}`);
       await page.mouse.move(0, 0);
       await frame.screenshot({ scale: "css", path: join(out, theme, "shell--device-selector.png"), animations: "disabled", caret: "hide" });

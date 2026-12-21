@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { ownsPosition } from "./shard.mjs";
 import { inspectIconControls } from "./icon-measures.mjs";
 
-const art = JSON.parse(readFileSync(new URL("../../../../../packages/plugin-sdk/src/ui/icons/icons.json", import.meta.url), "utf8"));
+export const art = JSON.parse(readFileSync(new URL("../../../../../packages/plugin-sdk/src/ui/icons/icons.json", import.meta.url), "utf8"));
 
 const baseline = `
   .conversation, .cl-bot-tab {

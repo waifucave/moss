@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { dirname, join, resolve } from "node:path";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, smallSvg, solidPng } from "./creative-step";
 import { smallPng } from "./media-step";
@@ -745,7 +746,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
             const marks = [...bar.querySelectorAll("button svg[data-moss-icon]")];
             const valid = marks.every(icon => {
               const r = icon.getBoundingClientRect(), path = icon.querySelector("path");
-              return r.width > 0 && r.width === r.height && path && parseFloat(doc.defaultView.getComputedStyle(path).strokeWidth) === 1.875;
+              return r.width > 0 && r.width === r.height && path && parseFloat(doc.defaultView.getComputedStyle(path).strokeWidth) === ${art.stroke};
             });
             const filters = [...doc.querySelectorAll('.kind-filter [data-moss-icon]')].map(icon => icon.dataset.mossIcon);
             const selected = [...doc.querySelectorAll('.dock-tab.on')].filter(tab => tab.getBoundingClientRect().width);
