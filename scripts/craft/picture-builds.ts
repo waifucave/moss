@@ -37,6 +37,24 @@ export function previewFile(text: string, editor: Editor, run: number, logs: str
   return updated;
 }
 
+// Job logs include compiler colours. Read them as data, never as terminal output, and only
+// forward the digest line to the manifest reader. The storage redirect needs no API credential.
+async function buildDigests(repo: string, job: number): Promise<string> {
+  const headers = { authorization: `Bearer ${process.env.GH_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "moss-editor-pictures" };
+  try {
+    let response = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${job}/logs`, { headers, redirect: "manual" });
+    if (response.status === 302) {
+      const location = response.headers.get("location");
+      if (!location?.startsWith("https://")) throw new Error();
+      response = await fetch(location);
+    }
+    if (!response.ok) throw new Error();
+    return (await response.text()).split("\n").filter(line => /^\S+Z MOSS-DIGESTS /.test(line)).join("\n");
+  } catch {
+    throw new Error(`Could not read the file digests from web job ${job}`);
+  }
+}
+
 if (import.meta.main) {
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo || process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "picture-craft")
@@ -52,7 +70,7 @@ if (import.meta.main) {
     const web = jobs.jobs.find(j => j.name === "web (Trunk)" && j.conclusion === "success");
     if (!web) throw new Error(`Missing web build in ${id}`);
     const path = join("plugins", plugins[editor], "moss.build.json");
-    const updated = previewFile(readFileSync(path, "utf8"), editor, id, api(`jobs/${web.id}/logs`));
+    const updated = previewFile(readFileSync(path, "utf8"), editor, id, await buildDigests(repo, web.id));
     writeFileSync(path, updated);
     console.log(`Picture preview: ${editor} from run ${id} at ${head}`);
   }
