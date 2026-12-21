@@ -509,6 +509,18 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
     };`],
 ]);
 
+// --- 0012: diagnostic — the parse error itself on the canvas (temporary, with 0011) ---
+edit("crates/ui-egui/src/moss.rs", [
+  [`        Err(_) => {
+            set_receive_diag("parse-failed");
+            return None;
+        }`,
+   `        Err(e) => {
+            set_receive_diag(&format!("parse-failed:{}", format!("{:?}", e).chars().take(180).collect::<String>()));
+            return None;
+        }`],
+]);
+
 if (misses.length > 0) {
   console.log("[pdf-diff] MISSES:");
   for (const m of misses) console.log(`[pdf-diff] ${m}`);
