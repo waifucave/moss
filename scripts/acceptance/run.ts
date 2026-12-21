@@ -2278,7 +2278,7 @@ async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.
       return pressTurnedDownAsEarly(text) ? "again" : undefined;
     }, 200).catch(() => undefined);
     // Only look for a replacement frame if the app never received the press.
-    if (detached && verdict === undefined && !readLog(appLog).slice(clickedAt).includes(`sealed: press on ${card.id} `)) continue;
+    if (detached && verdict === undefined && !readLog(appLog).slice(clickedAt).includes(`sealed: press on ${card.id} button:`)) continue;
     if (verdict !== "again") break;
     say(`${card.kind} card press: the island page turned the press down as too early (attempt ${attempt + 1}): pressing again`);
     verdict = undefined;

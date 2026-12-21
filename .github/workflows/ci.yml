@@ -3201,8 +3201,8 @@ jobs:
         env:
           WM_PROBE: "1"
         run: |
-          # Hosted work drives use ReFS. Exercise WinFsp and SQLite on the
-          # same NTFS volume as the installed app, outside the user's Temp
+          # Separate WinFsp and SQLite from the checkout and compiler I/O.
+          # Use the installed app's NTFS volume, outside the user's Temp
           # (the leased accounts cannot traverse that folder).
           $system = [IO.DriveInfo]::new($env:SystemDrive)
           $work = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:RUNNER_TEMP))
@@ -3356,8 +3356,8 @@ jobs:
         env:
           WM_PROBE: "1"
         run: |
-          # Hosted work drives use ReFS. Exercise WinFsp and SQLite on the
-          # same NTFS volume as the installed app, outside the user's Temp
+          # Separate WinFsp and SQLite from the checkout and compiler I/O.
+          # Use the installed app's NTFS volume, outside the user's Temp
           # (the leased accounts cannot traverse that folder).
           $system = [IO.DriveInfo]::new($env:SystemDrive)
           $work = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:RUNNER_TEMP))
