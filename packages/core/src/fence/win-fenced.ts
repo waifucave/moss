@@ -3129,7 +3129,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
     stale = 0;
     for (const m of marker.members) {
       const files = poolStateFiles(deps.leasesDir, m.principal);
-      const guard = leases.tryLock(files.lock);
+      const guard = leases.tryLockLater ? await leases.tryLockLater(files.lock) : leases.tryLock(files.lock);
       if (guard === null) continue;
       const gen = await readLater(files.gen);
       // The record is written and flushed (off the event loop) while the member's lock is held; the lease is handed out only after the flush is done.

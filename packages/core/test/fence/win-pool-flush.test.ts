@@ -35,6 +35,24 @@ describe("a lease does not hold the event loop while its record is flushed", () 
     return { deps, leases, marker, log, held, files };
   }
 
+  test("an outstanding pool open never falls back to a synchronous lock or reads the generation early", async () => {
+    const p = pool({ flushMs: 1 });
+    let finish!: () => void;
+    const opened = new Promise<void>(resolve => { finish = resolve; });
+    p.leases.tryLockLater = async path => { await opened; return p.leases.tryLock(path); };
+    const pending = leasePoolAccount(p.deps, p.leases, p.marker, "S-1-5-21-1");
+    await sleep(1);
+    expect(p.log).toEqual([]);
+    finish();
+    const got = await pending;
+    expect(got.ok).toBe(true);
+    if (got.ok) {
+      expect(got.proof.heldNow()).toBe(true);
+      got.release();
+      expect(p.held.size).toBe(0);
+    }
+  });
+
   test("a timer on the loop fires through a slow flush, and the lease is handed out only after it", async () => {
     const p = pool({ flushMs: 600 });
     let ticks = 0;

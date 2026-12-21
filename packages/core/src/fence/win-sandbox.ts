@@ -23,6 +23,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, fenceContextFor } from "../contracts/fence";
 import { SRT_WIN_PINS, launcherDigest, launcherProblem, srtWinArch, srtWinPath, type SrtWinArch } from "./windows-launcher";
 import { blocking } from "../loop-watch";
+import { openLeaseLater } from "./win-profile";
 
 /** The protected copy location for elevated sandbox commands, per user SID.
  *  Uses `[Environment]::GetFolderPath("ProgramFiles")` to find Program Files.
@@ -626,6 +627,7 @@ export interface LeaseStore {
   /** Open (creating) `lockPath` and take its exclusive lock WITHOUT waiting: the guard on
    *  success, `null` when another holder owns it. Never throws for a busy lock. */
   tryLock(lockPath: string): PoolLockGuard | null;
+  tryLockLater?(lockPath: string): Promise<PoolLockGuard | null>;
 }
 
 /** Acquire one pool principal exclusively (controller ruling 3): the first member whose lock
@@ -755,39 +757,47 @@ export function createWindowsLockStore(leasesDir: string, o: { poolState?: boole
     if (problem !== null) throw new Error(`refusing untrusted leases dir ${leasesDir}: ${problem}`);
   }
   return {
-    tryLock(lockPath: string): PoolLockGuard | null {
-      const k = K32();
-      const path = Buffer.from(`${lockPath}\0`, "utf16le");
-      // `BigInt()` normalises the u64 return either way; INVALID_HANDLE_VALUE never validates.
-      const handle = BigInt(k.CreateFileW(path, GENERIC_READ_WRITE, FILE_SHARE_LOCK, null, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, null) as never);
-      if (handle === INVALID_HANDLE_VALUE) return null;
-      // OVERLAPPED, zeroed: lock 1 byte at offset 0. hEvent NULL + FAIL_IMMEDIATELY never waits.
-      const region = new Uint8Array(32);
-      let locked = false;
+    tryLock: path => lockOpenedLease(openLeaseHandle(path)),
+    tryLockLater: async path => lockOpenedLease(await openLeaseLater(path)),
+  };
+}
+
+/** Worker threads share the process handle table. Open with exactly the same
+ * sharing flags on either thread. Only the caller takes and releases the lock. */
+export function openLeaseHandle(lockPath: string): bigint {
+  const k = K32();
+  const path = Buffer.from(`${lockPath}\0`, "utf16le");
+  return BigInt(k.CreateFileW(path, GENERIC_READ_WRITE, FILE_SHARE_LOCK, null, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, null) as never);
+}
+
+function lockOpenedLease(handle: bigint): PoolLockGuard | null {
+  const k = K32();
+  if (handle === INVALID_HANDLE_VALUE) return null;
+  // OVERLAPPED, zeroed: lock 1 byte at offset 0. hEvent NULL + FAIL_IMMEDIATELY never waits.
+  const region = new Uint8Array(32);
+  let locked = false;
+  try {
+    locked = (k.LockFileEx(handle, LOCK_EXCLUSIVE_IMMEDIATE, 0, 1, 0, region) as unknown as number) !== 0;
+  } catch {
+    locked = false;
+  }
+  if (!locked) {
+    try {
+      k.CloseHandle(handle);
+    } catch { /* ignore */ }
+    return null;
+  }
+  let released = false;
+  return {
+    release(): void {
+      if (released) return;
+      released = true;
       try {
-        locked = (k.LockFileEx(handle, LOCK_EXCLUSIVE_IMMEDIATE, 0, 1, 0, region) as unknown as number) !== 0;
-      } catch {
-        locked = false;
-      }
-      if (!locked) {
-        try {
-          k.CloseHandle(handle);
-        } catch { /* ignore */ }
-        return null;
-      }
-      let released = false;
-      return {
-        release(): void {
-          if (released) return;
-          released = true;
-          try {
-            k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
-          } catch { /* ignore */ }
-          try {
-            k.CloseHandle(handle);
-          } catch { /* ignore */ }
-        },
-      };
+        k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
+      } catch { /* ignore */ }
+      try {
+        k.CloseHandle(handle);
+      } catch { /* ignore */ }
     },
   };
 }
