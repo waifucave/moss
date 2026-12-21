@@ -59,6 +59,13 @@ try {
     }, { id, files, name });
     const canvas = page.locator("body > canvas").first();
     await canvas.waitFor({ state: "visible" });
+    if (id === "lightcraft") {
+      // The Photo library opens its first-run tour over the imported picture.
+      // Press its Skip button on this version's fixed 1240 × 800 canvas.
+      await canvas.click({ position: { x: 701, y: 474 }, delay: 80 });
+      await page.mouse.move(10, 790);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
     const png = await canvas.screenshot({ scale: "css" });
     const pixels = await page.evaluate(async data => {
       const img = new Image();
