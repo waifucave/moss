@@ -98,9 +98,9 @@ struct CWDraft: View {
     var title: String
     @OpenUIName("body") var content: String
     var recipient: String?
-    @State private var edited: String?
-    @State private var subject: String?
-    @State private var address: String?
+    @State private var edited: String? = nil
+    @State private var subject: String? = nil
+    @State private var address: String? = nil
     @Environment(\.visualBlock) private var block
 
     var body: some View {
@@ -146,7 +146,7 @@ struct CodeResults: View {
     let mode: String?
     @State private var query = ""
     @State private var group = ""
-    @State private var selected: Int?
+    @State private var selected: Int? = nil
     @Environment(\.visualBlock) private var block
 
     private var shown: [Int] {

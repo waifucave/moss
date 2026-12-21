@@ -226,9 +226,9 @@ struct CWReservation: View {
     var slots: [CWItem]
     var asOf: String
     var source: String?
-    @State private var day: String?
-    @State private var guests: Double?
-    @State private var selected: Int?
+    @State private var day: String? = nil
+    @State private var guests: Double? = nil
+    @State private var selected: Int? = nil
 
     var body: some View {
         let count = guests ?? party

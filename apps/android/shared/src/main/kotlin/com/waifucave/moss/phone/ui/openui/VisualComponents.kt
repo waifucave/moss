@@ -392,6 +392,11 @@ sealed interface VaFieldInput {
     @JvmInline value class AsRadioGroup(val v: VaRadioGroupComponent) : VaFieldInput
     @JvmInline value class AsCheckBoxGroup(val v: VaCheckBoxGroupComponent) : VaFieldInput
     @JvmInline value class AsSlider(val v: VaSliderComponent) : VaFieldInput
+    // Only the coding library registers these four input components.
+    @JvmInline value class AsSegments(val v: CwSegmentsComponent) : VaFieldInput
+    @JvmInline value class AsToggle(val v: CwToggleComponent) : VaFieldInput
+    @JvmInline value class AsDatePicker(val v: CwDatePickerComponent) : VaFieldInput
+    @JvmInline value class AsSuggest(val v: CwSuggestComponent) : VaFieldInput
 }
 
 /** A labelled field of a Form. */

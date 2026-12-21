@@ -5,7 +5,7 @@ import SwiftUI
 @OpenUIComponent
 struct CWQuiz: View {
     var questions: [CWQuestion]
-    @State private var picked: Int?
+    @State private var picked: Int? = nil
     @State private var index = 0
     @State private var scores: [Bool] = []
     @Environment(\.visualBlock) private var block
@@ -44,7 +44,7 @@ struct CWQuiz: View {
 @OpenUIComponent
 struct CWDeck: View {
     var cards: [CWFlashcard]
-    @State private var pending: [Int]?
+    @State private var pending: [Int]? = nil
     @State private var flipped = false
     @Environment(\.visualBlock) private var block
     var body: some View {

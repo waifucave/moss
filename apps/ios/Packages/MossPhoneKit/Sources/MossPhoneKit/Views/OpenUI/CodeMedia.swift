@@ -47,8 +47,8 @@ private struct CodeImage: View {
     let alt: String
     let source: String?
     let preview: String?
-    @State private var item: PhotosPickerItem?
-    @State private var image: UIImage?
+    @State private var item: PhotosPickerItem? = nil
+    @State private var image: UIImage? = nil
     @State private var expanded = false
     @State private var failed = false
     var body: some View {
@@ -137,8 +137,8 @@ struct CWVideo: View {
     var seconds: [Double]?
     var transcript: String?
     @State private var choosing = false
-    @State private var player: AVPlayer?
-    @State private var access: URL?
+    @State private var player: AVPlayer? = nil
+    @State private var access: URL? = nil
     @State private var failed = false
     @Environment(\.visualBlock) private var block
 

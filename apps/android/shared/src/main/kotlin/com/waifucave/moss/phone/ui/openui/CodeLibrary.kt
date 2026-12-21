@@ -13,7 +13,7 @@ internal object CodeLibrary {
             VaStackComponent, VaListComponent, VaListItemComponent,
             VaTableComponent, VaBarChartComponent, VaLineChartComponent,
             VaSeriesModel, VaButtonComponent, VaButtonsComponent,
-            CwFormComponent, CwFormControlComponent, VaInputComponent,
+            VaFormComponent, VaFormControlComponent, VaInputComponent,
             VaTextAreaComponent, VaSelectComponent, VaRadioGroupComponent,
             VaCheckBoxGroupComponent, VaOptionModel, VaSliderComponent,
             CwReservationComponent, CwClockComponent, CwExchangeComponent,

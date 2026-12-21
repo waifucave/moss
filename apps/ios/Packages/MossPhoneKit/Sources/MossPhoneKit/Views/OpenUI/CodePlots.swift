@@ -17,7 +17,7 @@ struct CodePlot: View {
     var xName: String?
     var yName: String?
     var latest = false
-    @State private var selection: Double?
+    @State private var selection: Double? = nil
     private var data: [CodeDatum] {
         var run = 0
         return points.indices.compactMap { i in
@@ -199,8 +199,8 @@ struct CWGrapher: View {
 struct CWTrajectory: View {
     var speed: Double
     var angle: Double
-    @State private var velocity: Double?
-    @State private var degrees: Double?
+    @State private var velocity: Double? = nil
+    @State private var degrees: Double? = nil
     var body: some View {
         let v = velocity ?? min(100, max(1, speed))
         let a = degrees ?? min(89, max(1, angle))

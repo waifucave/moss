@@ -6,7 +6,7 @@ import OpenUILang
 // union and the original parser intact for old replies in bot transcripts.
 enum CodeLibrary {
     static let wide = ["Reservation", "Clock", "Exchange", "Stock", "Weather", "Scoreboard", "Tracking", "Places", "Route", "Offers", "Gallery", "Entity", "Pronounce", "Video", "Plot", "Breakdown", "Equation", "Grapher", "Quiz", "Deck", "Flow", "Trajectory", "Badge", "Help", "Checklist", "Copy", "Draft", "Explorer", "DataTable"]
-    static let library = OpenUILibrary(root: VACard.self, components: [
+    static let components: [any OpenUIComponentType.Type] = [
         VACard.self, VACardHeader.self, VATextContent.self, VACallout.self,
         VAStat.self, VASeparator.self, VAStack.self, VAList.self,
         VAListItem.self, VATable.self, VABarChart.self, VALineChart.self,
@@ -24,7 +24,8 @@ enum CodeLibrary {
         CWDataTable.self, CWPin.self, CWReading.self, CWPicture.self,
         CWPoint.self, CWSlice.self, CWQuestion.self, CWFlashcard.self,
         CWStep.self, CWItem.self,
-    ])
+    ]
+    static let library = OpenUILibrary(root: VACard.self, components: components)
     static let parser = try? OpenUILang.Library(json: LangText(library.specJSON))
 }
 
