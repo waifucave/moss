@@ -61,18 +61,16 @@
     border-radius: var(--cl-box-radius);
     backdrop-filter: blur(14px);
   }
-  /* The log itself is rectangular. Restore its solid ground in the four
-     cutouts so neither sharp text nor a square of glass peeks past the rim.
-     This empty layer never clips the scrollport, its controls or its cards. */
+  /* Leave the log visible all the way to the upper curve. Only the two
+     lower corners need a solid backing where the log ends above the footer. */
   .cl-conversation-edge::after {
     content: "";
     position: absolute;
-    inset: 0;
+    inset: auto 0 0;
+    height: var(--cl-box-radius);
     --r: var(--cl-box-radius);
     --cutout: transparent calc(var(--r) - 1px), var(--cl-glass-plane) var(--r);
     background:
-      radial-gradient(circle at right bottom, var(--cutout)) left top,
-      radial-gradient(circle at left bottom, var(--cutout)) right top,
       radial-gradient(circle at right top, var(--cutout)) left bottom,
       radial-gradient(circle at left top, var(--cutout)) right bottom;
     background-repeat: no-repeat;

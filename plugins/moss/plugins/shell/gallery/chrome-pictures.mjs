@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
+import { captureCrossing, checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
 import { ownsPosition } from "./shard.mjs";
 
 const baseline = `
@@ -105,8 +105,8 @@ export async function chromePictures(browser, site, out, shard) {
     await page.waitForTimeout(300);
     await log.evaluate(el => { el.scrollTop = 850; });
     mkdirSync(join(out, theme), { recursive: true });
-    const capture = async (file, source = page) => {
-      const bytes = Buffer.isBuffer(source) ? source : await source.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
+    const capture = async (file, source = page, clip) => {
+      const bytes = Buffer.isBuffer(source) ? source : await source.screenshot({ path: join(out, theme, file), clip, animations: "disabled", caret: "hide" });
       console.log(`@@BEGIN chrome ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
       const data = bytes.toString("base64");
       for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
@@ -210,6 +210,7 @@ export async function chromePictures(browser, site, out, shard) {
     await page.emulateMedia({ colorScheme: theme, contrast: "no-preference" });
     for (const check of [
       () => checkRest(page, name),
+      () => captureCrossing(page, app, capture),
       () => compareMaterials(browser, page, app, theme, capture),
       () => scrollFilm(browser, site, out, app, theme, capture),
     ]) {

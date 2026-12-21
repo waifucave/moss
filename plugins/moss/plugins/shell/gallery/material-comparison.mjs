@@ -174,8 +174,8 @@ async function checkInputEdges(page, name) {
       }));
       const [reference, ground, ...samples] = images;
       const scale = reference.width / a.clip.width;
-      // Sample inside the glass, then check every pixel outside it. In
-      // particular the corners should show the pane, not a blurred stripe.
+      // Above each curve the transcript must still be sharp. Below the
+      // input the footer must stay clear of both the transcript and its blur.
       const range = (image, row) => {
         const y = Math.floor(row * scale);
         const mid = Math.floor(image.width / 2);
@@ -190,6 +190,7 @@ async function checkInputEdges(page, name) {
       const corners = [0, 0, 0, 0];
       const covered = [0, 0, 0, 0];
       const boundary = [0, 0, 0, 0];
+      const incoming = [0, 0];
       let footer = 0, changed = 0, peak;
       const edges = samples.map(sample => {
         const max = [0, 0];
@@ -211,7 +212,12 @@ async function checkInputEdges(page, name) {
               const k = side + (py > (a.top + a.bottom) / 2 ? 2 : 0);
               if (plane.every((value, c) => Math.abs(ground.data[i + c] - value) <= 1)) covered[k]++;
               else boundary[k]++;
-              for (let c = 0; c < 3; c++) corners[k] = Math.max(corners[k], Math.abs(sample.data[i + c] - ground.data[i + c]));
+              // Check against the bare log where the message enters, and
+              // the flat pane where it leaves. Require pixels on both sides
+              // that distinguish a continuous message from a square cutoff.
+              const expected = k < 2 ? reference : ground;
+              if (k < 2 && Math.abs(reference.data[i] - ground.data[i]) > 100) incoming[side]++;
+              for (let c = 0; c < 3; c++) corners[k] = Math.max(corners[k], Math.abs(sample.data[i + c] - expected.data[i + c]));
             }
           }
           if (Math.abs(dx) <= a.width / 2 + 1) continue;
@@ -219,12 +225,13 @@ async function checkInputEdges(page, name) {
         }
         return max;
       });
-      return { edges, traces, corners, covered, boundary, footer, changed, peak };
+      return { edges, traces, corners, covered, boundary, incoming, footer, changed, peak };
     }, { area, shots: [bare, flat, wide, normal] });
     console.log(`MATERIAL_EDGES ${name} ${JSON.stringify(diff)}`);
     if (diff.traces.some(({before, after}) => before < 200 || after > 8)) {
       throw new Error("Input stripes " + JSON.stringify(diff.traces));
     }
+    if (diff.incoming.some(n => !n)) throw new Error("Missing transcript behind the top curve " + JSON.stringify(diff));
     if (diff.covered.some(n => n < 20)) throw new Error("Missing flat corner reference " + JSON.stringify(diff));
     if (diff.edges[0].some(n => n < 20) || Math.max(...diff.edges[1], ...diff.corners, diff.footer) > 1) {
       throw new Error("Composer spill " + JSON.stringify(diff));
@@ -233,6 +240,27 @@ async function checkInputEdges(page, name) {
     await control.evaluate(el => el.remove());
     await pattern.evaluate(el => el.remove());
   }
+}
+
+// Hold a real reply at the point where its first line meets the input.
+// The left edge of the bubble must remain visible into the rounded corner.
+export async function captureCrossing(page, app, capture) {
+  const reply = page.locator(".cl-conv-md").filter({ hasText: "A small list at the back would work." }).first();
+  await reply.scrollIntoViewIfNeeded();
+  const clip = await reply.evaluate(async node => {
+    const log = node.closest(".messages, .cl-conv__viewport");
+    const box = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
+    const line = document.createRange();
+    line.selectNodeContents(node.querySelector("p") ?? node);
+    log.scrollTop += line.getClientRects()[0].bottom - box.top + 2;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const r = node.getBoundingClientRect();
+    if (r.top >= box.top || r.bottom <= box.top || Math.abs(r.left - box.left) > 1) {
+      throw new Error("Missing left-aligned reply at the input");
+    }
+    return { x: Math.floor(box.left) - 12, y: Math.floor(box.top) - 42, width: 310, height: Math.ceil(box.height) + 52 };
+  });
+  await capture(`material--${app}-curve.png`, page, clip);
 }
 
 export async function compareMaterials(browser, page, app, theme, capture) {
