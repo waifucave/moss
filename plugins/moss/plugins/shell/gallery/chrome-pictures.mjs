@@ -170,8 +170,10 @@ export async function chromePictures(browser, site, out, shard) {
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
       if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
+      // Text continues beneath the controls to the window edge. At the end
+      // the dock's padding still keeps the final message above the input.
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
-        under: rect(log).bottom - rect(input).bottom };
+        under: rect(log).bottom - innerHeight };
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);

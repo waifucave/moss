@@ -51,7 +51,7 @@
   container-type: size;
 }
 
-/* The reading column: at most 728 px of text, at least 36 px from each side. */
+/* Standalone reading column. A window with a measured input aligns it below. */
 .cl-conv__column {
   box-sizing: border-box;
   display: flex;
@@ -367,6 +367,19 @@
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
   line-height: var(--moss-font-line-body);
+}
+
+/* The viewport and notice already carry the axis shift. Use the actual
+   input bounds, including on windows with a classic scrollbar. Keep the
+   pending stack's independent clearances for its title and controls. */
+@container style(--cl-box-width) {
+  .cl-conv__column, .cl-conv__notice > p {
+    width: var(--cl-box-width);
+    max-width: none;
+    margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
+    margin-right: 0;
+    padding-inline: 0;
+  }
 }
 
 .cl-conv__jump {

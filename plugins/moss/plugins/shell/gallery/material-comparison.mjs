@@ -98,7 +98,7 @@ async function readPatches({ data, points, brightness }) {
   });
 }
 
-// Look outside the rounded input on both sides, including the corners. A
+// Look outside the full composer-width strip on both sides. A
 // striped log exposes even a small blur in the empty gutters. Recreate the
 // previous full-width edge as a positive control on the same scroll position.
 async function checkInputEdges(page, name) {
@@ -112,13 +112,23 @@ async function checkInputEdges(page, name) {
       const field = document.querySelector('[data-moss-material="composer"]');
       const r = field.getBoundingClientRect();
       const edge = document.querySelector(".cl-conversation-edge").getBoundingClientRect();
-      for (const k of ["left", "right", "top", "bottom"]) {
+      const log = document.querySelector(".messages, .cl-conv__viewport");
+      const column = log.querySelector(".cl-conv__column") ?? log;
+      const style = getComputedStyle(column);
+      const left = column.getBoundingClientRect().left + parseFloat(style.paddingLeft);
+      const right = left + column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      for (const k of ["left", "right", "top"]) {
         if (Math.abs(edge[k] - r[k]) > .5) throw new Error(`Input ${k} ${r[k]}, blur ${edge[k]}`);
       }
+      if (Math.abs(left - r.left) > 1 || Math.abs(right - r.right) > 1) {
+        throw new Error(`Transcript ${left}–${right}, input ${r.left}–${r.right}`);
+      }
+      if (Math.abs(edge.bottom - innerHeight) > 1 || Math.abs(log.getBoundingClientRect().bottom - edge.bottom) > 1) {
+        throw new Error("The blurred transcript must reach the bottom of the window");
+      }
       const x = Math.floor(r.left) - 12, y = Math.floor(r.top) - 4;
-      return { clip: { x, y, width: Math.ceil(r.right) + 12 - x, height: Math.ceil(r.bottom) + 4 - y },
-        left: r.left - x, top: r.top - y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(field).borderTopLeftRadius),
-        plane: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
+      return { clip: { x, y, width: Math.ceil(r.right) + 12 - x, height: innerHeight - y },
+        left: r.left - x, top: r.top - y, width: r.width, bottom: r.bottom - y };
     });
     const shot = async css => {
       await control.evaluate((el, text) => { el.textContent = text; }, css);
@@ -126,9 +136,7 @@ async function checkInputEdges(page, name) {
     };
     const normal = await shot("");
     const wide = await shot(".cl-conversation-edge { margin-inline: 0 !important; border-radius: 0 !important }");
-    // Keep the solid corner cutouts while removing the glass for the
-    // comparison. The cutouts themselves are checked against the plane.
-    const bare = await shot('.cl-conversation-edge { backdrop-filter: none !important } [data-moss-material="composer"] { visibility: hidden !important }');
+    const bare = await shot('.cl-conversation-edge, [data-moss-material="composer"] { visibility: hidden !important }');
     const diff = await page.evaluate(async ({ area: a, shots }) => {
       const images = await Promise.all(shots.map(async data => {
         const img = new Image();
@@ -143,20 +151,21 @@ async function checkInputEdges(page, name) {
       }));
       const [reference, ...samples] = images;
       const scale = reference.width / a.clip.width;
-      const radius = Math.min(a.radius, a.height / 2);
-      const plane = a.plane.match(/\d+/g).slice(0, 3).map(Number);
-      for (const x of [a.left + 1.5, a.left + a.width - 1.5]) {
-        const i = (Math.floor((a.top + a.height - 1.5) * scale) * reference.width + Math.floor(x * scale)) * 4;
-        if (plane.some((c, channel) => Math.abs(samples[1].data[i + channel] - c) > 1)) throw new Error("Message visible below the input curve");
-      }
+      // Check the strip between the model and permission controls, below
+      // the rounded box. A sharp line here means we stopped at the input.
+      const range = image => {
+        const y = Math.floor((a.bottom + (a.clip.height - a.bottom) / 2) * scale);
+        const mid = Math.floor(image.width / 2);
+        const values = [];
+        for (let x = mid - 24; x < mid + 24; x++) values.push(image.data[(y * image.width + x) * 4]);
+        return Math.max(...values) - Math.min(...values);
+      };
+      if (range(reference) < 200 || range(samples[1]) > 8) throw new Error("Unblurred footer: " + range(samples[1]));
       return samples.map(sample => {
         const max = [0, 0];
         for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
           const dx = (x + .5) / scale - a.left - a.width / 2;
-          const dy = (y + .5) / scale - a.top - a.height / 2;
-          const outside = Math.hypot(Math.max(0, Math.abs(dx) - a.width / 2 + radius),
-            Math.max(0, Math.abs(dy) - a.height / 2 + radius)) - radius;
-          if (outside <= 1) continue; // antialiasing at the actual border
+          if (Math.abs(dx) <= a.width / 2 + 1) continue;
           const i = (y * sample.width + x) * 4;
           const side = dx < 0 ? 0 : 1;
           for (let c = i; c < i + 3; c++) max[side] = Math.max(max[side], Math.abs(sample.data[c] - reference.data[c]));
@@ -208,6 +217,29 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     await page.setViewportSize({ width: 936, height: 768 });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await checkInputEdges(page, app + "-" + theme + " narrow");
+    if (app === "code") {
+      // The level is a label in this host. Neither it nor the picker
+      // should be behind the paint. Exercise the picker without a selection.
+      await page.evaluate(() => {
+        for (const selector of ['[data-level]', 'button[aria-label^="Model:"]']) {
+          const el = document.querySelector(".cl-composer__under " + selector);
+          const r = el.getBoundingClientRect();
+          if (!el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) {
+            throw new Error("Covered footer control " + selector);
+          }
+          for (let node = el; node; node = node.parentElement) {
+            if (getComputedStyle(node).filter !== "none") throw new Error("Blurred footer control " + selector);
+          }
+        }
+      });
+      const picker = page.locator('.cl-composer__under button[aria-label^="Model:"]').first();
+      await picker.click();
+      await page.locator(".cl-composer__menu").first().waitFor({ state: "visible" });
+      await page.keyboard.press("Escape");
+      await page.locator(".cl-composer__menu").first().waitFor({ state: "hidden" });
+      if (await picker.getAttribute("aria-expanded") !== "false") throw new Error("Model menu still expanded");
+      console.log(`MATERIAL_CONTROLS ${app} ${theme} level on top, model opened and closed`);
+    }
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
     if (colour[0].some((value, i) => value < 3 || value <= colour[1][i])) {
       throw new Error("Colour must come through all three surfaces more strongly in A");

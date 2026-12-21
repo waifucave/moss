@@ -552,11 +552,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
    the final message clears the composer, including attachments and errors. */
 .conversation[data-floating] {
   --cl-glass-plane: var(--bg);
-  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-underlap: var(--cl-dock-height, 0px);
   --cl-edge-display: block;
 }
 .conversation[data-floating] > .messages {
-  padding-inline: max(22px, (100% - var(--cl-reading-width)) / 2);
+  padding-left: var(--cl-edge-left, 18px);
+  padding-right: var(--cl-log-right, 18px);
   margin-bottom: calc(0px - var(--cl-underlap));
   padding-bottom: calc(28px + var(--cl-underlap));
   scroll-padding-block: var(--under) var(--cl-underlap);

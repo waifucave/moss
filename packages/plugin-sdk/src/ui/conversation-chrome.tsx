@@ -5,7 +5,6 @@ import { useLayoutEffect, useRef, type CSSProperties } from "react";
 export const conversationBar = "ultra-thin";
 export function conversationChrome(weight: "thin" | "ultra-thin" = conversationBar): CSSProperties {
   return {
-    "--cl-reading-width": "728px",
     "--cl-input-width": "768px",
     // The title filter keeps the trace within eight levels even over dark bubbles.
     "--cl-bar-cover": weight === "thin" ? "97%" : "96%",
@@ -36,46 +35,52 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
       if (event.target instanceof Element && event.target.matches(viewport)) updateEdge(event.target);
     };
     pane.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    let last = -1;
-    let lastBottom = -1;
+    let observed: Element | null = null;
+    let previous = "";
+    // One measurement for the transcript and its blurred lower edge. Keep
+    // the scrollport full width (including its scrollbar and hit area).
     const measure = () => {
-      const height = dock.offsetHeight;
-      // Stop inside the glass. The model row and bottom gutter must never
-      // have a second line of text behind them at the viewport boundary.
-      const box = dock.querySelector('[data-moss-material="composer"]');
-      const input = box?.getBoundingClientRect();
-      const bounds = dock.getBoundingClientRect();
-      const bottom = input ? input.bottom - bounds.top : height;
-      // The input can be narrower than its scrollport, off centre beside a
-      // panel, or below attachments. Match the empty blur layer to the box,
-      // never to the full dock. Its margins must net to zero in the column.
-      const edge = dock.previousElementSibling;
-      if (box && input && edge instanceof HTMLElement && edge.classList.contains("cl-conversation-edge")) {
-        const area = pane.getBoundingClientRect();
-        edge.style.setProperty("--cl-edge-left", input.left - area.left + "px");
-        edge.style.setProperty("--cl-edge-right", area.right - input.right + "px");
-        edge.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
-        edge.style.setProperty("--cl-edge-radius", getComputedStyle(box).borderBottomLeftRadius);
-      }
-      if (height === last && bottom === lastBottom) return;
-      lastBottom = bottom;
-      pane.style.setProperty("--cl-input-bottom", bottom + "px");
-      last = height;
-      onResize?.();
       const log = pane.querySelector(viewport);
+      if (observed !== log) {
+        if (observed) observer.unobserve(observed);
+        observed = log;
+        if (log) observer.observe(log);
+      }
+      const input = dock.querySelector('[data-moss-material="composer"]')?.getBoundingClientRect();
+      const bounds = dock.getBoundingClientRect();
+      const area = pane.getBoundingClientRect();
+      const left = input ? input.left - area.left : 0;
+      const right = input ? area.right - input.right : 0;
+      const scrollbar = log instanceof HTMLElement ? log.offsetWidth - log.clientWidth : 0;
+      const geometry = [bounds.height, input?.width, input?.height, input ? input.top - bounds.top : 0, left, right, scrollbar].join("/");
+      if (geometry !== previous) {
+        previous = geometry;
+        pane.style.setProperty("--cl-dock-height", bounds.height + "px");
+        if (input) {
+          pane.style.setProperty("--cl-edge-left", left + "px");
+          pane.style.setProperty("--cl-edge-right", right + "px");
+          pane.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
+          pane.style.setProperty("--cl-box-height", input.height + "px");
+          pane.style.setProperty("--cl-box-width", input.width + "px");
+          pane.style.setProperty("--cl-log-right", Math.max(0, right - scrollbar) + "px");
+        }
+        onResize?.();
+      }
       if (log) updateEdge(log);
     };
-    measure();
     const observer = new ResizeObserver(measure);
-    // Observe the available width too. The centred dock stops growing at
-    // its maximum width, and Code can change its padding to shift the axis.
+    // The pane can grow while the input is capped, and Code can change
+    // padding to shift the conversation towards the centre of the window.
     observer.observe(pane);
     observer.observe(dock);
+    measure();
     return () => {
       observer.disconnect();
       pane.removeEventListener("scroll", onScroll, true);
       dock.removeAttribute("data-dock-clear");
-      pane.style.removeProperty("--cl-input-bottom");
+      for (const key of ["dock-height", "edge-left", "edge-right", "edge-top", "box-height", "box-width", "log-right"]) {
+        pane.style.removeProperty("--cl-" + key);
+      }
     };
   }, [enabled, onResize]);
   return ref;

@@ -40,7 +40,7 @@
 }
 .cl-conversation-edge { display: none; }
 @container style(--cl-edge-display: block) {
-  /* End the sampling region at the input, before the model row or gutter.
+  /* Sample from the input lip through the footer, only between its sides.
      A hidden edge must also have zero margins when measuring room for cards. */
   .cl-conversation-edge {
     display: block;
@@ -51,22 +51,16 @@
     margin-block: var(--cl-edge-top, 0px) calc(0px - var(--cl-underlap, 0px));
     margin-left: var(--cl-edge-left, 0px);
     margin-right: var(--cl-edge-right, 0px);
-    border-radius: var(--cl-edge-radius);
+    z-index: 0;
     backdrop-filter: blur(14px);
   }
-  /* A rectangular message can otherwise peek past the last few pixels of
-     a rounded input. Fill just those cutouts with the conversation ground.
-     Neither the scrollport nor any of its descendants is clipped. */
+  /* Tone the log under the model and permission controls, which are in
+     the next sibling above this paint. Their text and hit areas stay sharp. */
   .cl-conversation-edge::after {
     content: "";
     position: absolute;
-    inset: auto 0 0;
-    height: var(--cl-edge-radius);
-    background:
-      radial-gradient(circle var(--cl-edge-radius) at right top, transparent calc(100% - 1px), var(--cl-glass-plane) 100%) left bottom,
-      radial-gradient(circle var(--cl-edge-radius) at left top, transparent calc(100% - 1px), var(--cl-glass-plane) 100%) right bottom;
-    background-repeat: no-repeat;
-    background-size: var(--cl-edge-radius) 100%;
+    inset: var(--cl-box-height) 0 0;
+    background: color-mix(in srgb, var(--cl-glass-plane) var(--cl-control-weight), transparent);
   }
   .cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
   [data-dock-clear] [data-moss-material="composer"] {
