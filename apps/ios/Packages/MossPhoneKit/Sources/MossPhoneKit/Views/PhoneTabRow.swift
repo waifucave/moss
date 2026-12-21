@@ -46,8 +46,8 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     }
 }
 
-/// A moving aperture reveals the filled icons underneath the glass. The
-/// actual buttons and their accessibility frames stay fixed throughout.
+/// The glass travels across fixed buttons, revealing a magnified, filled
+/// version of just the parts of the icons inside its edge.
 final class PhoneTabStrip: UIView {
     var choose: ((Int) -> Void)?
     var reduceMotion = false
@@ -55,6 +55,7 @@ final class PhoneTabStrip: UIView {
     var renderedScale: CGFloat?
     var renderedDesign: ShardDesign?
 
+    private static let restingSize = CGSize(width: 66, height: 41)
     private let buttons: [UIButton]
     private let filledIcons: [UIImageView]
     private let outlines = UIView()
@@ -68,7 +69,7 @@ final class PhoneTabStrip: UIView {
     init(titles: [String]) {
         buttons = titles.map { title in
             let button = UIButton(type: .custom)
-            button.tintColor = .secondaryLabel
+            button.tintColor = .label
             button.accessibilityLabel = title
             return button
         }
@@ -88,12 +89,14 @@ final class PhoneTabStrip: UIView {
         mark.clipsToBounds = true
         mark.cornerConfiguration = .capsule()
         mark.tintColor = .label
-        mark.backgroundColor = .tertiarySystemFill
+        mark.backgroundColor = .secondarySystemFill
         for icon in filledIcons { mark.addSubview(icon) }
-        addSubview(mark)
+        // Let the glass refract the page and the edges of the outlines.
+        // Putting it over the artwork also blurs and reflects the centre.
         lens.isUserInteractionEnabled = false
         lens.cornerConfiguration = .capsule()
         addSubview(lens)
+        addSubview(mark)
 
         // Claim the touch immediately. VoiceOver and keyboard activation
         // still use each button's primary action without needing a drag.
@@ -115,12 +118,15 @@ final class PhoneTabStrip: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard !bounds.isEmpty else { return }
+        outlines.alpha = traitCollection.accessibilityContrast == .high ? 0.75 : 0.5
         if outlines.frame != bounds {
             outlines.frame = bounds
             // The inverse of the moving capsule hides the thin outlines
             // beneath the magnified artwork, including at the lens edge.
             let size = CGSize(width: bounds.width * 2, height: bounds.height * 2)
-            let hole = CGRect(x: size.width / 2 - 33, y: size.height / 2 - 20.5, width: 66, height: 41)
+            let rest = Self.restingSize
+            let hole = CGRect(x: (size.width - rest.width) / 2, y: (size.height - rest.height) / 2,
+                              width: rest.width, height: rest.height)
             cutout.image = UIGraphicsImageRenderer(size: size).image { context in
                 context.fill(CGRect(origin: .zero, size: size))
                 UIBezierPath(roundedRect: hole, cornerRadius: hole.height / 2).fill(with: .clear, alpha: 1)
@@ -146,12 +152,14 @@ final class PhoneTabStrip: UIView {
     }
 
     private func place(at x: CGFloat, lifted: Bool) {
-        let width = min(66, buttons[selected].bounds.width)
-        // The lens stretches between detents and relaxes over each icon.
-        let distance = buttons.map { abs($0.center.x - x) }.min() ?? 0
-        let stretch = reduceMotion ? 0 : min(1, distance / (buttons[selected].bounds.width / 2))
+        let rest = Self.restingSize
+        let slot = buttons[selected].bounds.width
+        let width = min(rest.width, slot)
+        // The lens stretches between slots and relaxes over each icon.
+        let distance = buttons.lazy.map { abs($0.center.x - x) }.min() ?? 0
+        let stretch = reduceMotion ? 0 : min(1, distance / (slot / 2))
         let size = lifted ? CGSize(width: width + 12 + 6 * stretch, height: 52 - 3 * stretch)
-                          : CGSize(width: width, height: 41)
+                          : CGSize(width: width, height: rest.height)
         let rect = CGRect(x: x - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
         // Moving the bounds origin along with the frame keeps the two sets of
         // icons registered. Even a partially covered icon changes at the rim.
@@ -159,20 +167,18 @@ final class PhoneTabStrip: UIView {
         mark.center = CGPoint(x: x, y: bounds.midY)
         lens.frame = rect
         cutout.center = mark.center
-        cutout.transform = CGAffineTransform(scaleX: size.width / 66, y: size.height / 41)
+        cutout.transform = CGAffineTransform(scaleX: size.width / rest.width, y: size.height / rest.height)
     }
 
     private func lift(_ lifted: Bool, at x: CGFloat) {
         let opaque = UIAccessibility.isReduceTransparencyEnabled
-        if lifted {
-            if opaque { insertSubview(lens, belowSubview: mark) } else { bringSubviewToFront(lens) }
-        }
+        let liftedFill: UIColor = traitCollection.userInterfaceStyle == .light ? .black.withAlphaComponent(0.035) : .clear
         UIView.animate(withDuration: reduceMotion ? 0 : (lifted ? 0.2 : 0.32), delay: 0,
                        usingSpringWithDamping: 0.79, initialSpringVelocity: 0,
                        options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.place(at: x, lifted: lifted)
             self.lens.effect = lifted ? UIGlassEffect(style: opaque ? .regular : .clear) : nil
-            self.mark.backgroundColor = lifted ? .clear : .tertiarySystemFill
+            self.mark.backgroundColor = lifted ? liftedFill : .secondarySystemFill
             let zoom: CGFloat = lifted && !self.reduceMotion ? 1.15 : 1
             for icon in self.filledIcons { icon.transform = CGAffineTransform(scaleX: zoom, y: zoom) }
         }
@@ -191,7 +197,10 @@ final class PhoneTabStrip: UIView {
         switch press.state {
         case .began, .changed:
             let half = buttons[nearest].bounds.width / 2
-            let x = min(bounds.maxX - half, max(half, point.x))
+            let clamped = min(bounds.maxX - half, max(half, point.x))
+            // A little resistance past the end icons, then spring home.
+            let overrun = point.x - clamped
+            let x = clamped + (reduceMotion ? 0 : 10 * overrun / (32 + abs(overrun)))
             if preview == nil {
                 feedback.prepare()
                 lift(true, at: x)

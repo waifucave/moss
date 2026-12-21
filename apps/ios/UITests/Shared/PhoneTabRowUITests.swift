@@ -134,7 +134,8 @@ final class PhoneTabRowUITests: XCTestCase {
             let rest = folder.appendingPathComponent("moss-native-rest-\(appearance).png")
             try XCUIScreen.main.screenshot().pngRepresentation.write(to: rest, options: .atomic)
             let from = row.coordinate(withNormalizedOffset: CGVector(dx: 1.0 / 6, dy: 0.5))
-            let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5))
+            // Hold off-centre so the picture distinguishes tracking from snapping.
+            let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5))
             let marker = folder.appendingPathComponent("moss-native-row-hold-\(appearance)")
             try Data().write(to: marker)
             from.press(forDuration: 0.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 12)
@@ -146,6 +147,7 @@ final class PhoneTabRowUITests: XCTestCase {
                          thenHoldForDuration: 0.4)
             XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 10))
             try FileManager.default.removeItem(at: marker)
+            XCTAssertTrue(first.isHittable)
             app.terminate()
         }
     }
