@@ -6,6 +6,7 @@ import { useHoldAwake, useRestartFrame, useTabTitle, usePluginApi } from "@waifu
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
+import { Header } from "./commands";
 import { editorFor } from "./editors";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
@@ -91,26 +92,6 @@ function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl:
   );
 }
 
-function Header({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: PanelController }) {
-  const ready = view.editor === "ready" && view.busy === undefined && view.sheet === undefined;
-  return (
-    <header className="media__bar">
-      <div className="media__file">
-        <span className="media__name" title={view.target?.kind === "path" ? view.target.path : view.name}>{view.name ?? `Untitled ${app.untitled.toLowerCase()}`}</span>
-        {view.dirty ? <span className="media__dot" aria-label="Unsaved changes" title="Unsaved changes" data-media-dirty="" /> : null}
-      </div>
-      <div className="media__actions">
-        <button type="button" disabled={!ready} onClick={() => void ctl.open()}>Open…</button>
-        <button type="button" disabled={!ready} onClick={() => void ctl.importPicked()} data-media-import="">Import…</button>
-        <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-media-save="">Save</button>
-        <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} data-media-save-as="">Save as…</button>
-      </div>
-      {view.busy !== undefined || view.note !== undefined ? (
-        <p className={`media__note${view.note?.error === true ? " media__note--error" : ""}`} role="status" data-media-note="">{view.busy ?? view.note?.text}</p>
-      ) : null}
-    </header>
-  );
-}
 
 const panelFor = (id: AppId) => {
   const app = appById(id)!;

@@ -27,8 +27,14 @@
   color: inherit;
   font: inherit;
 }
+.moss-scene__bar button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; cursor: pointer; }
+.moss-scene__bar button.moss-scene__tool { flex: none; width: 30px; height: 30px; padding: 0; border-color: transparent; background: transparent; }
+.moss-scene__bar button.moss-scene__tool:hover { background: var(--moss-color-hover); }
+.moss-scene__row > svg { flex: none; color: var(--moss-color-text-muted); }
 .moss-scene__bar button[aria-pressed="true"] { background: var(--moss-color-selected); }
-.moss-scene__modes { display: inline-flex; gap: 2px; }
+.moss-scene__modes { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.moss-scene__modes button svg, .moss-scene__bar button svg { flex: none; }
+.moss-scene__bar button.moss-scene__tool[aria-pressed="true"] { background: var(--moss-color-selected); }
 .moss-scene__note { margin: 0; padding: 0 8px 4px; color: var(--moss-color-text-muted); }
 .moss-scene__hint { margin: 0; padding: 12px; color: var(--moss-color-text-muted); }
 .moss-scene__view {

@@ -1,7 +1,7 @@
 // The 3D files plugin's one component: `SceneFileButtons`, what fills the 3D panel's `scene.toolbar` spot. Open model and
 // Save as use this plugin's file pickers (`files`, which the 3D plugin does not hold); what the person opened goes to the
 // panel as a point message, and a save is made by this plugin's host half from the scene the 3D plugin hands it.
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 
 export interface SceneFileButtonsProps { scope?: { session: string } | { bot: string }; formats?: readonly string[]; exports?: readonly string[] }
@@ -22,6 +22,7 @@ const isGrant = (g: unknown): g is Grant => typeof g === "object" && g !== null 
 export function SaveAsButtons({ exports, onSave }: { exports: readonly string[]; onSave: (format: string) => void }) {
   return (
     <span role="group" aria-label={S.saveAs} className="moss-scene-files__saves">
+      <MossIcon name="save-as" size={16} />
       {exports.map((ext) => <button key={ext} type="button" className="moss-scene-files__control" onClick={() => onSave(ext)}>{S.saveAsFormat(ext.toUpperCase())}</button>)}
     </span>
   );
@@ -69,7 +70,7 @@ export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
 
   return (
     <span className="moss-scene-files" onDragOver={(e) => e.preventDefault()}>
-      <button type="button" className="moss-scene-files__control" onClick={() => void openModel()}>{S.open}</button>
+      <button type="button" className="moss-scene-files__control" onClick={() => void openModel()}><MossIcon name="mesh-open" size={16} />{S.open}</button>
       <SaveAsButtons exports={props?.exports ?? []} onSave={(ext) => void saveAs(ext)} />
       {message !== null ? <span className="moss-scene-files__note" role="status">{message}</span> : null}
     </span>

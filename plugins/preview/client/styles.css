@@ -27,6 +27,13 @@
   font-size: var(--moss-font-size-label, 13px);
 }
 
+.pv__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
 .pv__select,
 .pv__button {
   box-sizing: border-box;

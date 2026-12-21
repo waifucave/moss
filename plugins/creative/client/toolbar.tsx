@@ -5,7 +5,7 @@ import type { CreativeApp } from "../shared/apps";
 import type { PanelController, PanelView } from "./controller";
 
 const icons = {
-  open: "folder-open", save: "save", copy: "save-as", export: "upload", undo: "undo", redo: "redo",
+  open: "folder-open", save: "save", copy: "save-as", export: "export-file", undo: "undo", redo: "redo",
 } as const satisfies Record<string, MossIconName>;
 
 export function CreativeToolbar({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: PanelController }) {

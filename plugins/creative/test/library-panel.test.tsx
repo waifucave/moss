@@ -58,6 +58,8 @@ describe("the Photo library panel", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
     for (const b of ["Add photos…", "Export…", "Back up…", "Restore…"]) expect(screen.getByRole("button", { name: b })).toBeTruthy();
+    expect([...document.querySelectorAll(".creative__actions [data-moss-icon]")].map(el => el.getAttribute("data-moss-icon")))
+      .toEqual(["photo-add", "export-file", "photo-backup", "restore"]);
     expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("ready");
     expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-library-photos")).toBe("24");
   });

@@ -9,7 +9,7 @@ export const IconPen = iconComponent("pencil", 18, "cl-browser-icon");
 export const IconBox = iconComponent("square", 18, "cl-browser-icon");
 export const IconText = iconComponent("type", 18, "cl-browser-icon");
 export const IconDevice = iconComponent("phone", 18, "cl-browser-icon");
-export const IconRotate = iconComponent("reset", 18, "cl-browser-icon");
+export const IconRotate = iconComponent("rotate-device", 18, "cl-browser-icon");
 export const IconStop = iconComponent("close", 18, "cl-browser-icon");
 
 // Rows: a tab, and a line of text.
@@ -18,5 +18,5 @@ export const IconClose = iconComponent("close", 14, "cl-browser-icon");
 export const IconAlert = iconComponent("alert", 16, "cl-browser-icon");
 export const IconPause = iconComponent("pause", 16, "cl-browser-icon");
 export const IconHeld = iconComponent("hand", 14, "cl-browser-icon");
-/** A tab's globe while its page loads; the stylesheet turns it. */
+/** A tab's spinner while its page loads; the stylesheet turns it. */
 export const IconLoading = () => <MossIcon name="spinner" size={16} className="cl-browser-icon" data-spin="" />;

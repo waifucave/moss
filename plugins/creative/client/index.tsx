@@ -1,7 +1,7 @@
 // The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { editorTheme } from "../../../vendor/craft/host-theme";
@@ -103,10 +103,10 @@ function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: Pa
         {view.dirty ? <span className="creative__dot" aria-label="Unsaved changes" title="Unsaved changes" data-creative-dirty="" /> : null}
       </div>
       <div className="creative__actions">
-        <button type="button" disabled={!ready} onClick={() => void ctl.open()}>Open…</button>
-        {app.inPlace.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-creative-save="">Save</button> : null}
-        <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} data-creative-save-as="">Save as…</button>
-        {app.exports.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.saveAs(undefined, "export")} data-creative-export="">Export…</button> : null}
+        <button type="button" disabled={!ready} onClick={() => void ctl.open()} title="Open…" aria-label="Open…"><MossIcon name="folder-open" size={18} /></button>
+        {app.inPlace.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-creative-save="" title="Save" aria-label="Save"><MossIcon name="save" size={18} /></button> : null}
+        <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} data-creative-save-as="" title="Save as…" aria-label="Save as…"><MossIcon name="save-as" size={18} /></button>
+        {app.exports.length > 0 ? <button type="button" disabled={!ready} onClick={() => void ctl.saveAs(undefined, "export")} data-creative-export="" title="Export…" aria-label="Export…"><MossIcon name="export-file" size={18} /></button> : null}
       </div>
       {view.busy !== undefined || view.note !== undefined ? (
         <p className={`creative__note${view.note?.error === true ? " creative__note--error" : ""}`} role="status" data-creative-note="">{view.busy ?? view.note?.text}</p>
@@ -225,10 +225,10 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
         <header className="creative__bar">
           <div className="creative__file"><span className="creative__name">{LIBRARY.title}{lib.photos !== undefined ? ` · ${lib.photos} photos` : ""}</span></div>
           <div className="creative__actions">
-            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.addPhotos()} data-library-add="">Add photos…</button>
-            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.exportShown()} data-library-export="">Export…</button>
-            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.backupTo()} data-library-backup-to="">Back up…</button>
-            <button type="button" disabled={!idle} onClick={() => void ctl.restorePicked()} data-library-restore="">Restore…</button>
+            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.addPhotos()} data-library-add="" title="Add photos…" aria-label="Add photos…"><MossIcon name="photo-add" size={18} /></button>
+            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.exportShown()} data-library-export="" title="Export…" aria-label="Export…"><MossIcon name="export-file" size={18} /></button>
+            <button type="button" disabled={!idle || !view.shown} onClick={() => void ctl.backupTo()} data-library-backup-to="" title="Back up…" aria-label="Back up…"><MossIcon name="photo-backup" size={18} /></button>
+            <button type="button" disabled={!idle} onClick={() => void ctl.restorePicked()} data-library-restore="" title="Restore…" aria-label="Restore…"><MossIcon name="restore" size={18} /></button>
           </div>
           {view.busy !== undefined || view.note !== undefined ? <p className={`creative__note${view.note?.error === true ? " creative__note--error" : ""}`} role="status" data-creative-note="">{view.busy ?? view.note?.text}</p> : null}
         </header>

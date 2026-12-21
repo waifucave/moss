@@ -94,6 +94,10 @@ describe("the 3D panel", () => {
     expect(f.calls[0]).toEqual({ name: "get", args: { session: "s1" } });
     expect(screen.getByRole("tree")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Select crate" })).toBeTruthy();
+    expect(screen.getByRole("tree").querySelector('[data-moss-icon="cube"]')).not.toBeNull();
+    for (const [button, icon] of [["Move", "move"], ["Rotate", "rotate"], ["Scale", "scale"], ["Fit to view", "fit"]] as const) {
+      expect(screen.getByRole("button", { name: button }).querySelector("svg")?.getAttribute("data-moss-icon")).toBe(icon);
+    }
     expect(screen.getByText(/needs graphics acceleration/)).toBeTruthy();
   });
 
