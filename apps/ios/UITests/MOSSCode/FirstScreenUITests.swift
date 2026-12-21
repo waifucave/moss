@@ -67,6 +67,7 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(row(app, name).waitForExistence(timeout: 10))
     }
 
+    @MainActor
     func testThePanelHasTheSystemBarAndHostMenu() {
         let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
         XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
@@ -84,9 +85,21 @@ final class FirstScreenCodeUITests: XCTestCase {
         let tabs = app.descendants(matching: .any).matching(identifier: "sidebar").firstMatch.otherElements["phone-tabs"]
         XCTAssertTrue(tabs.isHittable)
         XCTAssertGreaterThan(tabs.frame.minY, app.windows.firstMatch.frame.height * 0.7)
-        app.buttons["sessions-more"].tap()
+        // With three environments the native menu scrolls. Its last actions
+        // can exist in the accessibility tree before they are on screen.
         let settings = app.buttons["Settings"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 10) && settings.isHittable)
+        func openHostMenu() {
+            let more = app.buttons["sessions-more"]
+            XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            more.tap()
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            if !settings.isHittable {
+                app.buttons["Newest first"].firstMatch.swipeUp(velocity: .fast)
+            }
+            XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        }
+
+        openHostMenu()
         for name in ["Studio", "Workstation", "Laptop"] {
             XCTAssertTrue(app.buttons[name].firstMatch.exists, "Missing environment " + name)
         }
@@ -94,6 +107,13 @@ final class FirstScreenCodeUITests: XCTestCase {
         app.buttons["Workstation"].firstMatch.tap()
         XCTAssertTrue(plus.waitForNonExistence(timeout: 10), "the panel closed")
         XCTAssertFalse(row(app, "Fix the flaky pairing test").exists)
+
+        let sidebar = app.buttons["sidebar-open"].firstMatch
+        XCTAssertTrue(sidebar.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        sidebar.tap()
+        openHostMenu()
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
     }
 
     func testPanelSearchFiltersProjectsFromTheMenu() {
