@@ -55,7 +55,7 @@ function animation(frames) {
 
 // A one-cycle close-up and an unscaled sequence for viewers that display just
 // the poster frame of an APNG. All the pixels come from the live component.
-async function captureTerminal(page, sheet, file) {
+async function captureTerminal(page, sheet, file, problems) {
   const part = sheet.locator('svg[width="56"] [data-tool-motion="terminal"]');
   const { clip, boxes } = await part.evaluate(n => {
     const column = n.ownerSVGElement.parentElement;
@@ -79,17 +79,19 @@ async function captureTerminal(page, sheet, file) {
     // At 920 ms the new prompt has scrolled to within half a grid unit of
     // home. Check the incoming copy itself, before the wrap to the original.
     if (at === 920) {
-      const visible = await terminals.evaluateAll(nodes => nodes.every(n => {
+      const positions = await terminals.evaluateAll(nodes => nodes.map(n => {
         const svg = n.ownerSVGElement;
         const screen = svg.getBoundingClientRect();
         const copy = n.querySelector("use").getBoundingClientRect();
         const home = n.querySelector("path").getBBox();
         const scale = screen.width / svg.viewBox.baseVal.width;
-        return Math.abs(copy.left - screen.left - home.x * scale) < 0.01 &&
-          Math.abs(copy.top - screen.top - (home.y + 0.5) * scale) < 0.01 &&
-          Math.abs(copy.width - home.width * scale) < 0.01 && Math.abs(copy.height - home.height * scale) < 0.01;
+        const error = Math.max(Math.abs(copy.left - screen.left - home.x * scale),
+          Math.abs(copy.top - screen.top - (home.y + 0.5) * scale),
+          Math.abs(copy.width - home.width * scale), Math.abs(copy.height - home.height * scale));
+        return { width: screen.width, error };
       }));
-      if (!visible) throw new Error("The new prompt did not enter the terminal at control size");
+      for (const { width, error } of positions) if (!(error < 0.01))
+        problems.push(`The incoming prompt is off by ${error} px at ${width} px`);
     }
     if (pose === previous) frames.at(-1).delay += stride;
     else {
@@ -201,7 +203,7 @@ export async function captureToolMotion(page, sheet, file) {
   }
   if (poses.some(set => set.size < 3)) throw new Error("A running tool did not move at control size");
   writeFileSync(file, animation(frames));
-  await captureTerminal(page, sheet, file);
+  await captureTerminal(page, sheet, file, problems);
   // The conversation gallery takes ordinary stills while a tool is live. Chromium cancels
   // infinite loops for that frame, then plays them again. Exercise that path before unmount.
   await sheet.screenshot({ scale: "css", animations: "disabled" });
