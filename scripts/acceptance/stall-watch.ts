@@ -234,6 +234,15 @@ export function windowsThreadWatch(logs: string): (pid: number, name: string) =>
   const registrations = join(logs, "watched-engines.txt");
   const script = `
     $parent = [Diagnostics.Process]::GetProcessById(${process.pid})
+    $memoryFile = Join-Path $env:MOSS_WATCH_DIR 'memory.csv'
+    $columns = 'utc,physical_mib,available_mib,committed_mib,limit_mib,peak_mib'
+    foreach ($group in 'harness','engine','app','helper','observer','other') {
+      $columns += ",$($group)_count,$($group)_ws_kib,$($group)_private_kib"
+    }
+    [IO.File]::WriteAllText($memoryFile, $columns + ",missed,reads_sec,pages_in_sec,disk_ms" + [Environment]::NewLine)
+    try { Add-Type -TypeDefinition ([IO.File]::ReadAllText($env:MOSS_WATCH_MEMORY)) -ErrorAction Stop; $measure = $true }
+    catch { [IO.File]::AppendAllText($memoryFile, 'load error: ' + $_.Exception.GetType().Name + [Environment]::NewLine); $measure = $false }
+    $nextMemory = [DateTime]::MinValue
     $watch = @{}
     $seen = @{}
     while (!$parent.HasExited) {
@@ -259,10 +268,18 @@ export function windowsThreadWatch(logs: string): (pid: number, name: string) =>
           [IO.File]::AppendAllText((Join-Path $env:MOSS_WATCH_DIR ("thread-" + $name + ".txt")), $sample + [Environment]::NewLine)
         } catch { if ($p.HasExited) { $watch.Remove($name) } }
       }
+      if ($measure -and [DateTime]::UtcNow -ge $nextMemory) {
+        $nextMemory = [DateTime]::UtcNow.AddSeconds(2)
+        try {
+          $engineIds = [int[]]@($watch.Values | ForEach-Object { $_[0].Id })
+          $row = [PairMemory]::Read($parent.Id, $PID, $engineIds)
+          [IO.File]::AppendAllText($memoryFile, $row + [Environment]::NewLine)
+        } catch { [IO.File]::AppendAllText($memoryFile, 'sample error: ' + $_.Exception.GetType().Name + [Environment]::NewLine) }
+      }
       Start-Sleep -Milliseconds 500
     }`;
   const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true, stdio: "ignore", env: { ...process.env, MOSS_WATCH_FILE: registrations, MOSS_WATCH_DIR: logs },
+    windowsHide: true, stdio: "ignore", env: { ...process.env, MOSS_WATCH_FILE: registrations, MOSS_WATCH_DIR: logs, MOSS_WATCH_MEMORY: join(import.meta.dir, "windows-memory.cs") },
   });
   child.on("error", () => { /* diagnostics only */ });
   child.unref();
