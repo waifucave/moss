@@ -44,7 +44,9 @@
 }
 
 .cl-window[data-translucent] .cl-window__sidebar {
-  background: var(--moss-plugin-moss-sidebar-tint);
+  --cl-solid: var(--moss-plugin-moss-sidebar-solid);
+  --cl-tint: var(--moss-plugin-moss-sidebar-tint);
+  background: var(--cl-material-fill);
 }
 
 /* The main column: the bar floats over its top, and the body fills it all, under the bar. */
@@ -77,8 +79,11 @@
   padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
-  background: var(--moss-plugin-moss-bar-tint);
-  backdrop-filter: blur(var(--moss-plugin-moss-bar-blur)) saturate(1.6);
+  --cl-solid: var(--moss-color-surface);
+  --cl-tint: var(--moss-plugin-moss-bar-tint);
+  --cl-radius: var(--moss-plugin-moss-bar-blur);
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
   -webkit-app-region: drag;
 }
 
@@ -1824,15 +1829,16 @@ button.cl-tab--start[data-selected] {
 .cl-bot-tab__composer {
   position: relative;
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar,
+.cl-window:has(:where(.cl-agent-tab[data-place="main"])) {
+  --cl-title-fill: color-mix(in srgb, var(--moss-plugin-moss-bar-tint) var(--cl-bar-cover), transparent);
+}
 .cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-panel-tabs {
-  background: color-mix(in srgb, var(--moss-plugin-moss-bar-tint) var(--cl-bar-cover), transparent);
+  background: var(--cl-title-fill);
 }
 .cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar {
-  backdrop-filter: blur(var(--cl-bar-softness));
   will-change: backdrop-filter;
   transition: none;
-  box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--moss-color-surface) 84%, transparent);
+  box-shadow: var(--cl-material-shadow);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { compareMaterials } from "./material-comparison.mjs";
 import { ownsPosition } from "./shard.mjs";
 
 const baseline = `
@@ -104,12 +105,13 @@ export async function chromePictures(browser, site, out, shard) {
     await page.waitForTimeout(300);
     await log.evaluate(el => { el.scrollTop = 850; });
     mkdirSync(join(out, theme), { recursive: true });
-    const capture = async file => {
-      const png = await page.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
+    const capture = async (file, source = page) => {
+      const png = await source.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
       console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
       const data = png.toString("base64");
       for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
       console.log(`@@END chrome ${theme}_${file}`);
+      return png;
     };
     if (app === "bot") {
       await log.evaluate(el => { el.scrollTop = 0; });
@@ -187,6 +189,7 @@ export async function chromePictures(browser, site, out, shard) {
         await pauseFaces(false);
       }
     }
+    await compareMaterials(browser, page, app, theme, capture);
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");

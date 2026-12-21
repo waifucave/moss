@@ -1,0 +1,55 @@
+/* One material for the window and plugin layers. A surface supplies its
+   theme colours locally, so an editor can use a different theme from its tab.
+   Only the paint samples the backdrop. Never filter the text or the log. */
+/* Defaults for a plugin using the component directly. Host rules can
+   supply their own palette, dock the control or move paint to ::before. */
+:where([data-moss-material]) {
+  --cl-solid: var(--moss-color-surface, Canvas);
+  --cl-radius: 26px;
+  --cl-tint: color-mix(in srgb, var(--cl-solid) 90%, transparent);
+}
+:where([data-moss-material]:not([data-material-underlay])) {
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter, none);
+}
+
+[data-moss-material="sidebar"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--cl-solid);
+}
+[data-translucent] [data-moss-material="sidebar"] {
+  /* AppKit / acrylic has already blurred and toned the desktop. */
+  --cl-material-fill: color-mix(in srgb, var(--cl-tint) var(--cl-desktop-share, 88%), var(--cl-solid));
+}
+
+[data-moss-material="bar"] {
+  /* Compress luminance after the blur, then recover colour. With a 90%
+     cover, a full black-to-white step contributes 255 × .28 × .1 < 8.
+     A broad patch of colour survives much better than the strokes of text. */
+  --cl-material-filter: blur(var(--cl-bar-softness, var(--cl-radius))) contrast(.28) saturate(var(--cl-bar-colour, 5));
+  --cl-material-fill: var(--cl-title-fill, var(--cl-tint));
+  --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
+}
+
+/* The same switch that lets the transcript run under the dock. A compact
+   editor, a pending card or a separate plugin row keeps its solid surface. */
+[data-moss-material="composer"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--cl-solid);
+}
+@container style(--cl-edge-display: block) {
+  [data-moss-material="composer"] {
+    --cl-material-filter: blur(var(--cl-bar-softness, 26px)) contrast(.88) saturate(var(--cl-input-colour, 1.8));
+    --cl-material-fill: color-mix(in srgb, var(--cl-solid) var(--cl-control-weight, 52%), transparent);
+  }
+}
+
+/* Resolve the fallback at the surface, before its paint is inherited by a
+   pseudo-element. No animation or script is needed on preference changes. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  [data-moss-material], [data-translucent] [data-moss-material="sidebar"] {
+    --cl-material-fill: var(--cl-solid);
+    --cl-material-filter: none;
+    --cl-material-shadow: none;
+  }
+}

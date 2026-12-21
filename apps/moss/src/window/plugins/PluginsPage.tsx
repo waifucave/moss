@@ -6,6 +6,7 @@
 //
 // Every control calls the bridge straight from the person's click or Enter (main takes a change only right after a press).
 // Nothing here is specific to one plugin.
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { bridge } from "../bridge";
 import type { PluginRow, ToolRow } from "../../shared/view";
@@ -47,7 +48,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
   };
   return (
     <main className="page" data-col="conversation" data-page="plugins" aria-label="Plugins">
-      <header className="page__head"><h1>Plugins</h1></header>
+      <UltraThinMaterial as="header" surface="bar" className="page__head"><h1>Plugins</h1></UltraThinMaterial>
       {props.strip}
       <div className="ma2-scroll"><div className="page__body ma2-body">
         <p className="ma2-lede" data-what-moss-shows>{WHAT_MOSS_SHOWS}</p>

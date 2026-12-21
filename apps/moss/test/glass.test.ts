@@ -10,6 +10,7 @@ import { CLEAR_BACKING, materialOf, materialOptions } from "../src/main/window-p
 
 const here = import.meta.dir;
 const css = readFileSync(join(here, "..", "src", "window", "window.css"), "utf8");
+const material = readFileSync(join(here, "../../../packages/plugin-sdk/src/ui/ultra-thin-material.css"), "utf8");
 const pages = readFileSync(join(here, "..", "src", "window", "pages.css"), "utf8");
 
 /** The value of a custom property in the light block (`:root {`) or the dark one (the `prefers-color-scheme: dark` block). */
@@ -61,8 +62,12 @@ describe("the glass tint and blur are MOSS Code's, one source of numbers", () =>
   test("the bars float over the column and back themselves with the content plane at a high alpha under a heavy blur, so a line scrolled under one is not readable", () => {
     const rule = /\.conversation__head, \.page__head, \.panel__head \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(rule).toContain("position: absolute");
-    expect(rule).toContain("background: var(--bar-tint)");
-    expect(rule).toContain("backdrop-filter: blur(var(--bar-blur)) saturate(1.6)");
+    expect(rule).toContain("--cl-tint: var(--bar-tint)");
+    expect(rule).toContain("--cl-radius: var(--bar-blur)");
+    expect(rule).toContain("background: var(--cl-material-fill)");
+    expect(rule).toContain("backdrop-filter: var(--cl-material-filter)");
+    expect(material).toContain("--cl-material-fill: var(--cl-title-fill, var(--cl-tint))");
+    expect(material).toContain("blur(var(--cl-bar-softness, var(--cl-radius)))");
     for (const scheme of ["light", "dark"] as const) {
       const tint = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(token(scheme, "--bar-tint") ?? "");
       expect(tint, `${scheme} bar tint`).not.toBeNull();
@@ -77,7 +82,8 @@ describe("the glass tint and blur are MOSS Code's, one source of numbers", () =>
 describe("the page goes see-through only where it has a material", () => {
   test("the list is the glass only under data-translucent; its solid colour stays the rule everywhere else", () => {
     expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\)/);
-    expect(css).toMatch(/:root\[data-translucent\] \.list \{ background: var\(--glass-tint\); \}/);
+    expect(css).toMatch(/:root\[data-translucent\] \.list \{[^}]*--cl-tint: var\(--glass-tint\);[^}]*background: var\(--cl-material-fill\);/);
+    expect(material).toContain("color-mix(in srgb, var(--cl-tint) var(--cl-desktop-share, 88%), var(--cl-solid))");
     expect(css).toMatch(/:root\[data-translucent\] body \{ background: transparent; \}/);
     // Nothing else of the page goes see-through: the middle and the panel keep their own planes.
     expect(css).toMatch(/\.middle \{[^}]*background: var\(--bg\)/);

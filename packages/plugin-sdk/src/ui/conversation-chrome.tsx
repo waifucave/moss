@@ -7,8 +7,8 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
   return {
     "--cl-reading-width": "728px",
     "--cl-input-width": "768px",
-    // Keep high-contrast bubbles below the eight-level title-bar trace limit.
-    "--cl-bar-cover": weight === "thin" ? "97%" : "96.5%",
+    // The title filter keeps the trace within eight levels even over dark bubbles.
+    "--cl-bar-cover": weight === "thin" ? "97%" : "90%",
     "--cl-bar-softness": weight === "thin" ? "20px" : "26px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
     "--cl-control-weight": weight === "thin" ? "74%" : "52%",

@@ -66,7 +66,7 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   const repo = resolve(here, "../../../../..");
   for (const app of ["bot", "code"]) {
     const sheets = app === "bot" ? ["plugins/moss/plugins/conversation/client/styles.css",
-      "apps/moss/src/window/window.css", "apps/moss/src/window/parts.css"] : [];
+      "apps/moss/src/window/window.css", "packages/plugin-sdk/src/ui/ultra-thin-material.css", "apps/moss/src/window/parts.css"] : [];
     const chrome = app === "bot" ? `<style>${sheets.map(file => readFileSync(join(repo, file), "utf8")).join("\n")}</style>`
       : '<link rel="stylesheet" href="main.css">';
     writeFileSync(join(outdir, `chrome-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">

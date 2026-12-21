@@ -4,6 +4,7 @@
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
 import { cursorTransform, displayPoint, RELAY_NOTICE, wheelPixels, type CursorShape, type Picture, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
 import { remoteScreenPort, startRemoteView, type RemoteView, type RemoteViewHooks } from "./remote-view";
@@ -120,12 +121,12 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const viewer = controlling ? shown?.view.viewer : undefined;
   return (
     <aside className="panel" data-col="panel" data-remote-screen={computer} aria-label={`${name}'s screen`}>
-      <header className="panel__head">
+      <UltraThinMaterial as="header" surface="bar" className="panel__head">
         <h2>{name}'s screen</h2>
         <button type="button" className="icon-button" aria-label="Close the screen panel" title="Close" onClick={props.onClose}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </button>
-      </header>
+      </UltraThinMaterial>
       <section className="screen ma2-screen" aria-label={`${name}'s screen`}>
         {port === undefined ? <p className="muted" data-remote-note>This MOSS can't watch another environment's screen.</p> : null}
         {port !== undefined && shown === undefined ? (

@@ -28,6 +28,7 @@
 
 /* The box: attachments, then the row of + / text / microphone / send. */
 .cl-composer__box {
+  --cl-solid: var(--moss-composer-background);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -46,8 +47,8 @@
   border-radius: inherit;
   z-index: -1;
   pointer-events: none;
-  background: color-mix(in srgb, var(--moss-composer-background) var(--cl-control-cover, 100%), transparent);
-  backdrop-filter: var(--cl-control-blur, none);
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
   will-change: var(--cl-control-layer, auto);
 }
 

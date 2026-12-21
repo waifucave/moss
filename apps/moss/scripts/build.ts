@@ -54,7 +54,10 @@ cpSync(join(root, "src", "window", "index.html"), join(windowOut, "index.html"))
 // process so the running app can wear one (src/main/app-icon.ts).
 cpSync(join(root, "build", "family"), join(out, "main", "app-icons"), { recursive: true });
 if (testBuild) cpSync(join(root, "../desktop/src/core/menu.css"), join(windowOut, "code-menu.css"));
-cpSync(join(root, "src", "window", "window.css"), join(windowOut, "window.css"));
+writeFileSync(join(windowOut, "window.css"), [
+  readFileSync(join(root, "src/window/window.css"), "utf8"),
+  readFileSync(join(root, "../../packages/plugin-sdk/src/ui/ultra-thin-material.css"), "utf8"),
+].join("\n"));
 // The pages' own styles (lane MA2's: the side panel, Plugins and Settings), after the window's.
 cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));
 // The conversation parts MOSS reuses from MOSS Code's conversation (a reply's Markdown, a bot's question): its own stylesheet, copied

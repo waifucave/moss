@@ -16,6 +16,7 @@ installOwnIcons();
 installPluginAssetRewrite();
 const isCode = location.pathname.endsWith("chrome-code.html");
 document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+if (!isCode) document.documentElement.setAttribute("data-translucent", "");
 const turns = [
   "What would you put on the first page of the garden journal?",
   "Start with a small map of the beds. Leave a line under each name for the sowing date and the first signs of growth. A photograph from the same spot every week makes it easy to compare changes.",

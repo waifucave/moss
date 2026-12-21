@@ -18,7 +18,7 @@
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
@@ -373,10 +373,10 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
       {sidebarHidden ? (
         <div className="cl-window__sidebar-held" hidden>{sidebar}</div>
       ) : (
-        <div className="cl-window__sidebar" ref={sidebarBox}>
+        <UltraThinMaterial surface="sidebar" className="cl-window__sidebar" ref={sidebarBox}>
           <div className="cl-window__sidebar-content">{sidebar}</div>
           {sideResize.handle}
-        </div>
+        </UltraThinMaterial>
       )}
       <section className="cl-window__main" aria-label={title}>
         {reveal && (
@@ -386,10 +386,10 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
           </button>
         )}
         {!noBar && (
-        <header className="cl-window__bar" ref={barBox}>
+        <UltraThinMaterial as="header" surface="bar" className="cl-window__bar" ref={barBox}>
           <SkinPaint id="bar" paint={skin?.["bar"]} />
           {barFill ? barFill(stockBar) : stockBar}
-        </header>
+        </UltraThinMaterial>
         )}
         {needDrag && <div className="cl-chrome-drag cl-chrome-drag--fallback" aria-hidden="true" />}
         {needSidebarButton && <SidebarButton className="cl-chrome-fallback" />}
