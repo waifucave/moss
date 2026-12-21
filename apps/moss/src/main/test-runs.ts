@@ -669,7 +669,16 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       }
       throw new Error("The walk options did not render");
     })()`,
-  }];
+  }, ...([["notes", "cobalt", ".cl-conv-ui__list"], ["fields", "onyx", "textarea"], ["bars", "ada", ".cl-conv-ui__bar"], ["lines", "kite", ".cl-conv-ui__line"]] as const).map(([key, bot, selector]) => ({
+    name: "openui-" + key, go: { bot, panel: false, strip: false },
+    run: `(async () => {
+      for (let i = 0; i < 80; i++) {
+        if (document.querySelector('[data-bubble="bot"] .cl-conv-ui ' + ${JSON.stringify(selector)})) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("Missing visual reply: ${key}");
+    })()`,
+  }))];
   if (only === "face-asleep") return [
     { name: "face-asleep-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: FACE_CHECK },
     { name: "face-asleep-list", go: { bot: "onyx", botPanel: false, panel: false, strip: false } },
