@@ -19,8 +19,11 @@ const rowKinds = new Map<string, MossIconName>([
   ["▤", "layers"], ["◆", "mesh"], ["▦", "warp"], ["↻", "rotate"],
   ["▶", "play"], ["▣", "folder"], ["▧", "image"], ["☺", "smile"], ["·", "dot"],
 ]);
+const filters = new Map<string, MossIconName>([
+  ["part", "layers"], ["artMesh", "mesh"], ["warp", "warp"], ["rotation", "rotate"],
+]);
 const slots = [
-  "button.tb", ".view-controls button", "button.menu-button", "button.float-close", ".tab-close",
+  "button.tb", "button.kind-filter", ".view-controls button", "button.menu-button", "button.float-close", ".tab-close",
   "button.close", "button.row-toggle", ".row .icon", ".tab-icon", ".ctx-menu .check", ".param .onkey",
   ".mesh-bar button", "button[data-testid=play]", "button[data-testid=key-here]",
   "button[title^='Previous frame']", "button[title^='Next frame']",
@@ -28,6 +31,7 @@ const slots = [
 
 function drawing(el: HTMLElement, text: string): MossIconName | undefined {
   const id = el.dataset.testid ?? "";
+  if (el.matches(".kind-filter")) return filters.get(el.dataset.filterKind ?? "");
   if (id === "play" || id === "tb-anim.play") return text.endsWith("Stop") ? "stop" : "play";
   if (el.matches(".row-toggle.hide")) return text === "◌" ? "eye-off" : "eye";
   if (el.matches(".row-toggle.lock")) return text === "■" ? "lock" : "unlock";
@@ -92,6 +96,9 @@ const styles = `
   --moss-selection: ButtonFace; accent-color: var(--accent);
 }
 :root :is(button.on, button.primary, .tb.on, .drag-ghost) { color: var(--moss-on-accent); }
+/* The selected tabs sit on the panel itself. They have no solid accent behind them. */
+:root button:is(.dock-tab, .view-tab, .menu-title, .cmd-item, .track-name, .row-toggle).on { color: var(--text); }
+:root button.kind-filter { display: inline-flex; align-items: center; padding: 3px 6px; }
 :root :is(.row.selected, .param.selected, .drop-marker) { background: var(--moss-selection); }
 :root :is(.mesh-bar, .band, .view-controls, .status) { background: var(--panel); }
 :root :is(.viewport, .atlas-view img) {

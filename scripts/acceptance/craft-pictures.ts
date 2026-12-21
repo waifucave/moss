@@ -746,12 +746,20 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
               const r = icon.getBoundingClientRect(), path = icon.querySelector("path");
               return r.width > 0 && r.width === r.height && path && parseFloat(doc.defaultView.getComputedStyle(path).strokeWidth) === 1.875;
             });
-            return JSON.stringify({ valid, names: marks.map(icon => icon.dataset.mossIcon) });
+            const filters = [...doc.querySelectorAll('.kind-filter [data-moss-icon]')].map(icon => icon.dataset.mossIcon);
+            const selected = [...doc.querySelectorAll('.dock-tab.on')].filter(tab => tab.getBoundingClientRect().width);
+            const ink = doc.defaultView.getComputedStyle(doc.documentElement).color;
+            const readable = selected.length > 0 && selected.every(tab => doc.defaultView.getComputedStyle(tab).color === ink);
+            return JSON.stringify({ valid, readable, filters, names: marks.map(icon => icon.dataset.mossIcon) });
           })()`);
           return result || undefined;
         });
         say(`${name} Mochi Maker controls ${icons}`);
-        const bar = JSON.parse(icons) as { valid: boolean; names: string[] };
+        const bar = JSON.parse(icons) as { valid: boolean; readable: boolean; filters: string[]; names: string[] };
+        if (!bar.readable) into.problems.push(`${name}: the active Mochi Maker tabs lack the panel's text colour`);
+        if (!["layers", "mesh", "warp", "rotate"].every(key => bar.filters.includes(key))) {
+          into.problems.push(`${name}: missing Mochi Maker object filters`);
+        }
         if (!bar.valid || !["texture", "mesh", "vertex-select", "warp", "rotate", "pointer", "brush", "lasso", "undo", "redo"].every(key => bar.names.includes(key))) {
           into.problems.push(`${name}: Mochi Maker's modeling icons are missing or squeezed`);
         }
