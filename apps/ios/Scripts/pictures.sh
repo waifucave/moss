@@ -138,6 +138,10 @@ for AP in light dark; do
   shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
   shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
   shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  for part in report charts fields choices; do
+    shoot "$AP" moss "$MOSS" "catalogue-$part" -screen conversation -scenario quiet -open alpha -settingsTab "catalogue-$part"
+    shoot "$AP" code "$CODE" "catalogue-$part" -screen session -scenario quiet -open c2 -settingsTab "catalogue-$part"
+  done
   for pin in coral custom; do
     for part in report charts fields choices; do
       shoot "$AP" moss "$MOSS" "reply-$pin-$part" -screen home -scenario quiet -settingsTab "reply-$pin-$part"

@@ -147,7 +147,7 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
-    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.sharedPhone = sharedPhone
         self.scenario = scenario
@@ -234,6 +234,19 @@ public actor FakeEngineClient: EngineClient {
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if let replyPage, replyPage.hasPrefix("catalogue-") {
+                let key = String(replyPage.dropFirst("catalogue-".count))
+                let questions = ["report": "Can you put together a weekend by the coast?", "charts": "How does the weather look this weekend?",
+                                 "choices": "What can I change about the booking?", "fields": "What details do you need for the hotel?"]
+                if let program = ReplyGallery.programs[key], let question = questions[key] {
+                    for session in ["s_alpha", "c2"] {
+                        conversations[session] = [
+                            ChatMessage(id: "question", role: .user, text: question, at: SampleData.ago(90)),
+                            ChatMessage(id: "reply", role: session == "c2" ? .agent : .bot, text: SampleData.fenced(program), at: SampleData.ago(60)),
+                        ]
+                    }
+                }
+            }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .midTurn:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
