@@ -402,7 +402,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
       await s.call("bot.edit", { id: bot.id, patch: { face: { material: value } } });
     });
     putToolType(bot.id);
-    put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Buttons, charts and forms in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
+    put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Choices, links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
     });
     for (const [pluginId, fields] of botFields) {

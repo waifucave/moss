@@ -1752,6 +1752,15 @@ export class MossEngine {
     return { ok: true };
   }
 
+  async openCodingSession(session: string): Promise<boolean> {
+    if (!this.client) return false;
+    try {
+      const result = await this.client.request<{ opened: boolean }>("app.openIn",
+        { program: "code", what: { kind: "session", session } }, 35_000);
+      return result.opened;
+    } catch { return false; }
+  }
+
   /** A file a reply listed (`session.replyFileOpen`): open it here, show it in its folder, or ask (`stat`) whether it is still there. */
   async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }> {
     const client = this.client;

@@ -1,3 +1,5 @@
+import { sessionKey } from "../shared/basic-reply";
+import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`, mounts no plugin part and runs no plugin UI runtime: its
@@ -1285,6 +1287,11 @@ function wireBridge(): void {
     return engine.stop(bot);
   });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
+  handle("moss:open-coding-session", (w, a) => {
+    if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
+    return engine.openCodingSession(a.id);
+  });
+  handle("moss:street-tiles", (w, a) => personPressed(w) ? streetTiles(a.z, a.x, a.y) : {});
   handle("moss:open-link", (w, a) => {
     const url = str(a.url, 4_000);
     if (url === undefined || !/^(https?:\/\/|mailto:)/i.test(url) || !personPressed(w)) return false;
