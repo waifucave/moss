@@ -1822,7 +1822,7 @@ button.cl-tab--start[data-selected] {
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
-  --cl-control-blur: blur(var(--cl-bar-softness));
+  --cl-control-blur: blur(var(--cl-input-softness));
   --cl-control-layer: backdrop-filter;
   --cl-control-cover: var(--cl-control-weight);
   --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
@@ -1831,13 +1831,13 @@ button.cl-tab--start[data-selected] {
   position: relative;
   z-index: 1;
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) {
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
   --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-panel-tabs {
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {
   background: var(--cl-title-fill);
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar {
+.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-window__bar {
   will-change: backdrop-filter;
   transition: none;
   box-shadow: var(--cl-material-shadow);

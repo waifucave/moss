@@ -28,8 +28,8 @@ const wallpaper = `
 
 // Both treatments use the same material. Only this gallery changes its inputs.
 const vivid = `
-  :root { --cl-side-cover: 55%; --cl-bar-colour: 8; --cl-input-colour: 1.8 }
-  .conversation, .cl-window { --cl-control-weight: 52% !important; --cl-bar-cover: 95% !important; --cl-input-contrast: .915 !important }
+  :root { --cl-side-cover: 55%; --cl-bar-colour: 16; --cl-input-colour: 1.8 }
+  .conversation, .cl-window { --cl-control-weight: 52% !important; --cl-input-rim-weight: 95% !important; --cl-input-contrast: .915 !important }
 `;
 
 function placeSamples() {
@@ -263,6 +263,61 @@ export async function captureCrossing(page, app, capture) {
   await capture(`material--${app}-curve.png`, page, clip);
 }
 
+// Render the former 96% title over the same moving log. Keep the input
+// and sidebar fixed, and compare the real pixels under the title.
+async function compareTitle(page, board, app, theme, capture, current, colour) {
+  const box = await page.evaluate(() => {
+    const title = document.querySelector('[data-moss-material="bar"]');
+    const input = document.querySelector('[data-moss-material="composer"]');
+    const style = getComputedStyle(title);
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const alpha = ctx.getImageData(0, 0, 1, 1).data[3] / 255;
+    const weight = parseFloat(getComputedStyle(input).getPropertyValue("--cl-control-weight")) / 100;
+    const r = title.getBoundingClientRect();
+    const palette = document.querySelector(".garden-palette").getBoundingClientRect();
+    return { alpha, weight, left: r.left, width: r.width, bottom: r.bottom, x: palette.x + palette.width * .14 };
+  });
+  const old = await page.addStyleTag({ content: `
+    .conversation, .cl-window { --cl-bar-cover: 96% !important }
+    [data-moss-material="bar"] { backdrop-filter: contrast(.18) saturate(1.4) blur(26px) !important }
+  ` });
+  const previous = await page.screenshot({ animations: "disabled", caret: "hide" });
+  await old.evaluate(el => el.remove());
+  const [before] = await page.evaluate(readPatches, { data: previous.toString("base64"), points: [[box.x, box.bottom - 18]] });
+  const width = Math.ceil(box.width);
+  await board.setViewportSize({ width: width + 40, height: 370 });
+  await board.setContent(`<!doctype html><meta name="color-scheme" content="light dark"><style>
+    body { margin: 0 20px; font: 16px system-ui; background: light-dark(#ececee,#101011) }
+    header { display: flex; justify-content: space-between; align-items: center; height: 48px }
+    div { overflow: hidden; width: ${width}px; height: 126px; border-radius: 12px }
+    img { display: block; width: ${page.viewportSize().width}px; margin-left: -${box.left}px }
+  </style>` + [previous, current].map((png, i) => `<header><b>${i ? "Now · 74% tint" : "Before · 96% tint"}</b>
+    <span>${app === "bot" ? "MOSS" : "MOSS Code"} · ${theme}</span></header>
+    <div><img src="data:image/png;base64,${png.toString("base64")}"></div>`).join(""));
+  await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
+  await capture(`material--${app}-bars.png`, board);
+
+  // The ink and the blank part pass under the bar in exactly the same place.
+  // Read the same row as MOSS's eight-level acceptance check and the centre.
+  const swatch = page.locator(".garden-palette").first();
+  const levels = [];
+  try {
+    for (const tone of ["black", "white"]) {
+      await swatch.evaluate((el, value) => { el.style.background = value; }, tone);
+      const data = (await page.screenshot({ caret: "hide" })).toString("base64");
+      levels.push(await page.evaluate(readPatches, { data, brightness: true,
+        points: [[box.x, box.bottom - 6], [box.x, box.bottom / 2]] }));
+    }
+  } finally {
+    await swatch.evaluate(el => el.style.removeProperty("background"));
+  }
+  const trace = levels[0].map((n, i) => Math.abs(n - levels[1][i]));
+  console.log(`MATERIAL_TITLE ${app} ${theme} ${JSON.stringify({ ...box, before, colour, levels, trace })}`);
+  return { ...box, before, colour, trace };
+}
+
 export async function compareMaterials(browser, page, app, theme, capture) {
   const sheet = await page.addStyleTag({ content: wallpaper });
   await page.evaluate(placeSamples);
@@ -293,6 +348,7 @@ export async function compareMaterials(browser, page, app, theme, capture) {
       <img src="data:image/png;base64,${png.toString("base64")}"></section>`).join(""));
     await board.evaluate(() => Promise.all(Array.from(document.images, img => img.decode())));
     await capture(`material--${app}-pair.png`, board);
+    const title = await compareTitle(page, board, app, theme, capture, pair[1], colour[1][0]);
     await checkInputEdges(page, app + "-" + theme + " wide");
     // Cross the input's width cap after mount. The left gutter changes
     // even while the capped input itself is still the same width.
@@ -326,6 +382,9 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     if (colour[0].some((value, i) => value < 3 || value <= colour[1][i])) {
       throw new Error("Colour must come through all three surfaces more strongly in A");
     }
+    if (title.weight !== .74 || Math.abs(title.alpha - title.weight) > 1 / 255) throw new Error("Title and input tint differ");
+    if (title.colour <= title.before) throw new Error("No increase in colour through the title");
+    if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
   } finally {
     await board.close();
     await sheet.evaluate(el => el.remove());

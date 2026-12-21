@@ -24,12 +24,18 @@
 }
 
 [data-moss-material="bar"] {
-  /* Soften luminance independently of colour, then diffuse the result.
-     At 96% cover, even black to white contributes 255 × .18 × .04 < 2.
-     The input's lighter cover gives the same neutral lift at rest. */
-  --cl-material-filter: contrast(.18) saturate(var(--cl-bar-colour, 1.4)) blur(var(--cl-bar-softness, var(--cl-radius)));
+  /* Preserve broad colours while diffusing letter shapes. Contrast pivots
+     around mid-grey, so move that grey towards the appearance's surface.
+     For neutral ink the full light-mode span is .045 × 1.8 × .26 × 255. */
+  --cl-bar-tone: brightness(1.8);
+  --cl-material-filter: contrast(.045) saturate(var(--cl-bar-colour, 12)) var(--cl-bar-tone) blur(var(--cl-bar-softness, var(--cl-radius)));
   --cl-material-fill: var(--cl-title-fill, var(--cl-tint));
   --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Mirror the lift about white so the dark surface stays dark. */
+  [data-moss-material="bar"] { --cl-bar-tone: invert(1) brightness(1.66) invert(1); }
 }
 
 /* The same switch that lets the transcript run under the dock. A compact
@@ -78,14 +84,14 @@
   }
   [data-dock-clear] [data-moss-material="composer"] {
     /* Only plain ground under the control. Keep the same tone and rim. */
-    --cl-bar-softness: 4px;
+    --cl-input-softness: 4px;
   }
   [data-moss-material="composer"] {
-    --cl-material-filter: contrast(var(--cl-input-contrast, .874)) saturate(var(--cl-input-colour, 1.05)) blur(var(--cl-bar-softness, 26px));
+    --cl-material-filter: contrast(var(--cl-input-contrast, .874)) saturate(var(--cl-input-colour, 1.05)) blur(var(--cl-input-softness, 26px));
     /* A blur at the boundary can still carry sharp strokes. Ease into the
-       stronger title tint inside the top and bottom of the rounded box. */
+       stronger rim tint inside the top and bottom of the rounded box. */
     --cl-input-plane: var(--cl-glass-plane, var(--cl-solid));
-    --cl-input-rim: color-mix(in srgb, var(--cl-input-plane) var(--cl-bar-cover, 96%), transparent);
+    --cl-input-rim: color-mix(in srgb, var(--cl-input-plane) var(--cl-input-rim-weight, 96%), transparent);
     --cl-input-centre: color-mix(in srgb, var(--cl-input-plane) var(--cl-control-weight, 74%), transparent);
     --cl-material-fill: linear-gradient(
       var(--cl-input-rim) 2px,
