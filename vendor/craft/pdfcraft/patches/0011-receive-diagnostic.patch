@@ -1,0 +1,30 @@
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index c739084..a1b75a6 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -72,8 +72,24 @@ pub fn dark() -> Option<bool> {
+ }
+ 
+ /// Keep the last complete theme until a new message has parsed successfully.
++fn set_receive_diag(state: &str) {
++    #[cfg(target_arch = "wasm32")]
++    if let Some(canvas) = eframe::web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("pdfcraft")) {
++        canvas.set_attribute("data-moss-receive", state).ok();
++    }
++}
++
+ pub fn receive(json: &str, dark: bool) -> Option<()> {
+-    let mut definition = craft::theme::format::parse(json.as_bytes()).ok()?.theme;
++    let mut definition = match craft::theme::format::parse(json.as_bytes()) {
++        Ok(parsed) => {
++            set_receive_diag("ok");
++            parsed.theme
++        }
++        Err(_) => {
++            set_receive_diag("parse-failed");
++            return None;
++        }
++    };
+     // MOSS: the accent family stays neutral. Tokens the theme file does not pin resolve from the
+     // accent seed, so selection, links and tool borders would take the seed's hue; pin them to
+     // the panel and text the host sent instead.
