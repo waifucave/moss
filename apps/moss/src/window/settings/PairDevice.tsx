@@ -21,7 +21,7 @@ function QrPicture(props: { text: string }) {
 
 /** Pairing another device without an account (spec §8.1): show a code here (and a picture of it for a phone), or enter the code
  *  the other device shows. The joiner shows the comparison words while the host approves its sealed card. */
-export function PairDevice(props: { pairing: PairingRow | undefined; chat?: boolean; confirming?: boolean }) {
+export function PairDevice(props: { pairing: PairingRow | undefined; chat?: boolean }) {
   const p = props.pairing;
   const [code, setCode] = useState("");
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -30,7 +30,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
   const run = (r: Promise<{ ok: true } | { ok: false; why: string }>): void => { void r.then((x) => setWhy(x.ok ? undefined : x.why)); };
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
-  const ticking = p !== undefined && p.ended === undefined && p.checking !== true && !props.confirming && p.expiresAt !== undefined;
+  const ticking = p !== undefined && p.ended === undefined && p.checking !== true && p.expiresAt !== undefined;
   useEffect(() => {
     if (!ticking) return;
     setNow(Date.now());
@@ -58,7 +58,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
         <div className="ma2-pair__body" role="status">
           {p.ended !== undefined ? <p>{p.ended}</p> : p.joining ? (
             <p className="muted small" data-pair-checking>Waiting for approval on <bdi>{p.peerName ?? "the other device"}</bdi>.<br /><strong>{p.words?.join(" ")}</strong></p>
-          ) : p.checking === true || props.confirming ? (
+          ) : p.checking === true ? (
             <p className="muted small" data-pair-checking>Compare the four words on the card with {p.peerName ?? "the other device"}.</p>
           ) : lapsed ? (
             <p className="muted small" data-pair-lapsed>The code stopped working. Show a new one to try again.</p>

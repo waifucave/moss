@@ -145,6 +145,8 @@ export interface FakeEngine {
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** Drive the existing synthetic phone through the host-side display stages. */
+  previewPair(stage: "words" | "done"): void;
   /** The lease from now on (`main.get` answers it), and a `lease_changed` event for it, as the engine sends when who
    *  runs the bots moves. */
   setLease(lease: Record<string, unknown>): void;
@@ -830,6 +832,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    previewPair(stage) {
+      if (stage === "words") { pairSteps("pair_host", "Pixel"); return; }
+      if (!pairCardId || !cards.delete(pairCardId)) throw new Error("Missing fixture device card");
+      router.resolved(pairCardId);
+      event("approvals", { type: "card_resolved", id: pairCardId, outcome: "approved", option: "approve" });
+      event("devices", { type: "pairing_changed", pairingId: "pair_host", step: "done", peerName: "Pixel" });
+    },
     setLease: (l) => { lease = l; event("devices", { type: "lease_changed", lease: l }); },
     setAuthOrigin: (o, emit = false) => {
       authOrigin = o;

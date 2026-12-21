@@ -66,6 +66,15 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 let cardSet = "default";
 let turnMarker = "";
 const cardSetWatch = setInterval(() => {
+  if (process.env.MOSS_RENDER_SCENES === "pair-one") {
+    const file = join(resolve(out), PAIR_SCAN_FILE);
+    let stage = "";
+    try { stage = readFileSync(file, "utf8"); } catch { /* No transition requested. */ }
+    if (stage === "words" || stage === "done") {
+      rmSync(file, { force: true });
+      engine.previewPair(stage);
+    }
+  }
   let marker = "";
   try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
   if (marker && marker !== turnMarker) {

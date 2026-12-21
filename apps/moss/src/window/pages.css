@@ -160,6 +160,9 @@
   --moss-color-hairline-raised: color-mix(in srgb, var(--pair-accent) 32%, var(--line));
   --moss-color-raised: color-mix(in srgb, var(--pair-accent) 5%, var(--surface));
 }
+/* The sealed comparison supplies its own surface. Keep its full width and
+   leave the frame free of overlays, masks, transforms and transitions. */
+.chat-pair > .card { max-width: none; margin: 0; }
 .ma2-pair[data-active] { text-align: center; }
 .ma2-pair[data-active] h3 { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 15px; font-weight: 600; margin: 0 0 10px; }
 .ma2-pair__body { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }

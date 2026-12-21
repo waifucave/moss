@@ -639,6 +639,34 @@ describe("Settings", () => {
     } finally { r.unmount(); }
   });
 
+  test("one chat pairing slot replaces the QR with its sealed card and then the outcome", async () => {
+    const { App } = await import("../src/window/App");
+    const { e, engine, bridge } = await setup();
+    bridge.pendingShow = async () => ({ bot: "fern" });
+    e.router.report({ connId: 1, program: "moss" }, { windows: [{ window: "main", visible: true, focused: true, showing: { kind: "bot", id: "fern" } }] });
+    const r = render(h(App));
+    const find = (selector: string) => r.container.querySelector(selector);
+    try {
+      await until(() => !!find("[data-bot-row=fern][aria-current=true]"));
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find("[data-chat-pair] [data-pair-qr]"));
+      const slot = find("[data-chat-pair]");
+      e.previewPair("words");
+      await until(() => !!find("[data-chat-pair] [data-device-confirmation]"));
+      expect(find("[data-chat-pair]") === slot).toBe(true);
+      expect(r.container.querySelectorAll("[data-device-confirmation]").length).toBe(1);
+      expect(find("[data-pairing]")).toBeNull();
+      expect(find("[data-pair-qr]")).toBeNull();
+      expect(find("[data-pair-cancel]")).toBeNull();
+      expect(callsOf(e, "card.answer").length).toBe(0);
+      e.previewPair("done");
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-chat-pair]") === slot).toBe(true);
+      expect(find("[data-device-confirmation]")).toBeNull();
+      expect(find("[data-pair-ended]")?.textContent).toBe("Paired with Pixel");
+    } finally { r.unmount(); }
+  });
+
   test("pairing a device in Settings: a code shown here with its picture and expiry, the engine's step (never its four words), the end; removing a device is the engine's card too", async () => {
     const { e, engine } = await setup();
     // The page as App draws it: the view's pairing and devices revision follow the engine's steps.
