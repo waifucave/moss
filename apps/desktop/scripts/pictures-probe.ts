@@ -563,7 +563,7 @@ export async function run(ctx: Ctx): Promise<void> {
       writeFileSync(join(web, tone + ".png"), readFileSync(join(import.meta.dir, "../build/Icon.icon/Assets/icon-" + tone + ".png")));
     }
     table.push(...codeReplies.map(({ key, phrase, title, program }) => ({
-      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](~/work/web-app/light.png) ![Dark](~/work/web-app/dark.png)" : ""),
+      phrase, title, reply: replyFence(program) + (key === "gallery" ? "\n\n![Light](home/Studio/work/web-app/light.png) ![Dark](home/Studio/work/web-app/dark.png)" : ""),
     })));
   }
   table.push(sizes, budget, ...replyExamples.map(({ phrase, title, program }) => ({ phrase, title, reply: replyFence(program) })));
@@ -814,6 +814,24 @@ export async function run(ctx: Ctx): Promise<void> {
       await turnEnded(session, 1);
       await openSession(session);
       const region = await until(example.title, 30_000, () => docWith(cdp, ".cl-conv-ui__card", codeReplies.some(r => r.key === example.key) ? example.title : undefined));
+      if (example.key === "weather") {
+        await until("both reported scores", 10_000, () => cdp.evaluate(region.session,
+          "Array.from(document.querySelectorAll('.cl-conv-ui__stat-value'), el => el.textContent).slice(-2).join('-') === '2-1' || undefined"));
+      }
+      if (example.key === "gallery") {
+        // If this host has no reply preview, exercise the same file picker the
+        // person uses. No file contents or paths go into the reply programme.
+        for (const tone of ["light", "dark"]) {
+          const selector = 'input[data-picture="' + tone + '.png"]';
+          if (!(await cdp.evaluate(region.session, "!!document.querySelector(" + J(selector) + ")"))) continue;
+          say("App artwork: selecting local " + tone + " image");
+          const { root } = await cdp.send<{ root: { nodeId: number } }>("DOM.getDocument", {}, region.session);
+          const { nodeId } = await cdp.send<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector }, region.session);
+          await cdp.send("DOM.setFileInputFiles", { nodeId, files: [join(web, tone + ".png")] }, region.session);
+        }
+        await until("both gallery images decoded", 10_000, () => cdp.evaluate(region.session,
+          "Array.from(document.querySelectorAll('.cl-code-picture img')).filter(el => el.naturalWidth > 0).length === 2 || undefined"));
+      }
       for (const scheme of ["light", "dark"] as const) {
         await shootReadme(cdp, "readme-openui-" + example.key + "-" + scheme, async () => {
           await cdp.evaluate(region.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");

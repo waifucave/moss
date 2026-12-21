@@ -243,11 +243,12 @@ test("partial draft and graph settle with the complete reply before editing is e
 test("a failed provider refresh keeps the last reported state and observation time", async () => {
   const feed = async () => { throw Error("offline"); };
   render(<SettingsFeed.Provider value={feed}><ReplyLibrary.Provider value={codeLibrary}>
-    <MarkdownText text={openuiBlock('root = Card([Scoreboard("North","South","Suspended","18:14",null,2,1)])')} renderFence={openUIFence} />
+    <MarkdownText text={openuiBlock('root = Card([Scoreboard("North","South","Suspended","18:14",2,1)])')} renderFence={openUIFence} />
   </ReplyLibrary.Provider></SettingsFeed.Provider>);
   fireEvent.click(screen.getByText("Refresh"));
   await act(() => settle());
   expect(screen.getByText("Suspended")).toBeTruthy();
+  expect(Array.from(document.querySelectorAll(".cl-conv-ui__stat-value"), e => e.textContent)).toEqual(["2", "1"]);
   expect(screen.getByText("Refresh failed · Snapshot · 18:14")).toBeTruthy();
   expect(screen.getByText("Refresh").hasAttribute("disabled")).toBe(false);
 });
@@ -264,5 +265,20 @@ test("the dashboard recalculates both endpoints without a turn", () => {
     fireEvent.change(screen.getByLabelText("price"), { target: { value: price } });
     expect(totals()).toEqual([month,year]);
   }
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("choosing a local image keeps it on its own slide, and removing it releases the preview", () => {
+  const send = draw('Gallery([Picture("one.png","One"),Picture("two.png","Two")],"carousel")');
+  const picker = document.querySelector<HTMLInputElement>('input[data-picture="one.png"]')!;
+  const file = new File(["image"], "one.png", { type: "image/png" });
+  fireEvent.change(picker, { target: { files: [file] } });
+  expect(screen.getByAltText("One").getAttribute("src")).toStartWith("blob:");
+  fireEvent.click(screen.getByText("Next"));
+  expect(screen.queryByRole("img")).toBeNull();
+  fireEvent.click(screen.getByText("Previous"));
+  expect(screen.getByRole("img", { name: "One" })).toBeTruthy();
+  fireEvent.click(screen.getByText("Remove local image"));
+  expect(screen.queryByAltText("One")).toBeNull();
   expect(send).not.toHaveBeenCalled();
 });

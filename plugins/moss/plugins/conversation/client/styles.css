@@ -2818,3 +2818,9 @@ span.cl-conv-user__open {
 .cl-code-entity svg { vertical-align: middle; }
 .cl-code-pin { fill: var(--moss-color-surface); }
 .cl-code-plot g:has(> .cl-code-pin), .cl-code-plot circle { cursor: pointer; }
+.cl-conv-ui__field:has(> input[role="switch"]) {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--moss-space-s);
+}

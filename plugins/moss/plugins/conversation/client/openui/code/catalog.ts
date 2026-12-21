@@ -63,7 +63,7 @@ const learning = [
 ];
 const Picture = part("Picture", "File name of a local Markdown image in this same reply, alternative text and optional public source.", { file: text, alt: text, source: opt });
 const media = [
-  part("Gallery", "One image, grid or swipeable carousel. Use local Markdown images with absolute or ~/ paths outside this fence for host previews.", { pictures: z.array(Picture.ref), mode: z.enum(["grid","carousel"]).optional() }),
+  part("Gallery", "One image, grid or swipeable carousel. Use local Markdown images with full folder-tree paths outside this fence for host previews, or let the person pick local images.", { pictures: z.array(Picture.ref), mode: z.enum(["grid","carousel"]).optional() }),
   part("Entity", "Expandable details, optional link and icon.", { title: text, detail: text, url: opt, icon: z.enum(["place","person","event","package","book","code"]).optional() }),
   part("Pronounce", "Speak a disambiguating phrase using an installed local voice. Include language tag and written cue.", { phrase: text, language: text, cue: text }),
   part("Video", "Local file player with chapter offsets in seconds. External source opens separately.", { title: text, source: opt, seconds: z.array(number).optional(), transcript: opt }),
@@ -79,7 +79,7 @@ const connected = [
   part("Exchange", "Local two-way currency converter. Rate is target per one base.", { base: text, target: text, rate: number, ...origin }),
   part("Stock", "Quote history with elapsed x, price y and dated point labels. Include exchange and currency.", { title: text, prices: z.array(Point.ref), ...origin }),
   part("Weather", "Observation and separately dated forecast.", { place: text, now: text, forecast: z.array(Reading.ref), ...origin }),
-  part("Scoreboard", "Use reported state, including scheduled or suspended. Omit unknown scores.", { home: text, away: text, status: text, ...origin, homeScore: number.optional(), awayScore: number.optional() }),
+  part("Scoreboard", "Use reported state, including scheduled or suspended. Omit unknown scores.", { home: text, away: text, status: text, asOf: text, homeScore: number.optional(), awayScore: number.optional(), source: opt }),
   part("Tracking", "Flight or package timeline. Include destination day and zone. Never infer landing or delivery.", { kind: z.enum(["flight","package"]), title: text, updates: z.array(Reading.ref), ...origin }),
   part("Places", "Selectable location map without street tiles. Supply known coordinates only.", { pins: z.array(Pin.ref), ...origin }),
   part("Route", "Route options, one Item per mode with verified legs in detail. Mark gaps and omit incomplete totals.", { title: text, routes: z.array(Item.ref), ...origin }),

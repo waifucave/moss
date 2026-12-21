@@ -6,20 +6,34 @@ import { type RenderProps, words } from "../components";
 import { InlineText } from "../inline";
 import { Carousel, Source, button, entries, group, list, row } from "./common";
 
-function Gallery({ props }: RenderProps) {
+function PictureView({ picture }: { picture: Record<string, unknown> }) {
   const files = useContext(ReplyPictures);
   const { live } = useContext(BlockContext);
-  const [large, expand] = useState("");
-  const slides = entries(props.pictures).map((p, i) => {
-    const file = files.find(f => f.name === p.file && f.kind === "picture" && f.state === "ok");
-    const src = safeAsset(file?.previewUrl);
-    const alt = words(p.alt) || words(p.file);
-    return <div key={i} className={group} data-expanded={large === p.file || undefined}>
-      {src ? <button className="cl-code-picture" type="button" disabled={live} aria-expanded={large === p.file}
-        onClick={() => expand(large === p.file ? "" : words(p.file))}><img src={src} alt={alt} /></button> : <small>Preview unavailable</small>}
-      <span>{alt} <Source url={p.source} /></span>
-    </div>;
-  });
+  const [large, expand] = useState(false);
+  const file = files.find(f => f.name === picture.file && f.kind === "picture" && f.state === "ok");
+  const [local, choose] = useState("");
+  useEffect(() => () => { if (local) URL.revokeObjectURL(local); }, [local]);
+  const src = safeAsset(file?.previewUrl) || local;
+  const alt = words(picture.alt) || words(picture.file);
+  const chooser = useRef<HTMLInputElement>(null);
+  return <div className={group} data-expanded={large || undefined}>
+    {src ? <button className="cl-code-picture" type="button" disabled={live} aria-expanded={large}
+      onClick={() => expand(!large)}><img src={src} alt={alt} /></button> :
+      <div className={row}>
+        <small>Preview unavailable</small>
+        <button type="button" className={button} disabled={live} onClick={() => chooser.current?.click()}>Choose image</button>
+        <input hidden ref={chooser} data-picture={words(picture.file)} type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={live}
+          onChange={e => {
+            const picked = e.target.files?.[0];
+            if (picked && ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(picked.type)) choose(URL.createObjectURL(picked));
+          }} />
+      </div>}
+    <span>{alt} {local ? <button type="button" className={button} disabled={live} onClick={() => { choose(""); expand(false); }}>Remove local image</button> : <Source url={picture.source} />}</span>
+  </div>;
+}
+
+function Gallery({ props }: RenderProps) {
+  const slides = entries(props.pictures).map((picture, i) => <PictureView key={words(picture.file) || i} picture={picture} />);
   return props.mode === "carousel" ? <Carousel slides={slides} /> : <div className="cl-code-grid">{slides}</div>;
 }
 

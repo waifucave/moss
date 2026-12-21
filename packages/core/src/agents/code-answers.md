@@ -70,14 +70,14 @@ Clock(zones: string[], instant?: string) — Compare live local times in IANA zo
 Exchange(base: string, target: string, rate: number, asOf: string, source?: string) — Local two-way currency converter. Rate is target per one base.
 Stock(title: string, prices: Point[], asOf: string, source?: string) — Quote history with elapsed x, price y and dated point labels. Include exchange and currency.
 Weather(place: string, now: string, forecast: Reading[], asOf: string, source?: string) — Observation and separately dated forecast.
-Scoreboard(home: string, away: string, status: string, asOf: string, source?: string, homeScore?: number, awayScore?: number) — Use reported state, including scheduled or suspended. Omit unknown scores.
+Scoreboard(home: string, away: string, status: string, asOf: string, homeScore?: number, awayScore?: number, source?: string) — Use reported state, including scheduled or suspended. Omit unknown scores.
 Tracking(kind: "flight" | "package", title: string, updates: Reading[], asOf: string, source?: string) — Flight or package timeline. Include destination day and zone. Never infer landing or delivery.
 Places(pins: Pin[], asOf: string, source?: string) — Selectable location map without street tiles. Supply known coordinates only.
 Route(title: string, routes: Item[], asOf: string, source?: string) — Route options, one Item per mode with verified legs in detail. Mark gaps and omit incomplete totals.
 Offers(kind: "flights" | "shopping" | "restaurants" | "events", title: string, items: Item[], asOf: string, source?: string) — Public comparisons. Include availability, price basis, fees and occurrence or variant in each Item. Use direct links for final decisions.
 
 ### media
-Gallery(pictures: Picture[], mode?: "grid" | "carousel") — One image, grid or swipeable carousel. Use local Markdown images with absolute or ~/ paths outside this fence for host previews.
+Gallery(pictures: Picture[], mode?: "grid" | "carousel") — One image, grid or swipeable carousel. Use local Markdown images with full folder-tree paths outside this fence for host previews, or let the person pick local images.
 Entity(title: string, detail: string, url?: string, icon?: "place" | "person" | "event" | "package" | "book" | "code") — Expandable details, optional link and icon.
 Pronounce(phrase: string, language: string, cue: string) — Speak a disambiguating phrase using an installed local voice. Include language tag and written cue.
 Video(title: string, source?: string, seconds?: number[], transcript?: string) — Local file player with chapter offsets in seconds. External source opens separately.

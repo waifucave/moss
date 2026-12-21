@@ -64,7 +64,7 @@ export function Carousel({ slides }: { slides: ReactNode[] }) {
     if (!live && start !== undefined && Math.abs(delta) > 48) setPage(Math.max(0, Math.min(slides.length - 1, index - Math.sign(delta))));
     setStart(undefined);
   }}>
-    {slides[index]}
+    {slides.map((slide, i) => <div key={i} hidden={index !== i}>{slide}</div>)}
     <Pager index={index} total={slides.length} move={setPage} />
   </div>;
 }
