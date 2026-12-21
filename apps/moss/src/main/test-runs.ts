@@ -651,6 +651,19 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
+  if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"]] as const).map(([part, bot]) => ({
+    name: "bot-blocks-" + part, go: { bot, panel: false, strip: false },
+    run: `(async () => {
+      for (let i = 0; i < 80; i++) {
+        if (document.querySelector('[data-part="${part}"] button')) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("Missing bot part: ${part}");
+    })()`,
+    ...(part === "map" ? { press: "[data-load-streets]", after: `(async () => {
+      for (let i = 0; i < 95 && !document.querySelector(".basic-map__source"); i++) await new Promise(resolve => setTimeout(resolve, 100));
+    })()` } : {}),
+  }));
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {

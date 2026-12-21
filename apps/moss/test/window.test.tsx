@@ -1107,6 +1107,55 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
   });
   const button = (r: { container: HTMLElement }, name: string) => [...r.container.querySelectorAll<HTMLButtonElement>(".cl-conv-ui__button")].find((b) => b.textContent === name)!;
 
+  const basic = (part: unknown) => reply(["```moss-bot", JSON.stringify(part), "```"].join("\n"));
+
+  test("a choice sends exactly its words and a link opens its destination without sending", async () => {
+    sent = []; opened = [];
+    const choices = await draw(IDLE(), basic({ type: "choices", items: ["Tomorrow", "Not now"] }));
+    await realPress(button(choices, "Tomorrow"));
+    expect(sent).toEqual([{ bot: "juniper", text: "Tomorrow" }]);
+    choices.unmount();
+    const links = await draw(IDLE(), basic({ type: "links", items: [{ title: "Timetables", url: "https://example.org/train" }] }));
+    const row = links.container.querySelector(".basic-row")!;
+    expect(row.textContent).toContain("example.org");
+    await realPress(row);
+    expect(opened).toEqual(["https://example.org/train"]);
+    expect(sent).toHaveLength(1);
+    links.unmount();
+  });
+
+  test("a session opens through the other app without sending a message", async () => {
+    sent = [];
+    const r = await draw(IDLE(), basic({ type: "session", title: "Review", id: "c2" }));
+    const ids: string[] = [];
+    window.moss!.openCodingSession = async id => { ids.push(id); return true; };
+    await realPress(r.container.querySelector(".basic-row")!);
+    expect(ids).toEqual(["c2"]);
+    expect(sent).toEqual([]);
+    r.unmount();
+  });
+
+  test("a place has a matching text row, and selecting it does not fetch streets or send words", async () => {
+    sent = [];
+    const r = await draw(IDLE(), basic({ type: "map", items: [{ title: "Hill", lat: 38, lon: -9 }, { title: "Beach", lat: 38.01, lon: -9 }] }));
+    expect(r.container.querySelectorAll(".basic-map__pin")).toHaveLength(2);
+    await realPress(r.container.querySelectorAll(".basic-row")[1]!);
+    expect(r.container.querySelector(".basic-row[aria-pressed=true]")?.textContent).toContain("Beach");
+    expect(r.container.querySelector(".basic-map img")).toBeNull();
+    expect(sent).toEqual([]);
+    r.unmount();
+  });
+
+  test("each photo keeps its own title and caption when the person advances", async () => {
+    const page = basic({ type: "photos", items: [{ file: 1, title: "Hill" }, { file: 2, title: "Beach", caption: "At dusk" }] });
+    const r = await draw(IDLE(), page);
+    expect(r.container.querySelectorAll(".basic-photos__track > button").length).toBe(2);
+    await realPress(r.container.querySelector('[aria-label="Next photo"]')!);
+    expect(r.container.querySelector(".basic-photos__footer")?.textContent).toContain("BeachAt dusk");
+    expect(r.container.querySelector(".basic-photos img")).toBeNull();
+    r.unmount();
+  });
+
   test("a reply's block is drawn as an interface, the rest of the reply as it was", async () => {
     sent = [];
     const r = await draw(IDLE(), reply());

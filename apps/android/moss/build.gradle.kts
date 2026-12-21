@@ -20,7 +20,10 @@ android {
     // person runs), or `fake`, the in-memory sample (pictures of a running app, no native library needed).
     flavorDimensions += "engine"
     productFlavors {
-        create("real") { dimension = "engine" }
+        create("real") {
+            dimension = "engine"
+            manifestPlaceholders["mapsAndroidKey"] = providers.environmentVariable("MOSS_ANDROID_MAPS_KEY").orElse("").get()
+        }
         create("fake") { dimension = "engine" }
     }
     compileOptions {
