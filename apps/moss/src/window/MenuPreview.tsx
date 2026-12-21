@@ -3,7 +3,8 @@
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useLayoutEffect, useRef } from "react";
 import { botPixels, defaultGaze, gazes } from "../main/bot-item";
-import { chevronPixels, markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
+import { chevronPixels } from "../../../desktop/src/main/icons";
+import { markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
 import { sessionButton, watchSessionList } from "../../../desktop/src/core/menu-row";
 import { codeShard, recentCode } from "../../../desktop/src/code-menu";
 import { botSVG } from "@waifucave/moss-plugin-sdk/ui/shards";

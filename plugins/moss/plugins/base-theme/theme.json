@@ -124,9 +124,9 @@
     "line.width": "1px",
 
     "icon.size": "24px",
-    "icon.stroke": 2,
+    "icon.stroke": 1.875,
     "icon.size.bar": "18px",
-    "icon.stroke.bar": 1.75,
+    "icon.stroke.bar": 1.875,
     "icon.size.small": "16px",
 
     "motion.fast": "150ms",

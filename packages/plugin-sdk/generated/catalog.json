@@ -2931,7 +2931,7 @@
     {
       "name": "icon.stroke",
       "type": "number",
-      "default": 2,
+      "default": 1.875,
       "doc": "An icon's stroke on that grid, in the grid's units."
     },
     {
@@ -2943,8 +2943,8 @@
     {
       "name": "icon.stroke.bar",
       "type": "number",
-      "default": 1.75,
-      "doc": "That icon's stroke, so its line is as thick as a 16px icon's."
+      "default": 1.875,
+      "doc": "The same stroke on the bar's icon grid."
     },
     {
       "name": "icon.size.small",
