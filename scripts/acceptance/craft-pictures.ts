@@ -704,6 +704,14 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       const rect = panel === undefined ? undefined : await viewRect(ctx, panel);
       const png = await capture(ctx);
       writeFileSync(join(o.out, name), png);
+      // The named fixtures only, as in the other desktop picture jobs. Keep both appearances with
+      // their original pixels even if a different panel fails after this one has been photographed.
+      if (process.env.GITHUB_ACTIONS === "true" && width === "column" && /^[a-z0-9-]+-column-(light|dark)\.png$/.test(name)) {
+        const data = Buffer.from(png).toString("base64");
+        console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+        console.log(`@@END craft ${name}`);
+      }
       const size = pngSize(png);
       const blank = size === undefined ? { blank: true, reason: "not a PNG" } : blankPicture(png);
       shas.push(sha(png));

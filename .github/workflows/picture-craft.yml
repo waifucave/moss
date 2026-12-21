@@ -42,6 +42,10 @@ on:
         type: choice
         options: [toolbar, themed]
         default: toolbar
+      web_builds:
+        description: "Optional same-commit web builds for these pictures, e.g. figcraft=123,gridcraft=456. Empty uses the bundled pins."
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -122,6 +126,13 @@ jobs:
         env:
           MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
+
+      - name: Select same-commit editor builds for the pictures
+        if: inputs.web_builds != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PICTURE_BUILDS: ${{ inputs.web_builds }}
+        run: bun scripts/craft/picture-builds.ts
 
       - name: MOSS editor builds for Sheets and Design
         env:
