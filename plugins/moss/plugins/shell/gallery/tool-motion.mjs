@@ -82,6 +82,18 @@ export async function captureToolMotion(page, sheet, file) {
   }
   if (poses.some(set => set.size < 3)) throw new Error("A running tool did not move at control size");
   writeFileSync(file, animation(frames, ms / frames.length));
+  // The host pauses the layer even if its web contents remain mounted. A resume must create
+  // one fresh animation per visible part, with no pending loops left on the previous timeline.
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const parts = [...document.querySelectorAll("[data-tool-motion]")];
+    root.setAttribute("data-moss-paused", "");
+    document.dispatchEvent(new Event("moss:visibilitychange"));
+    if (parts.some(n => n.getAnimations().length)) throw new Error("Tool motion continued in a paused window");
+    root.removeAttribute("data-moss-paused");
+    document.dispatchEvent(new Event("moss:visibilitychange"));
+    if (parts.some(n => n.getAnimations().length !== 1)) throw new Error("Tools did not resume exactly once");
+  });
   // Leave the isolated page in Reduce Motion for the still pictures, then restore it for the next appearance.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.waitForFunction(() => [...document.querySelectorAll("[data-tool-motion]")].every(n => !n.getAnimations().length));

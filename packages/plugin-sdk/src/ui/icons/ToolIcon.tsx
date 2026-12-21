@@ -30,15 +30,24 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
     if (!target || !host?.matchMedia || !target.animate) return;
     const doc = target.ownerDocument;
     const reduce = host.matchMedia("(prefers-reduced-motion: reduce)");
-    let play: Animation | undefined;
+    let stop: (() => void) | undefined;
+    let disposed = false;
     let visible = typeof host.IntersectionObserver !== "function";
     const update = () => {
-      play?.cancel();
-      if (!visible || (calm ?? reduce.matches) || doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-moss-paused")) return;
-      play = target.animate(frames.map(([ms, x, y, opacity, length]) => ({
+      stop?.();
+      stop = undefined;
+      if (disposed || !visible || (calm ?? reduce.matches) || doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-moss-paused")) return;
+      const loop = target.animate(frames.map(([ms, x, y, opacity, length]) => ({
         offset: ms! / motion.duration, transform: `translate(${x}px, ${y}px)`, opacity: opacity!,
         ...(name === "terminal" ? { strokeDashoffset: String(1 - length!) } : {}),
       })), { duration: motion.duration, iterations: Infinity, easing: "linear" });
+      // An infinite animation ends by cancellation when the tool finishes or goes offscreen.
+      // Its finished promise rejects on cancel, including during React's unmount.
+      let stopped = false;
+      void loop.finished.catch((error: unknown) => {
+        if (!stopped || (error as { name?: string })?.name !== "AbortError") throw error;
+      });
+      stop = () => { stopped = true; loop.cancel(); };
     };
     // A long conversation, or a panel in the background, can have many mounted tools.
     // Keep only visible calls on the browser's animation timeline.
@@ -52,11 +61,12 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
     doc.addEventListener("visibilitychange", update);
     doc.addEventListener("moss:visibilitychange", update);
     return () => {
+      disposed = true;
       observer?.disconnect();
       reduce.removeEventListener("change", update);
       doc.removeEventListener("visibilitychange", update);
       doc.removeEventListener("moss:visibilitychange", update);
-      play?.cancel();
+      stop?.();
     };
   }, [name, frames, calm]);
 
