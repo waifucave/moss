@@ -386,6 +386,29 @@
   background: var(--moss-color-attention);
 }
 
+/* A session that is running shows a small turning ring instead of the dot (the owner, 2026-12-21: running sessions get the
+   ring on their rows). A session that needs the person or has failed keeps its mark below. */
+.cl-sidebar__state[data-mood="thinking"]:not([data-status]),
+.cl-sidebar__state[data-mood="working"]:not([data-status]) {
+  width: 12px;
+  height: 12px;
+  border: 1.6px solid color-mix(in srgb, var(--moss-color-text-muted) 28%, transparent);
+  border-top-color: var(--moss-color-text-muted);
+  background: transparent;
+  animation: cl-sidebar-turn 0.9s linear infinite;
+}
+
+@keyframes cl-sidebar-turn {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-sidebar__state[data-mood="thinking"]:not([data-status]),
+  .cl-sidebar__state[data-mood="working"]:not([data-status]) {
+    animation: none;
+  }
+}
+
 .cl-sidebar__state[data-status]:not([data-status="needs-you"]) {
   border: 1.5px solid var(--moss-color-danger);
   background: transparent;
