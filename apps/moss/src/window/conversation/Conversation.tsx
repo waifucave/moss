@@ -17,7 +17,7 @@ import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/c
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
-import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, MossIcon, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -270,7 +270,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         <div className="conversation__actions">
           {props.onSettings !== undefined ? (
             <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+              <MossIcon name="controls" size={17} />
             </button>
           ) : null}
           <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
@@ -363,7 +363,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
           const label = (
             <>
               <span className="attachment__icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z" /><path d="M11.5 2.5V6H15" /></svg>
+                <MossIcon name="file" size={20} />
               </span>
               <span className="attachment__text">
                 <span className="attachment__name">{f.name}</span>
@@ -413,7 +413,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
       {m.from !== "bot" && m.files?.map((f, i) => (
         <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
           <span className="attachment__icon" aria-hidden="true">
-            <svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z" /><path d="M11.5 2.5V6H15" /></svg>
+            <MossIcon name="file" size={20} />
           </span>
           <span className="attachment__text">
             <span className="attachment__name">{f.name}</span>
@@ -738,7 +738,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} disabled={props.talk?.ready === false} data-talk={props.talk?.ready === false ? "none" : "ready"}
           onPointerDown={() => { setHolding(true); bridge().talk("down"); }} onPointerUp={release} onPointerLeave={release}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5" /><path d="M3.2 7.5a4.8 4.8 0 0 0 9.6 0M8 12.3v2" /></svg>
+          <MossIcon name="microphone" size={17} />
         </button>
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (

@@ -1,7 +1,6 @@
-// The frame's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour around them. 18 px at
-// a 1.75 stroke in the bars, 16 px at Lucide's 2 elsewhere: both a 1.3 px line, as the reference app's icons are.
-// Decorative: each is hidden from assistive tech, and the control or text beside it carries the meaning.
-import { Monitor, Clock, Notebook, FileText, FileSpreadsheet, FileImage, Presentation, AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Folder, Globe, Maximize2, Minimize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, SquareTerminal, X, type LucideIcon } from "lucide-react";
+// Decorative. The control or text beside each icon carries the label.
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
+import { Monitor, Clock, Notebook, FileText, FileSpreadsheet, FileImage, Presentation, AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Maximize2, Minimize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, X, type LucideIcon } from "lucide-react";
 
 function icon(Glyph: LucideIcon, size: number, className = "cl-panel-icon") {
   const Icon = () => <Glyph className={className} size={size} strokeWidth={size >= 18 ? 1.75 : 2} aria-hidden="true" focusable="false" />;
@@ -13,10 +12,10 @@ export const IconChevronDown = () => <ChevronDown className="cl-window-icon" siz
 
 // The bar's toggles and the panel headers.
 export const IconSession = icon(PanelRight, 18);
-export const IconTerminal = icon(SquareTerminal, 18);
+export const IconTerminal = iconComponent("terminal", 18, "cl-panel-icon");
 export const IconDiff = icon(FileDiff, 18);
-export const IconGlobe = icon(Globe, 18);
-export const IconFolder = icon(Folder, 18);
+export const IconGlobe = iconComponent("globe", 18, "cl-panel-icon");
+export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
 export const IconAgent = icon(Bot, 18);
 export const IconMore = icon(Ellipsis, 18);
 export const IconClose = icon(X, 18);

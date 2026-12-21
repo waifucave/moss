@@ -1,14 +1,20 @@
-import art from "./icons.json" with { type: "json" };
-
-export type MossIconName = keyof typeof art.paths;
-export const mossIconNames = Object.keys(art.paths) as readonly MossIconName[];
+import { iconArt, type MossIconName } from "./art";
+export { mossIconNames, type MossIconName } from "./art";
 
 /** The control owns its name and hit area. Every drawing uses the same pen and inherits the surrounding ink. */
 export function MossIcon({ name, size = 16, className }: { name: MossIconName; size?: number | string; className?: string }) {
+  const drawing = iconArt(name);
   return (
-    <svg data-moss-icon={name} className={className} width={size} height={size} viewBox={`0 0 ${art.grid} ${art.grid}`}
+    <svg data-moss-icon={name} className={className} width={size} height={size} viewBox={drawing.viewBox}
       aria-hidden="true" focusable="false">
-      <path d={art.paths[name]} fill="none" stroke="currentColor" strokeWidth={art.stroke} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={drawing.path} fill="none" stroke="currentColor" strokeWidth={drawing.strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/** For a part that keeps a table of components, such as the Settings tabs. */
+export function iconComponent(name: MossIconName, size: number, className: string) {
+  const Icon = () => <MossIcon name={name} size={size} className={className} />;
+  Icon.displayName = `MossIcon(${name})`;
+  return Icon;
 }

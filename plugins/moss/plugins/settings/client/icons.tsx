@@ -1,7 +1,6 @@
-// The settings window's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour
-// around them, 16 px at Lucide's 2 stroke (a 1.3 px line, as the reference app's). Decorative: each is
-// hidden from assistive tech, and the control or text beside it carries the meaning.
-import { ArrowLeft, PanelTop, Terminal, Archive, Bell, Brain, Check, Cpu, FileText, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, Search, ShieldCheck, Smile, User, Wrench, X, type LucideIcon } from "lucide-react";
+// Decorative. The control or text beside each icon carries the label.
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
+import { ArrowLeft, PanelTop, Terminal, Archive, Brain, Check, Cpu, FileText, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, Smile, Wrench, X, type LucideIcon } from "lucide-react";
 import type { SettingsSection } from "./types";
 
 function icon(Glyph: LucideIcon, size = 16) {
@@ -11,20 +10,20 @@ function icon(Glyph: LucideIcon, size = 16) {
 }
 
 export const SECTION_ICONS: Record<SettingsSection, () => ReturnType<ReturnType<typeof icon>>> = {
-  account: icon(User),
+  account: iconComponent("account", 16, "cl-settings-icon"),
   keys: icon(KeyRound),
   devices: icon(MonitorSmartphone),
   appearance: icon(Palette),
-  notifications: icon(Bell),
+  notifications: iconComponent("bell", 16, "cl-settings-icon"),
   plugins: icon(Puzzle),
   tools: icon(Wrench),
-  levels: icon(ShieldCheck),
+  levels: iconComponent("shield", 16, "cl-settings-icon"),
 };
 export const IconBack = icon(ArrowLeft);
 export const IconMenuBar = icon(PanelTop);
 export const IconToolType = icon(Terminal);
 export const IconClose = icon(X, 18);
-export const IconSearch = icon(Search);
+export const IconSearch = iconComponent("search", 16, "cl-settings-icon");
 export const IconCheck = icon(Check);
 export const IconPlugin = icon(Puzzle);
 

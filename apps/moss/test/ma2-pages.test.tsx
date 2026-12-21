@@ -1401,9 +1401,10 @@ describe("a bot's own settings panel", () => {
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     let opened = 0;
     const c = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {}, onSettings: () => { opened++; } }));
-    const gear = c.container.querySelector("[data-bot-settings]") as HTMLButtonElement;
-    expect(gear.getAttribute("aria-label")).toBe("Juniper's settings");
-    await click(gear);
+    const settings = c.container.querySelector("[data-bot-settings]") as HTMLButtonElement;
+    expect(settings.getAttribute("aria-label")).toBe("Juniper's settings");
+    expect(settings.querySelector('svg[data-moss-icon="controls"]')?.getAttribute("aria-hidden")).toBe("true");
+    await click(settings);
     expect(opened).toBe(1);
     c.unmount();
     let closed = 0;

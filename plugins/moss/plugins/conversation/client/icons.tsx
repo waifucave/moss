@@ -1,7 +1,5 @@
-// The conversation's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour
-// around them, so a theme recolours them with the words they sit beside. 16 px at Lucide's 2 stroke, a
-// 1.3 px line, as the reference app's are. Decorative: each is hidden from assistive tech, and the control
-// or the text next to it carries the meaning.
+// Decorative. The control or text beside each icon carries the label.
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 import {
   ArrowDown,
   Bot,
@@ -12,19 +10,14 @@ import {
   Copy,
   Check,
   Ellipsis,
-  File,
   FileText,
-  Globe,
   Image,
   Info,
-  MessageSquare,
   Minus,
   Pause,
   Pencil,
   Plug,
-  ShieldCheck,
   Sparkles,
-  SquareTerminal,
   TriangleAlert,
   Wrench,
   X,
@@ -44,24 +37,24 @@ export const IconDots = icon(Ellipsis);
 export const IconPause = icon(Pause);
 export const IconChevron = icon(ChevronRight, 14);
 export const IconCopy = icon(Copy);
-export const IconShield = icon(ShieldCheck);
+export const IconShield = iconComponent("shield", 16, "cl-conv-icon");
 export const IconQuestion = icon(CircleHelp);
 export const IconClock = icon(Clock);
 export const IconAgent = icon(Bot);
-export const IconTerminal = icon(SquareTerminal);
+export const IconTerminal = iconComponent("terminal", 16, "cl-conv-icon");
 export const IconInfo = icon(Info);
 export const IconWarning = icon(TriangleAlert);
 export const IconError = icon(CircleAlert);
 export const IconPlug = icon(Plug);
-export const IconFile = icon(File);
+export const IconFile = iconComponent("file", 16, "cl-conv-icon");
 export const IconFileText = icon(FileText);
-export const IconGlobe = icon(Globe);
+export const IconGlobe = iconComponent("globe", 16, "cl-conv-icon");
 export const IconPencil = icon(Pencil);
 export const IconSparkles = icon(Sparkles);
 export const IconWrench = icon(Wrench);
 export const IconImage = icon(Image);
 export const IconArrowDown = icon(ArrowDown);
-export const IconMessage = icon(MessageSquare);
+export const IconMessage = iconComponent("chat", 16, "cl-conv-icon");
 
 /** MOSS's own mark (assets/brand/moss-code/, docs/moss-brand.md): the Shards mark's one path in the kit's single-colour cut, as the source SVG draws it
  *  (scripts/brand-icons.test.ts holds it to them). It wears `plugin.moss.mark`: Night on light themes, Paper on

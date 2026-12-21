@@ -1,7 +1,5 @@
-// The sidebar's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour around
-// them. Decorative: each is hidden from assistive tech, and the control or text beside it carries the
-// meaning. 18 px at a 1.75 stroke for the rows, 16 px at Lucide's 2 for small marks: both a 1.3 px line,
-// as the reference app's icons are.
+// Decorative. The control or text beside each icon carries the label.
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 import {
   Archive,
   AppWindow,
@@ -10,8 +8,6 @@ import {
   ChevronDown,
   ChevronRight,
   CodeXml,
-  GitBranch,
-  Globe,
   Grid2x2,
   Link,
   MessagesSquare,
@@ -20,9 +16,7 @@ import {
   Pause,
   Plus,
   Puzzle,
-  Search,
   Settings,
-  ShieldCheck,
   Shapes,
   X,
   type LucideIcon,
@@ -38,23 +32,23 @@ export const IconBots = icon(MessagesSquare, 16);
 export const IconCode = icon(CodeXml, 16);
 export const IconPlus = icon(Plus, 18);
 export const IconPlusSmall = icon(Plus, 16);
-export const IconSearch = icon(Search, 18);
+export const IconSearch = iconComponent("search", 18, "cl-sidebar-icon");
 export const IconOutputs = icon(Shapes, 18);
 export const IconPlugins = icon(Puzzle, 18);
 export const IconMore = icon(Ellipsis, 18);
 export const IconChevronDown = icon(ChevronDown, 14);
 export const IconChevronRight = icon(ChevronRight, 14);
-export const IconBranch = icon(GitBranch, 14);
+export const IconBranch = iconComponent("branch", 14, "cl-sidebar-icon");
 export const IconGear = icon(Settings, 18);
 export const IconClose = icon(X, 14);
 /** A session in a window of its own (its row's mark). */
 export const IconOwnWindow = icon(AppWindow, 14);
-export const IconShield = icon(ShieldCheck, 16);
+export const IconShield = iconComponent("shield", 16, "cl-sidebar-icon");
 export const IconPause = icon(Pause, 16);
 export const IconLink = icon(Link, 16);
 export const IconArrow = icon(ArrowRight, 16);
 export const IconSidebar = icon(PanelLeft, 18);
-export const IconGlobe = icon(Globe, 18);
+export const IconGlobe = iconComponent("globe", 18, "cl-sidebar-icon");
 export const IconArchive = icon(Archive, 18);
 export const IconChart = icon(ChartColumn, 18);
 export const IconGrid = icon(Grid2x2, 18);

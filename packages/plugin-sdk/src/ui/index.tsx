@@ -32,6 +32,7 @@ import { FaceCanvas, makeBot } from "./faces";
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
+export { MossIcon, iconComponent, type MossIconName } from "./icons";
 // A channel to this plugin's host half (`openChannel`): messages and requests of any size, in order (src/channel/).
 export * from "../channel/index";
 export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";

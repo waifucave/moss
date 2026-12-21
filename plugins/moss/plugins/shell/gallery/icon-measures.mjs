@@ -20,6 +20,10 @@ export function measureIcons(sheet) {
     if (!width || !height || Math.min(x, y, side - x - width, side - y - height) < line / 2) {
       throw new Error(`Empty or clipped icon: ${name}`);
     }
+    // For object silhouettes, keep the difference between the two spans under one unit of the grid.
+    if (sheet.dataset.iconSheet === "objects" && Math.abs(width - height) > 1) {
+      throw new Error(`Uneven icon footprint: ${name} spans ${width} by ${height}`);
+    }
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = side * 8;
     const ctx = canvas.getContext("2d");
@@ -32,4 +36,25 @@ export function measureIcons(sheet) {
     for (let i = 3; i < pixels.length; i += 4) ink += pixels[i];
     return `${name}  ${(width + line).toFixed(2)} x ${(height + line).toFixed(2)}  stroke ${line}  ink ${(400 * ink / (255 * pixels.length)).toFixed(1)}%`;
   });
+}
+
+// Inspect the controls in each app's own stylesheet. A selector on an ancestor SVG must not change the
+// actual line width, and a flex row must not squeeze the drawing. Only count controls that are on screen.
+export function inspectIconControls({ required, art }) {
+  const seen = new Set();
+  for (const svg of document.querySelectorAll("svg[data-moss-icon]")) {
+    const r = svg.getBoundingClientRect();
+    if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
+    const name = svg.dataset.mossIcon;
+    const path = svg.querySelector("path");
+    const ink = getComputedStyle(path);
+    if (Math.abs(r.width - r.height) > 0.01 || svg.viewBox.baseVal.width !== art.grid || svg.viewBox.baseVal.height !== art.grid ||
+        path.getAttribute("d") !== art.paths[name] || parseFloat(ink.strokeWidth) !== art.stroke ||
+        ink.stroke !== ink.color || ink.fill !== "none" || ink.strokeLinecap !== "round" || ink.strokeLinejoin !== "round") {
+      throw new Error(`Unexpected drawing in ${name} at ${r.width} x ${r.height}, stroke ${ink.strokeWidth}`);
+    }
+    seen.add(name);
+  }
+  for (const name of required) if (!seen.has(name)) throw new Error(`Missing MOSS icon: ${name}`);
+  return [...seen].sort();
 }

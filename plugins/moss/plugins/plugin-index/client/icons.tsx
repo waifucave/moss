@@ -1,6 +1,6 @@
-// The plugin index browser's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), 16 px at Lucide's 2 stroke.
-// Decorative: the control or text beside each carries the meaning.
-import { Puzzle, Search, type LucideIcon } from "lucide-react";
+// Decorative. The control or text beside each icon carries the label.
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
+import { Puzzle, type LucideIcon } from "lucide-react";
 
 /** The MOSS mark (the sidebar's own copy is the sidebar's; F2b: no part imports another's folder). */
 const MOSS_MARK_PATH =
@@ -12,7 +12,7 @@ function icon(Glyph: LucideIcon, size = 16) {
   return Icon;
 }
 
-export const IconSearch = icon(Search);
+export const IconSearch = iconComponent("search", 16, "cl-plugin-index-icon");
 export const IconPlugin = icon(Puzzle, 20);
 
 /** MOSS's own mark (the sidebar's, assets/brand/moss-code/), for the bundled `moss` tree's row. It wears

@@ -1,26 +1,18 @@
-// The panel's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour around
-// them. 18 px at a 1.75 stroke in the bars, 16 px at Lucide's 2 in rows: both a 1.3 px line, as the
-// reference app's icons are. Decorative: each is hidden from assistive tech, and the control or text
-// beside it carries the meaning.
+// Decorative. The control or text beside each icon carries the label.
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 import {
   Bot,
   ChevronDown,
   ChevronRight,
   Ellipsis,
-  File,
   FileDiff,
   FileText,
-  Folder,
-  GitBranch,
   GitPullRequest,
-  Globe,
   Image,
   Laptop,
   Maximize2,
   PanelRight,
   Puzzle,
-  ShieldCheck,
-  SquareTerminal,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -33,10 +25,10 @@ function icon(Glyph: LucideIcon, size: number) {
 
 // The bar's toggles and the panel headers.
 export const IconSession = icon(PanelRight, 18);
-export const IconTerminal = icon(SquareTerminal, 18);
+export const IconTerminal = iconComponent("terminal", 18, "cl-panel-icon");
 export const IconDiff = icon(FileDiff, 18);
-export const IconGlobe = icon(Globe, 18);
-export const IconFolder = icon(Folder, 18);
+export const IconGlobe = iconComponent("globe", 18, "cl-panel-icon");
+export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
 export const IconMore = icon(Ellipsis, 18);
 export const IconClose = icon(X, 18);
 export const IconExpand = icon(Maximize2, 16);
@@ -45,11 +37,11 @@ export const IconPlugin = icon(Puzzle, 18);
 export const IconChevronDown = icon(ChevronDown, 14);
 export const IconChevronRight = icon(ChevronRight, 14);
 export const IconComputer = icon(Laptop, 16);
-export const IconLevel = icon(ShieldCheck, 16);
-export const IconFolderRow = icon(Folder, 16);
-export const IconBranch = icon(GitBranch, 16);
+export const IconLevel = iconComponent("shield", 16, "cl-panel-icon");
+export const IconFolderRow = iconComponent("folder", 16, "cl-panel-icon");
+export const IconBranch = iconComponent("branch", 16, "cl-panel-icon");
 export const IconPage = icon(FileText, 16);
-export const IconFile = icon(File, 16);
+export const IconFile = iconComponent("file", 16, "cl-panel-icon");
 export const IconImage = icon(Image, 16);
 export const IconDiffRow = icon(FileDiff, 16);
 export const IconPullRequest = icon(GitPullRequest, 16);

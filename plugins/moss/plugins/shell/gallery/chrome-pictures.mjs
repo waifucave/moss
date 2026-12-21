@@ -1,10 +1,13 @@
 // One app and appearance per gallery leg. Both weights use the same mounted conversation,
 // scroll offset and clock. The comparison is local to these pages, never a production switch.
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ownsPosition } from "./shard.mjs";
+import { inspectIconControls } from "./icon-measures.mjs";
+
+const art = JSON.parse(readFileSync(new URL("../../../../../packages/plugin-sdk/src/ui/icons/icons.json", import.meta.url), "utf8"));
 
 const baseline = `
   .conversation, .cl-bot-tab {
@@ -102,15 +105,19 @@ export async function chromePictures(browser, site, out, shard) {
     const log = page.locator(".messages, .cl-conv__viewport").first();
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForTimeout(300);
-    await log.evaluate(el => { el.scrollTop = 850; });
     mkdirSync(join(out, theme), { recursive: true });
-    const capture = async file => {
-      const png = await page.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
+    const capture = async (file, scale = "device") => {
+      const png = await page.screenshot({ path: join(out, theme, file), scale, animations: "disabled", caret: "hide" });
       console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
       const data = png.toString("base64");
       for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
       console.log(`@@END chrome ${theme}_${file}`);
     };
+    const required = app === "bot" ? ["search", "microphone", "controls"] : ["folder", "terminal"];
+    const seen = await page.evaluate(inspectIconControls, { required, art });
+    console.log(`MOSS icons in ${name}: ${seen.join(", ")}`);
+    await capture(`chrome--${app}-icons.png`, "css");
+    await log.evaluate(el => { el.scrollTop = 850; });
     if (app === "bot") {
       await log.evaluate(el => { el.scrollTop = 0; });
       await page.waitForFunction(() => document.querySelector(".messages").scrollTop === 0);

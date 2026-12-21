@@ -9,7 +9,7 @@ const rule = "1px solid var(--moss-color-hairline)";
 
 function Sheet() {
   return (
-    <div data-icon-sheet="" style={{ fontFamily: "var(--moss-font-sans)", color: "var(--moss-color-text)", background: "var(--moss-color-surface)", padding: "24px 28px" }}>
+    <div data-icon-sheet="objects" style={{ fontFamily: "var(--moss-font-sans)", color: "var(--moss-color-text)", background: "var(--moss-color-surface)", padding: "24px 28px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 16, borderBottom: rule }}>
         <strong style={{ fontSize: 18, fontWeight: 600 }}>MOSS icons</strong>
         <span style={{ fontSize: 12, color: muted }}>48 px</span>
