@@ -11,13 +11,14 @@
 //     folders (`<account SID>/*`), and the lease is let go when the command has ended, before the fence lets the
 //     account go. A change request names the lease that opened its file (`as`): it rides the write grants of the command
 //     holding that account's lease.
-import { spawn as nodeSpawn, spawnSync } from "node:child_process";
+import { spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { dirname, win32 } from "node:path";
 import { MOUNT_DEADLINE, type Caller, type Os } from "@waifucave/moss-protocol";
 import type { LiveMounts } from "../fence/live-mounts";
+import { ffiLib, ffiPtr } from "../platform/ffi";
 import { AgentJob } from "../platform/win-job";
 import { helperReason } from "./refusal-line";
 import { MountError, MountLink, type MountRequests } from "./link";
@@ -34,32 +35,30 @@ export function windowsHelperPath(execPath: string = process.execPath): string {
   return win32.join(dirname(execPath), "moss-mount.exe");
 }
 
-/** WinFsp's install folder as its installer records it (`HKLM\SOFTWARE\WinFsp` `InstallDir`, the 32-bit view: where
- *  the helper loads WinFsp's DLL from), or null when nothing is recorded. */
-export function winfspInstallDirOf(regOut: string): string | null {
-  const m = /^\s*InstallDir\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/im.exec(regOut);
-  return m === null ? null : m[1]!;
+/** Read the same local registry value as native/mount/src/windows/ffi.rs.
+ * Starting reg.exe under disk pressure could time out before it ever queried
+ * the key, reporting a working installation as absent for the next 30 s. */
+export function winfspInstallDirOf(bytes: Buffer, length: number): string | null {
+  if (length < 4 || length > bytes.length || length % 2 !== 0 || bytes.readUInt16LE(length - 2) !== 0) return null;
+  const dir = bytes.toString("utf16le", 0, length - 2);
+  return dir.includes("\0") || !win32.isAbsolute(dir) ? null : dir;
 }
 
 function readInstallDir(): string | null {
   if (process.platform !== "win32") return null;
-  const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
-  const r = blocking("reg query (child process)", () => spawnSync(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { encoding: "utf8", timeout: 5_000, windowsHide: true }));
-  return r.status === 0 ? winfspInstallDirOf(r.stdout ?? "") : null;
-}
-
-/** `readInstallDir` off the engine's main thread: `reg query` as a child process the engine does not wait on (up to 5 s), its answer awaited. */
-async function readInstallDirAsync(): Promise<string | null> {
-  if (process.platform !== "win32") return null;
-  const reg = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
-  return new Promise<string | null>((resolve) => {
-    let out = "";
-    const child = nodeSpawn(reg, ["query", "HKLM\\SOFTWARE\\WinFsp", "/v", "InstallDir", "/reg:32"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    const timer = setTimeout(() => { child.kill(); resolve(null); }, 5_000);
-    child.stdout?.on("data", (d: Buffer) => { out += d.toString("utf8"); });
-    child.on("error", () => { clearTimeout(timer); resolve(null); });
-    child.on("close", (code) => { clearTimeout(timer); resolve(code === 0 ? winfspInstallDirOf(out) : null); });
+  const api = ffiLib("winfsp-install", "advapi32.dll", {
+    RegGetValueW: { args: ["u64", "ptr", "ptr", "u32", "ptr", "ptr", "ptr"], returns: "i32" },
   });
+  if (!api) return null;
+  const key = Buffer.from("SOFTWARE\\WinFsp\0", "utf16le");
+  const name = Buffer.from("InstallDir\0", "utf16le");
+  const bytes = Buffer.alloc(2048);
+  const length = new Uint32Array([bytes.length]);
+  const HKLM = 0xffffffff80000002n;
+  const flags = 0x20000 | 2; // RRF_SUBKEY_WOW6432KEY | RRF_RT_REG_SZ
+  const result = blocking("live folders: WinFsp install directory", () =>
+    api.RegGetValueW!(HKLM, ffiPtr(key), ffiPtr(name), flags, null, ffiPtr(bytes), ffiPtr(length)));
+  return result === 0 ? winfspInstallDirOf(bytes, length[0]!) : null;
 }
 
 let installedSeen: { at: number; v: boolean } | undefined;
@@ -75,11 +74,9 @@ export function winfspInstalled(o: { installDir?: () => string | null; exists?: 
   return v;
 }
 
-/** Whether WinFsp is installed, read fresh WITHOUT waiting on the engine's main thread: the registry through a child process awaited
- *  (`readInstallDirAsync`), then the DLL's presence. What it finds is what the cached `winfspInstalled` then says (the 30 s memory is
- *  refreshed), so a decision made after an install sees it at once. */
+/** Refresh the installer record and await the DLL check off the event loop. */
 export async function winfspInstalledAsync(o: { installDir?: () => Promise<string | null>; exists?: (p: string) => boolean; now?: () => number } = {}): Promise<boolean> {
-  const dir = await (o.installDir ?? readInstallDirAsync)();
+  const dir = o.installDir ? await o.installDir() : readInstallDir();
   const exists = o.exists ?? accessible;
   const v = dir !== null && (await exists(win32.join(dir, "bin", "winfsp-x64.dll")) || await exists(win32.join(dir, "bin", "winfsp-a64.dll")));
   if (o.installDir === undefined && o.exists === undefined) installedSeen = { at: (o.now ?? Date.now)(), v };

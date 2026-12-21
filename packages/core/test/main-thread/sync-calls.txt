@@ -1219,7 +1219,8 @@ mount/scratch-entry.ts | fstatSync | 1 | TO FIX (LS)
 mount/scratch-entry.ts | mkdirSync | 1 | TO FIX (LS)
 mount/scratch-entry.ts | openSync | 1 | TO FIX (LS)
 mount/windows-mounts.ts | existsSync | 2 | the synchronous status lookup of the helper and WinFsp only; commands use asynchronous reads
-mount/windows-mounts.ts | spawnSync | 1 | reg query for WinFsp's folder (5 s cap, named), never a live folder
+mount/windows-mounts.ts | ffi RegGetValueW | 1 | one local machine registry value for WinFsp, no child or live folder
+mount/windows-mounts.ts | ffi write | 2 | both c.write calls enqueue bytes on the helper pipe; the file also uses FFI for the installer key
 mount/winfsp-setup.ts | existsSync | 4 | lane-int's (mount, 546-549): WinFsp's install folders and its pinned installer beside moss-core, on the engine's main thread at the install prompt (the engine reaches it now); MOSS's own program files, never a live folder
 mount/winfsp-setup.ts | readFileSync | 2 | lane-int's (mount, 546-549): the pinned WinFsp installer read whole for its SHA-256 at the install prompt, on the engine's main thread (the engine reaches it now); MOSS's own program file, never a live folder
 notify/service.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
