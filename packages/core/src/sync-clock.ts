@@ -439,6 +439,14 @@ export function installSyncClock(o: { beforeTheProgram?: boolean } = {}): boolea
     }
   };
   for (const k of Object.keys(fs)) if (k.endsWith("Sync") && typeof fs[k] === "function") clockFunction(fs, k, k);
+  if (process.platform === "win32") {
+    // Time only the synchronous handoff to the file worker, never the
+    // promise's lifetime. Keep paths, buffers and options out of the samples.
+    const files = req("node:fs/promises") as Record<string, unknown>;
+    for (const k of ["open", "stat", "lstat", "realpath", "readdir", "readFile", "writeFile", "mkdir", "mkdtemp", "rm", "rename"]) {
+      if (Object.getOwnPropertyDescriptor(files, k)?.writable) clockFunction(files, k, `queue fs.${k}`, { noPath: true });
+    }
+  }
   const cp = req("node:child_process") as Record<string, unknown>;
   for (const k of ["execSync", "execFileSync", "spawnSync"]) clockFunction(cp, k, k);
   // A start's synchronous part, up to the call's return (the child's own run is not on this thread): the program found,

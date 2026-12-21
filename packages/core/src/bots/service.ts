@@ -51,7 +51,8 @@ import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDri
 import type { DurableSessionHost } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
-import { visualAnswersOn, withVisualAnswers } from "./visual-answers";
+import { visualAnswersOn } from "./visual-answers";
+import { withBotReplies } from "./basic-replies";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
 import { newSessionShellMode, type ShellMode } from "../tree/route";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
@@ -1755,7 +1756,7 @@ export class BotService {
     if (kind !== "bot" || live.plugin !== undefined) return bot;
     const rec = this.#records?.record(live.id);
     if (rec === undefined || !visualAnswersOn(rec)) return bot;
-    return { ...bot, instructions: withVisualAnswers(bot.instructions, true) };
+    return { ...bot, instructions: withBotReplies(bot.instructions) };
   }
 
   /** The mode a session made now records: the person's setting (an unknown value reads as by-folder), else the default. */

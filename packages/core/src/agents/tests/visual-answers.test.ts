@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
-import { VISUAL_ANSWERS_TEXT } from "../../bots/visual-answers";
+import { CODE_ANSWERS_TEXT as VISUAL_ANSWERS_TEXT } from "../code-answers";
 import { FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";

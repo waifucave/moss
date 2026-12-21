@@ -81,7 +81,9 @@ export const FACTS_JS = `JSON.stringify((() => {
   const sidebar = document.querySelector('.monaco-workbench .part.sidebar');
   return {
     ready: shown(status) && rows > 0,
-    restrictedBadge: items.some((i) => shown(i) && /restricted mode/i.test(i.innerText || i.getAttribute('aria-label') || '')),
+    // The label may be split across spans or draw outside the statusbar-item wrapper.
+    restrictedBadge: shown(status) && ((status.innerText || '').split('\\n').some(line => /^restricted\\s+mode$/i.test(line.trim())) ||
+      items.some(i => shown(i) && [i.innerText, i.getAttribute('aria-label')].some(t => /restricted\\s+mode/i.test(t || '')))),
     restrictedBanner: shown(banner) && /restricted mode/i.test(banner.innerText || ''),
     tabs: [...document.querySelectorAll('.monaco-workbench .tabs-container .tab')].map((t) => (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80)),
     dirty: [...document.querySelectorAll('.monaco-workbench .tabs-container .tab.dirty')].map((t) => (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80)),
@@ -186,7 +188,10 @@ async function palette(ctx: ExampleCtx, s: string, command: string): Promise<voi
   const rows = `[...document.querySelectorAll('.quick-input-widget:not([style*="display: none"]) .quick-input-list .monaco-list-row')].filter((r) => { const b = r.getBoundingClientRect(); return b.width > 0 && b.height > 0; })`;
   const label = "(r) => ((r.querySelector('.label-name') || r).textContent || '').trim()";
   const exact = async (): Promise<{ x: number; y: number } | undefined> => {
-    const v = await ctx.cdp.evaluate(s, `(() => { const r = ${rows}.find((r) => (${label})(r) === ${JSON.stringify(command)}); if (!r) return null; const b = r.getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2 }); })()`).catch(() => null);
+    const v = await ctx.cdp.evaluate(s, `(() => { const r = ${rows}.find((r) => (${label})(r) === ${JSON.stringify(command)}); if (!r) return null;
+      const b = r.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      if (!r.contains(document.elementFromPoint(x, y))) return null;
+      return JSON.stringify({ x, y }); })()`).catch(() => null);
     return typeof v === "string" ? (JSON.parse(v) as { x: number; y: number }) : undefined;
   };
   // Right after a restart the editor may not have registered the command yet (run 50323775823 on a Mac: the full name typed, only

@@ -4,7 +4,7 @@ import SwiftUI
 /// Stable gallery inputs on both revisions. Only the fake app hosts this view.
 struct ReplyGallery: View {
     let page: String
-    private static let programs = [
+    nonisolated static let programs = [
         "report": """
             root = Card([title, summary, note, Separator(), forecast, rows, prices])
             title = CardHeader("A weekend on the coast", "Friday to Sunday · two guests")

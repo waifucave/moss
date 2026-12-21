@@ -249,6 +249,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .account__dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; }
 .account__name { flex: 1; }
 .face { display: block; flex: none; }
+/* Isolate frequently changing pixels from the surrounding material. */
+.face:not([data-mood="idle"], [data-mood="asleep"]), [data-turn-dots] { will-change: transform; }
 
 /* ---- The middle ---- */
 .middle { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
@@ -279,6 +281,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 }
 .conversation__actions { grid-area: 1 / 1; justify-self: end; display: flex; gap: 4px; }
 .conversation__who {
+  position: relative;
   grid-area: 1 / 1;
   place-self: start center;
   margin-top: 17px;
@@ -289,24 +292,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   align-items: center;
   pointer-events: none;
 }
-/* The bar is a backdrop root. Sample the log on its own layer below the
-   header so the glass continues around the face beyond the bar's edge. */
-.conversation[data-floating]:not(:has(.card))::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  pointer-events: none;
-  top: 0;
-  left: calc(50% - 80px);
-  width: 160px;
-  height: 122px;
-  /* Bound the trace even when the compositor does not sample the blur.
-     At 98.5% cover a black-to-white change contributes at most 4/255. */
-  background: color-mix(in srgb, var(--bg) 98.5%, transparent);
-  backdrop-filter: blur(18px);
-  mask-image: radial-gradient(ellipse 80px 60px at 50% 59px, black 64%, transparent);
-}
-.conversation__who .face { filter: drop-shadow(0 3px 4px rgb(0 0 0 / 18%)); }
+/* Nothing is drawn behind the face (the owner, 2026-12-21: "nothing should be there"). */
+.conversation__who .face { position: relative; }
 .conversation__capsule {
   position: relative;
   display: flex;
@@ -316,16 +303,15 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   margin-top: -6px;
   padding: 4px 14px;
   border-radius: 999px;
-  /* Long names can extend past the soft portrait backing. */
-  background: color-mix(in srgb, var(--surface) 98.5%, transparent);
+  min-width: 72px;
+  justify-content: center;
+  background: var(--surface);
   box-shadow: 0 1px 5px rgb(0 0 0 / 14%), inset 0 0 0 1px var(--line);
   line-height: 20px;
 }
 .conversation__capsule h1 { white-space: nowrap; overflow: hidden; min-width: 0; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  .conversation[data-floating]:not(:has(.card))::after { background: var(--bg); backdrop-filter: none; }
   .conversation__capsule { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
-  .conversation__who .face { filter: none; }
 }
 .conversation__who h1, .page__head h1 { margin: 0; font-size: 15px; font-weight: 650; }
 .page__head h1 { font-size: 17px; }
@@ -360,10 +346,12 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
-.card iframe { display: block; width: 100%; border: 0; border-radius: var(--radius); background: transparent; color-scheme: normal; }
-/* The sealed page owns its corners. Do not mask the outer frame. */
-.card[data-device-confirmation] iframe { border-radius: 0; }
-.conversation[data-floating]:has(.card[data-device-confirmation]) :is(.composer__box, .jump-end) {
+/* Let the sealed page draw its own corners. As with the docked bar,
+   keep neighbouring filters out of the compositor's visibility reading. */
+.card iframe { display: block; width: 100%; border: 0; border-radius: 0; background: transparent; color-scheme: normal; }
+.conversation[data-floating]:has(.card) .conversation__who .face { filter: none; }
+.conversation[data-floating]:has(.card) .conversation__capsule,
+.conversation[data-floating]:has(.card) .composer__box {
   backdrop-filter: none; -webkit-backdrop-filter: none; will-change: auto; background: var(--surface);
 }
 .card__wait { color: var(--muted); font-size: 13px; }
@@ -478,11 +466,6 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
     [data-turn-dots], .status-line svg:has([data-tool-motion])
   ) { will-change: transform; }
 }
-.conversation__return { display: flex; justify-content: center; flex: none; padding: 4px 0; }
-.jump-end { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; min-width: 34px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: var(--shadow); cursor: pointer; font: inherit; font-size: 13px; font-weight: 550; }
-.jump-end[data-jump="end"] { padding: 0; }
-.jump-end[data-jump="busy"] { background: var(--bot-bg); color: var(--bot-text); }
-.jump-end:hover { border-color: var(--ring); }
 
 .status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; user-select: none; pointer-events: none; cursor: default; }
 .status-line .bubble--bot:has(> [data-moss-icon]) { display: flex; align-items: center; gap: 6px; }
@@ -571,21 +554,26 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   will-change: backdrop-filter;
   box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--bg) 84%, transparent);
 }
-.conversation[data-floating]:not(:has(.card)) > .conversation__return {
-  height: 0;
-  padding: 0;
-  position: relative;
-  bottom: 4px;
-  align-items: flex-end;
+/* Composite the small active canvases separately from the glass behind them.
+   Resting faces need no layer of their own. */
+.face:is([data-mood="thinking"], [data-mood="working"]), [data-turn-dots] {
+  transform: translateZ(0);
 }
-.conversation[data-floating] :is(.composer__box, .jump-end) {
+.conversation[data-floating] .composer__box {
   border-color: transparent;
   box-shadow: 0 2px 12px rgb(0 0 0 / 9%), inset 0 1px 0 rgb(255 255 255 / 10%);
   background: color-mix(in srgb, var(--surface) var(--cl-control-weight), transparent);
   backdrop-filter: blur(var(--cl-bar-softness));
   will-change: backdrop-filter;
 }
-.conversation[data-floating] .jump-end { --cl-control-weight: 92%; }
+/* At either limit the log's padding clears that surface. Don't composite
+   a blur of solid colour for every face and typing-dot frame. */
+.conversation[data-floating]:has(> .messages[data-at-end]) { --cl-edge-display: none; }
+.conversation[data-floating]:not(:has(.card)):has(> .messages[data-at-start]) > .conversation__head,
+.conversation[data-floating] > .messages[data-at-end] ~ .composer .composer__box {
+  backdrop-filter: none;
+  will-change: auto;
+}
 .conversation[data-floating]:has(.card) {
   --cl-underlap: 0px;
   --cl-edge-display: none;
@@ -593,9 +581,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   :root[data-translucent] .list { background: var(--list-bg); }
   .conversation[data-floating] { --cl-underlap: 0px; --cl-edge-display: none; }
-  .conversation[data-floating]:not(:has(.card)) > .conversation__return { height: auto; padding: 4px 0; bottom: auto; }
   .conversation[data-floating]:not(:has(.card)) > .conversation__head,
-  .conversation[data-floating] :is(.composer__box, .jump-end) {
+  .conversation[data-floating] .composer__box {
     background: var(--surface);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;

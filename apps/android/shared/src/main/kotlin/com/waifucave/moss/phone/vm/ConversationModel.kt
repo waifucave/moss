@@ -355,6 +355,13 @@ class ConversationModel(
      * A press of a reply's interface: [text] goes as the person's message, once. It leaves the composer's words and files
      * as they are. Says whether it went; when it didn't, the person is told and may press again.
      */
+    suspend fun linkedConversation(id: String): ConversationModel? {
+        if (source !is Source.OfBot) return null
+        val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
+        return ConversationModel(Source.OfSession(row), client, hostID = hostID, draftStore = draftStore).also { it.link = link }
+    }
+
     suspend fun sendPress(text: String): Boolean {
         if (gone) return false
         val words = text.trim()

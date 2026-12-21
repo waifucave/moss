@@ -12,12 +12,11 @@ const art = JSON.parse(readFileSync(new URL("../../../../../packages/plugin-sdk/
 const baseline = `
   .conversation, .cl-bot-tab {
     --cl-underlap: 0px !important; --cl-edge-display: none !important;
-    --cl-jump-height: auto !important; --cl-control-blur: none !important; --cl-control-cover: 100% !important;
+    --cl-control-blur: none !important; --cl-control-cover: 100% !important;
   }
   .conversation[data-floating] > .messages { padding-inline: 22px }
   .conversation[data-floating] > .composer { max-width: none }
-  .conversation[data-floating] > .conversation__return { height:auto !important; bottom:auto !important; padding:4px 0 !important }
-  .conversation .composer__box, .conversation .jump-end { background:var(--surface) !important; backdrop-filter:none !important }
+  .conversation .composer__box { background:var(--surface) !important; backdrop-filter:none !important }
   .conversation__head, .cl-window__bar { background:var(--bar-tint,var(--moss-plugin-moss-bar-tint)) !important;
     box-shadow:none !important; backdrop-filter:blur(24px) saturate(1.6) !important }
 `;
@@ -51,24 +50,39 @@ async function measure(page, session, name) {
 }
 
 // Invert text-sized stripes behind the portrait. Compare the same pixels
-// across both shots, including the space between the eyes and the name.
+// across both shots: the face's own box and the name's capsule. Nothing is
+// drawn around them (the owner, 2026-12-21), so the space between is not measured.
 async function checkPortrait(page, theme) {
   const clip = await page.evaluate(() => {
     const bar = document.querySelector(".conversation__head").getBoundingClientRect();
-    const name = document.querySelector(".conversation__capsule").getBoundingClientRect();
-    return { x: Math.round(bar.left + bar.width / 2) - 26, y: bar.bottom + 1,
-      width: 52, height: Math.floor(name.bottom - bar.bottom - 5) };
+    const capsule = document.querySelector(".conversation__capsule");
+    const name = capsule.getBoundingClientRect();
+    const pane = document.querySelector(".conversation");
+    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(capsule), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
+      if (style.backdropFilter !== "none" || style.filter !== "none") throw new Error("Unexpected portrait blur");
+    }
+    const face = pane.querySelector(".conversation__who canvas").getBoundingClientRect();
+    // The face's middle (its round edge lets the page show at the corners) and the capsule's inside.
+    return [
+      // The canvas is larger than the drawn body (room for its motion): its middle third is always the body.
+      { x: Math.round(face.left + face.width / 3), y: Math.round(Math.max(face.top + face.height / 3, bar.bottom + 1)), width: Math.round(face.width / 3), height: Math.round(face.top + face.height * 2 / 3 - Math.max(face.top + face.height / 3, bar.bottom + 1)) },
+      { x: Math.round(name.left + 8), y: Math.round(name.top + 3), width: Math.round(name.width - 16), height: Math.round(name.height - 6) },
+    ].filter((c) => c.width > 0 && c.height > 0);
   });
+  if (clip.length !== 2) throw new Error("The portrait or its name has no area to measure");
   const style = await page.addStyleTag({ content: `
     .messages > * { visibility: hidden }
     .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
   ` });
-  const shot = async () => (await page.screenshot({ clip, animations: "disabled", caret: "hide" })).toString("base64");
-  const first = await shot();
+  const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
+  const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
-  const second = await shot();
+  const seconds = await shot();
   await style.evaluate(el => el.remove());
-  const worst = await page.evaluate(async images => {
+  let worst = 0;
+  for (let k = 0; k < clip.length; k++) {
+    const first = firsts[k], second = seconds[k];
+    const trace = await page.evaluate(async images => {
     const pixels = await Promise.all(images.map(async data => {
       const img = new Image();
       img.src = `data:image/png;base64,${data}`;
@@ -81,7 +95,9 @@ async function checkPortrait(page, theme) {
       return ctx.getImageData(0, 0, img.width, img.height).data;
     }));
     return pixels[0].reduce((max, value, i) => Math.max(max, Math.abs(value - pixels[1][i])), 0);
-  }, [first, second]);
+    }, [first, second]);
+    worst = Math.max(worst, trace);
+  }
   console.log(`CHROME_PORTRAIT ${theme} maximum stripe trace ${worst}/255`);
   if (worst > 8) throw new Error(`${theme}: text shows through the portrait (${worst}/255)`);
 }
@@ -98,8 +114,7 @@ export async function chromePictures(browser, site, out, shard) {
     await page.goto(pathToFileURL(join(site, `chrome-${app}.html`)).href);
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
-      const edge = document.querySelector(".cl-conversation-edge");
-      return log && log.scrollHeight > 3200 && edge && edge.offsetHeight > 36;
+      return log && log.scrollHeight > 3200 && document.querySelector(".cl-conversation-edge");
     });
     await page.evaluate(async () => { await document.fonts.ready; });
     const log = page.locator(".messages, .cl-conv__viewport").first();
@@ -167,14 +182,16 @@ export async function chromePictures(browser, site, out, shard) {
     const geometry = await page.evaluate(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const input = document.querySelector(".composer__box, .cl-composer__box");
-      if (document.querySelector(".jump-end, .cl-conv__jump, #moss-dev-copy-line")) throw new Error("Unexpected jump control or dev strip");
+      if (document.querySelector('.jump-end, .cl-conv__jump, #moss-dev-copy-line, .cl-agent-tab[data-place="main"] .cl-agent-tab__status')) {
+        throw new Error("The main conversation has a jump control, dev strip or composer status line");
+      }
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
       const bubble = rect(document.querySelector("[data-crossing]"));
       const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
-      if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
+      if (document.querySelector(".cl-conversation-edge").offsetHeight <= 36 || !edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
         under: rect(log).bottom - rect(input).bottom };
     });

@@ -73,6 +73,24 @@
 .bubble--bot.cl-conv-md .cl-conv-code__pre { white-space: pre; }
 .bubble--bot.cl-conv-md a { cursor: pointer; }
 
+/* Visual replies share the message's inset. Figures read as short phrases
+   and the secondary action takes no more space than a text button. */
+.bubble--bot .cl-conv-ui .cl-conv-ui__card { gap: var(--moss-space-m); }
+.bubble--bot .cl-conv-ui .cl-conv-ui__title { font-size: inherit; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__stack[data-direction="row"] { gap: var(--moss-space-xs) var(--moss-space-l); }
+.bubble--bot .cl-conv-ui .cl-conv-ui__stat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--moss-space-xs);
+}
+.bubble--bot .cl-conv-ui .cl-conv-ui__stat-value { font-size: inherit; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__table table { font-size: var(--moss-font-size-control); }
+.bubble--bot .cl-conv-ui .cl-conv-ui__table :is(th, td) { padding-block: 6px; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__button { min-height: 32px; padding-block: 5px; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__buttons:has([data-variant="primary"]) .cl-conv-ui__button[data-variant="secondary"]:not([data-accent]) { border: 0; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__button[data-variant="secondary"]:enabled:hover { text-decoration: underline; }
+
 /* A question: as wide as a card, in the conversation where it was asked. */
 .question { align-self: stretch; max-width: 560px; margin: 10px 0; font-size: 14px; }
 .question .cl-conv-question__send { cursor: pointer; }
@@ -111,3 +129,56 @@
 .panel-files [data-bot-home] header { display: flex; align-items: center; gap: 8px; }
 .panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }
 .panel-files [data-bot-home] pre { max-height: none; user-select: text; }
+
+/* The bot's five basic parts live on the existing message surface. */
+.basic-reply { max-width: 100%; overflow-wrap: anywhere; }
+.basic-reply small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
+.basic-reply .basic-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; color: inherit; background: none; border: 0; font: inherit; text-align: left; }
+.basic-row + .basic-row { border-top: 1px solid var(--line); }
+.basic-row > span, .basic-photos__footer > span { flex: 1; min-width: 0; }
+.basic-row:hover > span, .basic-row[aria-pressed=true] > span, .basic-row > b { color: var(--cl-conv-ui-tone); }
+.basic-reply .cl-conv-ui__button:enabled { color: var(--cl-conv-ui-tone); border-color: var(--cl-conv-ui-edge); }
+/* Let media use the transcript itself, including mixed prose and gallery replies. */
+.bubble.bubble--bot:has(.basic-reply:is([data-part="photos"], [data-part="map"])) {
+  padding: 0;
+  max-width: 100%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.basic-photos { width: 540px; max-width: 100%; }
+.basic-photos__track {
+  display: flex;
+  position: relative;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+@media (prefers-reduced-motion: no-preference) { .basic-photos__track { scroll-behavior: smooth; } }
+.basic-map { width: 448px; max-width: 100%; }
+.basic-map__native { margin: 8px 8px 0 0; border-radius: 20px; font: inherit; background: var(--field); color: var(--text); border: 0; padding: 8px 14px; }
+.basic-photos__open:only-child { flex-basis: 100%; }
+.basic-photos__open:focus-visible { outline-offset: -4px; }
+.basic-photos__open { flex: 0 0 68%; scroll-snap-align: center; padding: 0; border: 0; border-radius: 20px; color: var(--text); background: var(--field); overflow: hidden; }
+.basic-photos__open img { display: block; width: 100%; height: 252px; object-fit: contain; }
+.basic-photos__footer { display: flex; align-items: center; gap: 8px; padding-block-start: 12px; }
+.basic-photos__footer button, .basic-map__zoom button, .basic-map__pin { width: 32px; height: 32px; border-radius: 50%; font-size: 18px; border: 1px solid var(--line-strong); color: var(--text); background: var(--surface); }
+.basic-map__view {
+  margin-bottom: 8px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 224px;
+  border-radius: 12px;
+  background-color: var(--field);
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: center;
+}
+.basic-map__view img { position: absolute; width: 256px; height: 256px; max-width: none; }
+.basic-map__pin { box-shadow: 0 2px 6px #0003; position: absolute; margin: -16px; font-size: 14px; font-weight: 600; }
+.basic-map__pin[aria-pressed=true] { z-index: 1; background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
+.basic-map__zoom { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; gap: 4px; }
+.basic-map__source { position: absolute; bottom: 0; right: 0; background: var(--surface); color: var(--text); font-size: 11px; border: 0; }

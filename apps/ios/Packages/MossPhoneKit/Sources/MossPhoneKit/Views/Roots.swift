@@ -147,7 +147,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow") }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow", replyPage: l.settingsTab) }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }

@@ -257,7 +257,12 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + listOf("coral", "custom").flatMap { pin ->
+) + basicSamples.keys.map { page ->
+    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"))
+} + replyPrograms.keys.flatMap { page ->
+    listOf(moss("catalogue-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+        code("catalogue-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
+} + listOf("coral", "custom").flatMap { pin ->
     replyPrograms.keys.map { page -> moss("reply-$pin-$page", FakeLaunch.of(scenario = Scenario.quiet)) }
 } + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
@@ -341,6 +346,23 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
+                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
+                            if ("-catalogue-" in picture.name) {
+                                val page = picture.name.substringAfterLast('-')
+                                val question = when (page) {
+                                    "report" -> "Can you put together a weekend by the coast?"
+                                    "charts" -> "How does the weather look this weekend?"
+                                    "choices" -> "What can I change about the booking?"
+                                    else -> "What details do you need for the hotel?"
+                                }
+                                val session = if (picture.code) "c2" else "s_alpha"
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation(session, listOf(
+                                    ChatMessage("$session#1", MessageRole.user, question, now - 90000),
+                                    ChatMessage("$session#2", if (picture.code) MessageRole.agent else MessageRole.bot,
+                                        "```openui-lang\n${replyPrograms.getValue(page)}\n```", now - 60000)))
+                            }
                             if (picture.name == "moss-77-private-entry") {
                                 fake.setConversation("s_alpha", listOf(ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
                                 fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "Calendar access key", "Read upcoming events for the morning brief.", false)))

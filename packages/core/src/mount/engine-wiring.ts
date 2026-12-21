@@ -26,7 +26,7 @@ import type { MountManager, MountSupport } from "./manager";
 import { mountRequests } from "./requests";
 import { MountWrites, type GrantAsk } from "./writes";
 import { setWindowsBackgroundWatch } from "../fence/win-shell-tools";
-import { windowsMountPiece } from "./windows-mounts";
+import { windowsMountHint, type windowsMountPiece } from "./windows-mounts";
 
 /** A running session as a tree call carries it: its caller, and its level now (a side thread's own, else its
  *  computer's). */
@@ -48,7 +48,7 @@ interface Grantable {
 export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof linuxLauncherPair>; log?: (line: string) => void; macosHelper?: () => string | undefined; windows?: () => ReturnType<typeof windowsMountPiece> } = {}): () => MountSupport {
   const pair = o.pair ?? (() => linuxLauncherPair(realLauncherPairDeps(o.log === undefined ? {} : { log: o.log })));
   const macos = o.macosHelper ?? (() => macosHelperPath());
-  const windows = o.windows ?? (() => windowsMountPiece());
+  const windows = o.windows ?? windowsMountHint;
   return () => thisComputerMountSupport(os, { linux: pair, macos, windows });
 }
 

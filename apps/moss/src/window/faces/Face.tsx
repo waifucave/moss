@@ -9,7 +9,7 @@ import type { BotFace } from "../../shared/view";
 export { faceMotion };
 
 // The header, list and turn dots share the display's frame slots.
-export const ACTIVE_FPS = 12;
+export const ACTIVE_FPS = 30;
 faceMotion.activeFps = ACTIVE_FPS;
 
 export function Face(props: { name: string; face?: BotFace; mood: Mood; size: number; surface?: "list" | "page" | "header" }) {

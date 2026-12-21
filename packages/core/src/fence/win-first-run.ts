@@ -12,6 +12,8 @@
 // not the one this engine pins, or the install is from before local ports. A new engine alone asks nothing.
 import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
+import { launcherProblemLater } from "./windows-launcher";
 import { posix, win32 } from "node:path";
 import { WINFSP_PIN } from "../mount/winfsp-pin";
 import { installMarkerPath, installerTargetSid, launcherProblem, minimalChildEnv, parseInstallMarker, psEncodedArgs, SANDBOX_EXIT, srtWinArch } from "./win-sandbox";
@@ -43,6 +45,11 @@ export interface FirstRunFactsDeps {
   problemOf(path: string): string | null;
   exists(path: string): boolean;
   readText(path: string): string | null;
+  later?: {
+    problemOf(path: string): Promise<string | null>;
+    exists(path: string): Promise<boolean>;
+    readText(path: string): Promise<string | null>;
+  };
 }
 
 /** Where the person stands: nothing set up, set up, or set up from before something that must match changed. Reads a few files, nothing else. */
@@ -56,12 +63,34 @@ export function firstRunKind(d: FirstRunFactsDeps): { kind: FirstRunKind; why?: 
   const hasMarker = marker !== null && marker.ownerSid === d.ownerSid && marker.members.length > 0;
   const copyLauncher = P.join(copy, "srt-win.exe");
   const copyHolds = d.exists(copyLauncher) && d.exists(P.join(copy, "moss-core.exe"));
-  // No marker: setup never finished here (a copy without it is a setup that was stopped), so it is asked for as a first one.
+  return copyVerdict(hasMarker, marker?.ports === true, hasMarker && copyHolds && d.problemOf(copyLauncher) === null);
+}
+
+function copyVerdict(hasMarker: boolean, ports: boolean, pinnedCopy: boolean): ReturnType<typeof firstRunKind> {
+  // A copy without its marker is a setup that never finished.
   if (!hasMarker) return { kind: "missing" };
-  if (!copyHolds) return { kind: "needs-update", why: "launcher" };
-  if (d.problemOf(copyLauncher) !== null) return { kind: "needs-update", why: "launcher" };
-  if (marker!.ports !== true) return { kind: "needs-update", why: "ports" };
+  if (!pinnedCopy) return { kind: "needs-update", why: "launcher" };
+  if (!ports) return { kind: "needs-update", why: "ports" };
   return { kind: "ready" };
+}
+
+/** The read-only status RPC uses fresh files, including both launcher pins.
+ * Resolve them off the event loop, then apply the same verdict as setup. */
+export async function firstRunKindLater(d: FirstRunFactsDeps): Promise<ReturnType<typeof firstRunKind>> {
+  if (!d.later || d.platform !== "win32" || d.ownerSid === null || d.programData === null) return firstRunKind(d);
+  const installed = P.join(d.installDir, "srt-win.exe");
+  const copy = P.join(d.programFiles, "MOSS Sandbox", d.ownerSid);
+  const launcher = P.join(copy, "srt-win.exe");
+  const engine = P.join(copy, "moss-core.exe");
+  const [problem, marker, haveLauncher, haveEngine] = await Promise.all([
+    d.later.problemOf(installed), d.later.readText(installMarkerPath(d.programData, d.ownerSid)),
+    d.later.exists(launcher), d.later.exists(engine),
+  ]);
+  if (problem !== null) return { kind: "unavailable" };
+  const parsed = parseInstallMarker(marker);
+  const hasMarker = parsed !== null && parsed.ownerSid === d.ownerSid && parsed.members.length > 0;
+  const pinnedCopy = hasMarker && haveLauncher && haveEngine && await d.later.problemOf(launcher) === null;
+  return copyVerdict(hasMarker, parsed?.ports === true, pinnedCopy);
 }
 
 /** The sentences, in plain words (the apps draw them as they are). */
@@ -145,7 +174,14 @@ export class FirstRunService {
   constructor(private readonly d: FirstRunServiceDeps) {}
 
   state(): FirstRunView {
-    const f = firstRunKind(this.d);
+    return this.view(firstRunKind(this.d));
+  }
+
+  async stateLater(): Promise<FirstRunView> {
+    return this.view(await firstRunKindLater(this.d));
+  }
+
+  private view(f: ReturnType<typeof firstRunKind>): FirstRunView {
     if (f.kind === "unsupported") return { supported: false, kind: "unsupported", say: "", working: false };
     // A run that finished means the state is read afresh: done is then simply "ready".
     const say = this.#working ? FIRST_RUN_SAY.working
@@ -200,6 +236,11 @@ export function realFirstRunFacts(o: { ownerSid: string | null; execPath?: strin
     programFiles: process.env.ProgramFiles ?? "C:\\Program Files",
     programData: process.env.ProgramData ?? null,
     installDir: P.dirname(execPath),
+    later: {
+      problemOf: p => launcherProblemLater(p, arch),
+      exists: p => access(p).then(() => true, () => false),
+      readText: p => readFile(p, "utf8").catch(() => null),
+    },
     problemOf: (p) => launcherProblem(p, arch),
     exists: (p) => existsSync(p),
     readText: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },

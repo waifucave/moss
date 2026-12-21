@@ -287,8 +287,9 @@ describe("what the bot writes is only ever text", () => {
 
   test("nothing in client/openui sets HTML, an inline style or a colour literal (a colour is a name on an element; styles.css answers it)", () => {
     const dir = join(import.meta.dir, "../client/openui");
-    for (const file of readdirSync(dir)) {
-      const source = readFileSync(join(dir, file), "utf8");
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (entry.isDirectory()) continue;
+      const source = readFileSync(join(entry.parentPath, entry.name), "utf8");
       expect(source).not.toContain("dangerouslySetInnerHTML");
       expect(source).not.toMatch(/\bstyle=\{/);
       expect(COLOR_LITERAL.test(source.replace(/^\s*\/\/.*$/gm, ""))).toBe(false);
@@ -1005,6 +1006,15 @@ describe("the whole visual reply", () => {
     expect(axis.querySelectorAll("tspan[fill-opacity]").length).toBe(2);
     expect(axis.textContent).not.toContain("…");
     expect(axis.getAttribute("aria-label")).toContain(name);
+  });
+
+  test("only a sole submit gets automatic emphasis, and a named primary keeps it", () => {
+    drawIn("coral", `root = Card([Form("plan", [FormControl("Name", Input("name"))], Buttons([Button("Plan", null, "primary"), Button("Another idea")]))])`, { onAction: () => undefined });
+    expect(screen.getByRole("button", { name: "Plan" }).getAttribute("data-variant")).toBe("primary");
+    expect(screen.getByRole("button", { name: "Another idea" }).getAttribute("data-variant")).toBe("secondary");
+    cleanup();
+    drawIn("coral", `root = Card([Form("solo", [FormControl("Name", Input("name"))], Buttons([Button("Save")]))])`, { onAction: () => undefined });
+    expect(screen.getByRole("button", { name: "Save" }).getAttribute("data-variant")).toBe("primary");
   });
 
   test("a custom pin is face-only, with contrasting fill ink and readable text on each surface", () => {

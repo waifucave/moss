@@ -95,7 +95,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string }) 
   const help: Partial<Record<BuiltInTab, string>> = {
     face: `The traits shown are the ones ${name} has now. Pick another to change it. ${next}`,
     model: next,
-    "visual-answers": `Replies can include buttons, charts and forms. ${next}`,
+    "visual-answers": `Replies can include choices, links, photos, maps and sessions. ${next}`,
     instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
     memory: `What ${name} keeps in its memory folder, read only.`,
   };

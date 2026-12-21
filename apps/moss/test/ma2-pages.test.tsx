@@ -1042,7 +1042,7 @@ describe("Settings", () => {
     const title = r.container.querySelector("[data-bot-panel] .cl-settings__page-title")!;
     expect(title.textContent).toContain("Visual answers");
     fireEvent.focus(title.querySelector("[data-help-mark] button")!);
-    expect(title.textContent).toContain("Replies can include buttons, charts and forms.");
+    expect(title.textContent).toContain("Replies can include choices, links, photos, maps and sessions.");
     expect(r.container.querySelector("[data-settings=model]")).toBeNull();
     let sw = r.container.querySelector("[data-visual-answers]") as HTMLInputElement;
     expect(sw.checked).toBe(true);

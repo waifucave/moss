@@ -572,6 +572,9 @@ export interface MossBridge {
   stop(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
+  openCodingSession?(id: string): Promise<boolean>;
+  showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
+  streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
    *  (after the person's own press), or ask whether it is still there (`stat`). */
   openReplyFile?(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }>;

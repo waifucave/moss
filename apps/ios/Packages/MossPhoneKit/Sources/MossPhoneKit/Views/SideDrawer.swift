@@ -24,7 +24,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
             began = ProcessInfo.processInfo.systemUptime
             var ancestor = touch.view
             while let view = ancestor {
-                if view is UISegmentedControl { return false }
+                if view is UISegmentedControl || view is PhoneTabStrip { return false }
                 if let input = view as? UITextInput, view.isFirstResponder || input.selectedTextRange?.isEmpty == false { return false }
                 if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
                     let inset = scroll.adjustedContentInset
