@@ -31,7 +31,9 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     // Only crossing the boundary changes style. No React work while scrolling.
     const viewport = ".messages, .cl-conv__viewport";
     const updateEdge = (log: Element) => {
-      dock.toggleAttribute("data-dock-clear", log.scrollHeight - log.clientHeight - log.scrollTop <= 1);
+      const top = log.scrollTop;
+      pane.toggleAttribute("data-title-clear", top <= 0);
+      dock.toggleAttribute("data-dock-clear", log.scrollHeight - log.clientHeight - top <= 1);
     };
     const onScroll = (event: Event) => {
       if (event.target instanceof Element && event.target.matches(viewport)) updateEdge(event.target);
@@ -88,6 +90,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     return () => {
       observer.disconnect();
       pane.removeEventListener("scroll", onScroll, true);
+      pane.removeAttribute("data-title-clear");
       dock.removeAttribute("data-dock-clear");
       pane.style.removeProperty("--cl-input-bottom");
       clearBox();

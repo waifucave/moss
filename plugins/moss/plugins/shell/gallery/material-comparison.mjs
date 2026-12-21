@@ -270,6 +270,7 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
     const title = document.querySelector('[data-moss-material="bar"]');
     const input = document.querySelector('[data-moss-material="composer"]');
     const style = getComputedStyle(title);
+    if (!style.backdropFilter.includes("blur(38px)")) throw new Error("Missing wide title blur over the moving log");
     const tone = title.previousElementSibling;
     if (!tone?.matches('.cl-title-tone[aria-hidden="true"]') || getComputedStyle(tone).pointerEvents !== "none" ||
         getComputedStyle(tone).backdropFilter === "none") throw new Error("Missing non-interactive title backing");

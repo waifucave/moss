@@ -44,6 +44,10 @@
   --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
 }
 
+/* A conversation with its own header reserves the top of the log until
+   it scrolls. A moving portrait needn't resample a wide blur of that gap. */
+[data-title-clear] > [data-moss-material="bar"] { --cl-bar-softness: 4px; }
+
 @media (prefers-color-scheme: dark) {
   /* Mirror the lift about white so the dark surface stays dark. */
   .cl-title-tone { --cl-bar-tone: invert(1) brightness(1.66) invert(1); }
