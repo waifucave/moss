@@ -73,6 +73,37 @@ jobs:
           grep -rn 'sensor-anchored\|Software tag' .craft-work/libs/crates 2>/dev/null | head -12 | cut -c1-400
           echo "--libs-quoted"
           grep -rn '"LightCraft"' .craft-work/libs/crates 2>/dev/null | head -12 | cut -c1-400
+      - name: LightCraft libs names derivation (print patch)
+        if: inputs.targets == 'b2-look-libs-derive'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --libs-only --libs-rev b2d2a1e948c43d95aa769d4f0a06fe6b869edc39 --into .craft-work
+          git -C .craft-work/libs add -A && git -C .craft-work/libs -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
+          python3 - <<'PY'
+          import os, re
+          root = ".craft-work/libs"
+          count = 0
+          for base in ["crates/raw", "crates/update"]:
+              for dirpath, _, files in os.walk(os.path.join(root, base)):
+                  for fn in files:
+                      if not (fn.endswith(".rs") or fn.endswith(".md")): continue
+                      p = os.path.join(dirpath, fn)
+                      s = open(p, encoding="utf-8").read()
+                      a = s.replace("LightCraftData", "PhotoLibraryData")
+                      a = re.sub(r'(?<![A-Za-z0-9_])LightCraft(?![A-Za-z0-9_])', "Photo library", a)
+                      a = a.replace("\\nLightCraft", "\\nPhoto library")
+                      if a != s:
+                          open(p, "w", encoding="utf-8").write(a); count += 1
+          print("libs sweep files:", count)
+          PY
+          echo "--remaining-libs"
+          grep -rn 'LightCraft' .craft-work/libs/crates/raw .craft-work/libs/crates/update 2>/dev/null | head -20 | cut -c1-300 || true
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/libs add -A
+          git -C .craft-work/libs diff --cached
+          echo "==PATCH-END"
+          (cd .craft-work/libs && cargo check -p craft-raw --target wasm32-unknown-unknown) 2>&1 | tail -15
       - name: LightCraft look derivation (print patch, cargo check)
         if: inputs.targets == 'b2-look-light-derive'
         run: |
