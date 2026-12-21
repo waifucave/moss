@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { buildGallery } from "../gallery/build";
 import { families, panelSheets } from "../gallery/icon-sheet";
 import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
+import { toolIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import { CATALOG_SNAPSHOT } from "../gallery/catalog";
 import { M2_SCREENS, screenStories } from "../gallery/screens";
 import { shellStories } from "../gallery/stories";
@@ -126,6 +127,12 @@ describe("the gallery", () => {
     expect(sizes.map(el => Number(el.getAttribute("width")))).toEqual([
       8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64,
     ]);
+  });
+
+  test("the tool sheet exercises every family through a tool name", () => {
+    const sheet = root!.querySelector('[data-icon-sheet="tool-motion"]')!;
+    const shown = [...sheet.querySelectorAll('svg[width="56"], svg[width="24"]')];
+    expect(shown.map(e => e.getAttribute("data-moss-icon")).sort()).toEqual([...toolIconNames].sort());
   });
 
   test("the editor, 3D and browser references pair each drawing at button and inline size", () => {

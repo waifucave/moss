@@ -179,8 +179,16 @@ const toolSets = [
   ["mcp__moss__Browser", "Computer use", "Screens and browsers"],
 ] as const;
 const moreTools = [
-  ["WebSearch", "Search"], ["Agent", "Agent"], ["TaskList", "Tasks"], ["routine", "Routines"],
-  ["Memory", "Memory"], ["send_message", "Messages"], ["ImageGen", "Images"], ["mcp__sample__run", "Plugins"],
+  ["WebSearch", "Web search"], ["Glossary", "Glossary"], ["ToolSearch", "Tool search"], ["Memory", "Memory"],
+  ["Skill", "Skills"], ["TaskList", "Tasks"], ["ReportFindings", "Review"], ["EnterWorktree", "Worktrees"],
+  ["Agent", "Agent"], ["SpawnSession", "Delegate"], ["Workflow", "Workflows"], ["routine", "Routines"],
+  ["send_message", "Messages"], ["AskUserQuestion", "Questions"], ["ReadNotifications", "Notices"], ["RequestAccess", "Access"],
+  ["OfficeOpen", "Office"], ["mcp__moss__office__docs", "Documents"], ["mcp__moss__office__sheets", "Sheets"],
+  ["mcp__moss__office__slides", "Slides"], ["PDF", "PDF"], ["CreativeOpen", "Design"], ["Vector", "Vector"], ["LibraryAdd", "Photos"],
+  ["MediaExecute", "Video"], ["Motion", "Motion"], ["scene_add", "3D"], ["mochi_describe", "Mochi Maker"],
+  ["PreviewLaunch", "Preview"], ["ImageGen", "Image creation"], ["view_image", "Images"], ["speak", "Voice"],
+  ["set_mood", "Mood"], ["toggle_outfit", "Character"], ["set_expression", "Expressions"], ["celebrate", "Celebrate"],
+  ["mcp__sample__run", "Plugins"], ["other", "Other tools"],
 ] as const;
 
 /** The same running components as a conversation, with resting controls below for comparison. */
@@ -204,9 +212,9 @@ function ToolSets() {
           </div>
         ))}
       </div>
-      <div style={{ display: "grid", borderTop: rule, paddingTop: 18, gridTemplateColumns: "repeat(8, 1fr)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", borderTop: rule, paddingTop: 18, rowGap: 18 }}>
         {moreTools.map(([wire, label]) => (
-          <div key={wire} style={{ display: "grid", justifyItems: "center", gap: 6 }}>
+          <div key={wire} style={{ width: "12.5%", display: "grid", justifyItems: "center", gap: 6 }}>
             <span data-icon-masters="" style={{ display: "flex" }}><ToolIcon name={toolIcon(wire)} size={24} running={false} /></span>
             <span style={{ color: muted, fontSize: 11 }}>{label}</span>
           </div>
