@@ -291,7 +291,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   return (
     <SpotHints.Provider value={hints}>
-     <ReplyLibrary.Provider value={shownKind === "agent" ? codeLibrary : library}>
+     <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView

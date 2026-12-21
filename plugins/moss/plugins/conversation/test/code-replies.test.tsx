@@ -183,3 +183,31 @@ test("every coding transcript picture uses a drawable program", async () => {
     view.unmount();
   }
 });
+
+import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { ConversationEntry } from "../client/entry";
+
+test.each(["coding", "agent", "bot", "side-thread"])("session kind %s selects its own catalogue at the host entry", async kind => {
+  const api = fakeApi({
+    sessions: {
+      list: async () => [],
+      watch: () => () => undefined,
+      get: async (id: string) => ({ id, kind }) as never,
+      history: async () => ({ events: [
+        { type: "user_message", seq: 1, ts: 1_001, text: "Progress?" },
+        { type: "assistant_message", seq: 2, ts: 1_002, text: openuiBlock('root = Card([Checklist(["Review changes"])])') },
+      ] as never, hasMore: false }),
+      follow: () => () => undefined,
+    },
+  });
+  const core = fakeCore({} as never);
+  const runtime = runtimeWith({
+    api: () => api, core: () => core,
+    spot: name => name === "conversation.message" ? { shape: "keyed", keep: ["approval"] } :
+      name === "conversation.message.extra" || name === "conversation.message.action" ? { shape: "list" } : undefined,
+  });
+  render(<TestLayer runtime={runtime}><ConversationEntry props={{ bot: { id: "alpha", name: "Alpha" }, session: "s_alpha", now: 2_000 }} /></TestLayer>);
+  await act(() => settle());
+  expect(!!screen.queryByRole("checkbox")).toBe(kind === "coding");
+  expect(!!document.querySelector(".cl-conv-code")).toBe(kind !== "coding");
+});

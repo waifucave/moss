@@ -146,7 +146,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   if (!ok) return <>{fallback}</>;
   return (
     <Boundary code={code} fallback={fallback}>
-      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined} data-accent={accent}
+      <section className="cl-conv-ui" aria-label={selected === library ? UI.region : "Interactive reply"} data-live={streaming || undefined} data-accent={accent}
         data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
         <BlockContext.Provider value={api}>
           <Renderer.Root response={code} library={selected} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>
