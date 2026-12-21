@@ -8,13 +8,14 @@ const muted = "var(--moss-color-text-muted)";
 const rule = "1px solid var(--moss-color-hairline)";
 
 function Sheet() {
+  const columns = Math.ceil(mossIconNames.length / Math.ceil(mossIconNames.length / 7));
   return (
     <div data-icon-sheet="objects" style={{ fontFamily: "var(--moss-font-sans)", color: "var(--moss-color-text)", background: "var(--moss-color-surface)", padding: "24px 28px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingBottom: 16, borderBottom: rule }}>
         <strong style={{ fontSize: 18, fontWeight: 600 }}>MOSS icons</strong>
         <span style={{ fontSize: 12, color: muted }}>48 px</span>
       </div>
-      <div data-icon-masters="" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", rowGap: 22, padding: "24px 0" }}>
+      <div data-icon-masters="" style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, rowGap: 22, padding: "24px 0" }}>
         {mossIconNames.map(name => (
           <div key={name} style={{ display: "grid", justifyItems: "center", gap: 8 }}>
             <MossIcon name={name} size={48} />
