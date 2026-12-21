@@ -106,7 +106,7 @@ async function checkInputEdges(page, name) {
     .messages, .cl-conv__viewport { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
     .messages > *, .cl-conv__column > * { visibility: hidden !important }
   ` });
-  const control = await page.addStyleTag({ content: "" });
+  const control = await page.addStyleTag({ content: "/* Edge comparison */" });
   try {
     const area = await page.evaluate(() => {
       const field = document.querySelector('[data-moss-material="composer"]');
@@ -117,7 +117,8 @@ async function checkInputEdges(page, name) {
       }
       const x = Math.floor(r.left) - 12, y = Math.floor(r.top) - 4;
       return { clip: { x, y, width: Math.ceil(r.right) + 12 - x, height: Math.ceil(r.bottom) + 4 - y },
-        left: r.left - x, top: r.top - y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(field).borderTopLeftRadius) };
+        left: r.left - x, top: r.top - y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(field).borderTopLeftRadius),
+        plane: getComputedStyle(document.querySelector(".middle, .cl-window__main")).backgroundColor };
     });
     const shot = async css => {
       await control.evaluate((el, text) => { el.textContent = text; }, css);
@@ -125,7 +126,9 @@ async function checkInputEdges(page, name) {
     };
     const normal = await shot("");
     const wide = await shot(".cl-conversation-edge { margin-inline: 0 !important; border-radius: 0 !important }");
-    const bare = await shot('.cl-conversation-edge, [data-moss-material="composer"] { visibility: hidden !important }');
+    // Keep the solid corner cutouts while removing the glass for the
+    // comparison. The cutouts themselves are checked against the plane.
+    const bare = await shot('.cl-conversation-edge { backdrop-filter: none !important } [data-moss-material="composer"] { visibility: hidden !important }');
     const diff = await page.evaluate(async ({ area: a, shots }) => {
       const images = await Promise.all(shots.map(async data => {
         const img = new Image();
@@ -141,6 +144,11 @@ async function checkInputEdges(page, name) {
       const [reference, ...samples] = images;
       const scale = reference.width / a.clip.width;
       const radius = Math.min(a.radius, a.height / 2);
+      const plane = a.plane.match(/\d+/g).slice(0, 3).map(Number);
+      for (const x of [a.left + 1.5, a.left + a.width - 1.5]) {
+        const i = (Math.floor((a.top + a.height - 1.5) * scale) * reference.width + Math.floor(x * scale)) * 4;
+        if (plane.some((c, channel) => Math.abs(samples[1].data[i + channel] - c) > 1)) throw new Error("Message visible below the input curve");
+      }
       return samples.map(sample => {
         const max = [0, 0];
         for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {

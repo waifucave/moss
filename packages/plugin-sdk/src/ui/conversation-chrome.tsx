@@ -55,7 +55,7 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
         edge.style.setProperty("--cl-edge-left", input.left - area.left + "px");
         edge.style.setProperty("--cl-edge-right", area.right - input.right + "px");
         edge.style.setProperty("--cl-edge-top", input.top - bounds.top + "px");
-        edge.style.borderRadius = getComputedStyle(box).borderRadius;
+        edge.style.setProperty("--cl-edge-radius", getComputedStyle(box).borderBottomLeftRadius);
       }
       if (height === last && bottom === lastBottom) return;
       lastBottom = bottom;

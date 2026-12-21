@@ -551,6 +551,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* Only the full conversation floats. The scroller keeps its full hit area and
    the final message clears the composer, including attachments and errors. */
 .conversation[data-floating] {
+  --cl-glass-plane: var(--bg);
   --cl-underlap: var(--cl-input-bottom, 0px);
   --cl-edge-display: block;
 }
@@ -580,7 +581,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 .conversation[data-floating] .composer__box {
   --cl-solid: var(--surface);
-  --cl-glass-plane: var(--bg);
   border-color: var(--line);
   box-shadow: none;
   background: var(--cl-material-fill);
