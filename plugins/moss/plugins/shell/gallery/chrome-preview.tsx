@@ -29,8 +29,8 @@ const turns = [
 const messages: Message[] = Array.from({ length: 64 }, (_, i) => ({
   id: String(i), from: i % 2 ? "bot" : "user", text: turns[i % turns.length]!, at: at(0, 10, i),
 }));
-const bots: BotRow[] = ["Juniper", "Maple", "Cedar", "Pip"].map((name, i) => ({
-  id: name, name, mood: "idle", unread: false, last: { from: "bot", text: turns[2 * i + 1]!, at: at(0, 11 - i, 3) },
+const bots: BotRow[] = ["Fern", "Maple", "Cedar", "Pip"].map((name, i) => ({
+  id: name, name, mood: i === 0 ? "done" : "idle", unread: false, last: { from: "bot", text: turns[2 * i + 1]!, at: at(0, 11 - i, 3) },
 }));
 const noop = () => {};
 if (!isCode) window.moss = {
@@ -40,7 +40,7 @@ const root = document.getElementById("root")!;
 createRoot(root).render(isCode
   ? <CodeConversation items={messages.map(m => (m.from === "bot" ? bot : user)(m.at, m.text))} />
   : <div className="window">
-      <BotList view={{ bots, cards: [], connection: { kind: "connected" }, pieces: {} }} page={{ bot: "Juniper" }} onPage={noop} />
+      <BotList view={{ bots, cards: [], connection: { kind: "connected" }, pieces: {} }} page={{ bot: "Fern" }} onPage={noop} />
       <div className="middle"><Conversation bot={bots[0]!} cards={[]} panelOpen={false} onSettings={noop} onPanel={noop} /></div>
     </div>);
 

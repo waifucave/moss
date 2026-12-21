@@ -32,7 +32,7 @@ export const MOSS_TOOLS_STEP = "MOSS's Plugins page: a plugin's tool set off the
 export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions shown as they are now, edited in place and saved by the person with no card (instructionsEditRule: the person's own edit is free); her next turn is given them";
 export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's bot.create, on a model chosen there from the ones the person has set up) opens on its own conversation and answers; that bot's MakeBot raises the person's OK card in MOSS naming the maker, and once pressed the new bot is listed, made by it";
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
-export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list and the header; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
+export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
@@ -1723,8 +1723,17 @@ async function questionRow(s: UnitState): Promise<string> {
   if (card.send) s.x.fail("Send answer is enabled before anything is chosen");
   if (!card.box) s.x.fail("the question has no box for the person's own words");
   if (!card.skip) s.x.fail("the question has no Skip");
-  await s.w.waitFor("her \"Needs you\" in the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent === 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent === 'Needs you' ? 'shown' : null`, 30_000)
-    .catch(async () => s.x.fail(`the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}", not "Needs you"`));
+  const checkQuestionMood = async (asking: boolean) => {
+    const state = `(() => {
+      const row = document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent;
+      const face = document.querySelector('.conversation__who canvas')?.dataset.mood;
+      const name = document.querySelector('.conversation__who')?.textContent;
+      return row && face && name === "MOSS" && (row === "Needs you") === ${asking} && (face === "asking") === ${asking} ? "ready" : null;
+    })()`;
+    await s.w.waitFor(asking ? "the list and face ask for an answer above a name-only caption" : "the list and face leave the asking state", state, asking ? 30_000 : 60_000)
+      .catch(async () => s.x.fail(`expected asking=${asking}, list "${await mood('[data-bot-row="alpha"] [data-mood-words]')}", face "${await s.w.eval<string>("document.querySelector('.conversation__who canvas')?.dataset.mood")}", caption "${await mood(".conversation__who")}"`));
+  };
+  await checkQuestionMood(true);
   const asked = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(t));
   if (asked.length !== 1) s.x.fail(`the log holds ${asked.length} question_asked for it, not 1`);
   const callId = String(asked[0]!.callId);
@@ -1750,8 +1759,7 @@ async function questionRow(s: UnitState): Promise<string> {
   if (answered.n !== 0) s.x.fail(`the question is still drawn as a card ${JSON.stringify(answered)} next to the person's answer bubble`);
   const resolved = (await events()).filter((e) => e.type === "question_resolved" && e.callId === callId);
   if (resolved.length !== 1 || resolved[0]!.by !== "user" || JSON.stringify(resolved[0]!.answers).includes("Use opus") === false) s.x.fail(`the log's resolution is ${JSON.stringify(resolved)}, not one answer by the user`);
-  await s.w.waitFor("her \"Needs you\" gone from the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent !== 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent !== 'Needs you' ? 'gone' : null`, 60_000)
-    .catch(async () => s.x.fail(`after the answer the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}"`));
+  await checkQuestionMood(false);
 
   // 4. A second question, skipped: the card reads skipped, she is told in the person's own message, nothing is open.
   const u = tag("SKIP");
@@ -1777,7 +1785,7 @@ async function questionRow(s: UnitState): Promise<string> {
     .catch(async (err) => s.x.fail(`${s.x.why(err)}: after the skipped question, a new message that Writes got no approval card or no reply [the engine's log for her session ends: ${(await events()).slice(-6).map((e) => `${String(e.type)}${typeof e.text === "string" ? ` ${JSON.stringify(e.text.slice(0, 160))}` : ""}`).join(", ")}; the model's last requests offered Write: ${s.x.fake.requests.slice(-3).map((r) => `${r.tools.some((n) => n === "Write" || n.endsWith("__Write"))}/${r.answered}`).join(" ")}]`));
   if (afterStop.cards.length === 0) s.x.fail("the Write after the skip raised no approval card");
   if (!existsSync(wrote) || readFileSync(wrote, "utf8") !== "after the stop\n") s.x.fail(`the file the Write after the skip was to make isn't written (${wrote})`);
-  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and the header, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
+  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
 }
 
 async function tryAgainRow(s: UnitState): Promise<string> {

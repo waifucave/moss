@@ -120,6 +120,10 @@ export async function chromePictures(browser, site, out, shard) {
         const bar = rect(".conversation__head");
         const face = rect(".conversation__who canvas");
         const name = rect(".conversation__capsule");
+        if (!document.querySelector('.conversation__who canvas[data-mood="done"]') ||
+            document.querySelector(".conversation__capsule").textContent !== "Fern") {
+          throw new Error("The finished bot must show its mood on the face and only its name in the capsule");
+        }
         const first = rect(".messages > :first-child");
         const centre = r => r.left + r.width / 2;
         if (bar.height !== 45 || face.width <= 36 || Math.abs(centre(face) - centre(bar)) > 1 ||
@@ -169,7 +173,20 @@ export async function chromePictures(browser, site, out, shard) {
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
-    if (app === "bot") await checkPortrait(page, theme);
+    if (app === "bot") {
+      // Done keeps animating even with reduced motion. Hold one live frame
+      // for the pixel comparison only, so the stripes are the only change.
+      const pauseFaces = paused => page.evaluate(value => {
+        document.documentElement.toggleAttribute("data-moss-paused", value);
+        document.dispatchEvent(new Event("moss:visibilitychange"));
+      }, paused);
+      await pauseFaces(true);
+      try {
+        await checkPortrait(page, theme);
+      } finally {
+        await pauseFaces(false);
+      }
+    }
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
