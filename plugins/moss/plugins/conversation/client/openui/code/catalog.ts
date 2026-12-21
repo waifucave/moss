@@ -44,8 +44,25 @@ const explore = [
     headers: strings, rows: z.array(z.array(z.union([text, number, z.null()]))),
   }),
 ];
-const groups = { "Additional fields": controls, "Local tools": layout, "Discovery": explore };
-const data = [Item];
+const Point = part("Point", "One coordinate pair. Use null for a missing reading.", { x: number, y: number.nullable().optional(), label: opt });
+const Slice = part("Slice", "One amount, null when missing.", { label: text, amount: number.nullable().optional() });
+const Question = part("Question", "Answer must match a choice exactly.", { prompt: text, choices: strings, answer: text, explanation: opt, hint: opt });
+const Flashcard = part("Flashcard", "Prompt and answer.", { front: text, back: text });
+const Step = part("Step", "Flow node with unique title and optional destination titles.", { title: text, detail: text, next: strings.optional() });
+const learning = [
+  part("Plot", "Scatter or connected numeric coordinates. For irregular times use elapsed units and label each date.", {
+    title: text, points: z.array(Point.ref), kind: z.enum(["scatter", "line"]).optional(), xLabel: opt, yLabel: opt,
+  }),
+  part("Breakdown", "Horizontal bars or donut pie chart (nonnegative shares).", { title: text, parts: z.array(Slice.ref), kind: z.enum(["bars", "pie"]) }),
+  part("Equation", "Display math in TeX without delimiters.", { tex: text }),
+  part("Grapher", "Editable y expressions in x. Use + - * / ^, pi, sin, cos, tan, log, exp, sqrt, abs and parentheses.", { expressions: strings }),
+  part("Quiz", "Local multiple choice quiz.", { questions: z.array(Question.ref) }),
+  part("Deck", "Flip and review flashcards.", { cards: z.array(Flashcard.ref) }),
+  part("Flow", "Interactive flowchart. Start at the first step. Name branches with next, [] for an exit.", { steps: z.array(Step.ref) }),
+  part("Trajectory", "Interactive projectile simulation, no drag.", { speed: number, angle: number }),
+];
+const groups = { learning, "Additional fields": controls, "Local tools": layout, "Discovery": explore };
+const data = [Point, Slice, Question, Flashcard, Step, Item];
 const extra = Object.values(groups).flat();
 const refs = extra.map(c => c.ref);
 const children = z.array(z.union([...BLOCKS, ...refs]));

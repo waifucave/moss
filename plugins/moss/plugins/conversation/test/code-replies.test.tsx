@@ -64,3 +64,46 @@ test("numeric sorting keeps missing values separate from zero", () => {
   fireEvent.click(screen.getByText("Price"));
   expect(screen.getAllByRole("cell").map(e => e.textContent)).toEqual(["0", "9", "100", "Unavailable"]);
 });
+
+import { expression, trajectory } from "../client/openui/code/expression";
+
+test("graph expressions intersect, leave a gap at zero and show invalid rows", () => {
+  for (const x of [-1, 3]) expect(expression("x^2")!(x)).toBe(expression("2*x+3")!(x));
+  expect(expression("-2^2")!(0)).toBe(-4);
+  draw('Grapher(["1/x","sin("])');
+  expect(screen.getByText("Check expression")).toBeTruthy();
+  expect(document.querySelector("path")?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+  const shot = trajectory(20, 45);
+  expect(shot.distance).toBeCloseTo(40.77, 2);
+  expect(shot.height).toBeCloseTo(10.19, 2);
+  expect(shot.duration).toBeCloseTo(2.88, 2);
+});
+
+test("points include measured zeros, gaps and coincident readings in their original order", () => {
+  draw('Plot("Readings", [Point(1,0,"Start"), Point(2,null), Point(5,2,"A"), Point(5,2,"B")], "line")');
+  expect(document.querySelectorAll("circle")).toHaveLength(3);
+  expect(screen.getByText("1 missing")).toBeTruthy();
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "3" } });
+  expect(screen.getByText("B x 5 · y 2")).toBeTruthy();
+});
+
+test("horizontal bars share a zero baseline, empty pies have no ring", () => {
+  draw('Breakdown("Totals",[Slice("A",95),Slice("B",100),Slice("C",null)],"bars"), Breakdown("Shares",[Slice("A",0)],"pie")');
+  expect(Array.from(document.querySelectorAll("rect"), r => r.getAttribute("width"))).toEqual(["95", "100"]);
+  expect(screen.getByText("Unavailable")).toBeTruthy();
+  expect(document.querySelector("circle")).toBeNull();
+});
+
+test("a hint preserves the answer and review does not send a turn", () => {
+  const send = draw('Quiz([Question("Capital?",["Porto","Lisbon"],"Lisbon","Portugal","Look south")]), Deck([Flashcard("Olá","Hello")]), Flow([Step("Start","Review",["Finish"]),Step("Finish","Complete",[])])');
+  fireEvent.click(screen.getByText("Lisbon"));
+  fireEvent.click(screen.getByText("Hint"));
+  fireEvent.click(screen.getByText("Check answer"));
+  expect(screen.getByText("Correct Portugal")).toBeTruthy();
+  fireEvent.click(screen.getByText("Show answer"));
+  fireEvent.click(screen.getByText("Got it"));
+  expect(screen.getByText("Review complete")).toBeTruthy();
+  fireEvent.click(screen.getByText("→ Finish"));
+  expect(screen.getByText("Complete")).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+});

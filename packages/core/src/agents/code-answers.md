@@ -35,13 +35,13 @@ Props typed `ActionExpression` accept one @step, or Action([@steps...]) for seve
 Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
 
 ### Layout and text
-Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — Root of the reply, integrated into the transcript.
+Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — Root of the reply, integrated into the transcript.
 CardHeader(title: string, subtitle?: string) — A card's title, with an optional line under it.
 TextContent(text: string, size?: "small" | "default" | "large") — A paragraph of text; it takes inline Markdown: bold, italic, code, links (no headings, lists or code blocks).
 Callout(title: string, description?: string, variant?: "info" | "success" | "warning" | "error") — A short highlighted note; title and description take inline Markdown: bold, italic, code, links. Its variant gives its meaning.
 Stat(label: string, value: string | number, color?: "gold" | "coral" | "sky" | "mint" | "violet" | "lagoon" | "lime" | "orchid" | "ember" | "iris") — One figure with its label, e.g. a total or a result. color sets the figure's colour (the card's accent when left out). Names: gold, coral, sky, mint, violet, lagoon, lime, orchid, ember, iris. Use one only when colour carries meaning; left out, the default stands.
 Separator() — A thin line between sections.
-Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], direction?: "row" | "column") — Lays its children out in a row or a column.
+Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Plot | Breakdown | Equation | Grapher | Quiz | Deck | Flow | Trajectory | Segments | Toggle | DatePicker | Suggest | Badge | Help | Checklist | Copy | Draft | Explorer | DataTable)[], direction?: "row" | "column") — Lays its children out in a row or a column.
 
 ### Lists, tables and charts
 List(items: ListItem[], ordered?: boolean) — A list of rows.
@@ -64,6 +64,16 @@ CheckBoxGroup(name: string, options: Option[], value?: $binding<string[]>) — O
 Option(value: string, label: string) — A choice for Select, RadioGroup or CheckBoxGroup.
 Slider(name: string, min: number, max: number, step?: number, value?: $binding<number>) — A number picked on a scale, for sums.
 
+### learning
+Plot(title: string, points: Point[], kind?: "scatter" | "line", xLabel?: string, yLabel?: string) — Scatter or connected numeric coordinates. For irregular times use elapsed units and label each date.
+Breakdown(title: string, parts: Slice[], kind: "bars" | "pie") — Horizontal bars or donut pie chart (nonnegative shares).
+Equation(tex: string) — Display math in TeX without delimiters.
+Grapher(expressions: string[]) — Editable y expressions in x. Use + - * / ^, pi, sin, cos, tan, log, exp, sqrt, abs and parentheses.
+Quiz(questions: Question[]) — Local multiple choice quiz.
+Deck(cards: Flashcard[]) — Flip and review flashcards.
+Flow(steps: Step[]) — Interactive flowchart. Start at the first step. Name branches with next, [] for an exit.
+Trajectory(speed: number, angle: number) — Interactive projectile simulation, no drag.
+
 ### Additional fields
 Segments(name: string, options: Option[], value?: $binding<string>) — One choice in a compact row.
 Toggle(name: string, value?: $binding<boolean>) — Local switch.
@@ -82,6 +92,11 @@ Explorer(title: string, items: Item[], mode?: "list" | "grid" | "carousel") — 
 DataTable(headers: string[], rows: (string | number | any)[][]) — Sortable, searchable data. Use numbers for amounts and put units in headers.
 
 ### Data entries
+Point(x: number, y?: number, label?: string) — One coordinate pair. Use null for a missing reading.
+Slice(label: string, amount?: number) — One amount, null when missing.
+Question(prompt: string, choices: string[], answer: string, explanation?: string, hint?: string) — Answer must match a choice exactly.
+Flashcard(front: string, back: string) — Prompt and answer.
+Step(title: string, detail: string, next?: string[]) — Flow node with unique title and optional destination titles.
 Item(title: string, summary: string, detail?: string, group?: string, url?: string) — One option. Use a unique title, group for filtering, optional source.
 
 ## Built-in Functions
