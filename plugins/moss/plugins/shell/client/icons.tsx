@@ -1,6 +1,6 @@
 // Decorative. The control or text beside each icon carries the label.
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { Monitor, Clock, Notebook, FileText, FileSpreadsheet, FileImage, Presentation, AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Maximize2, Minimize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, X, type LucideIcon } from "lucide-react";
+import { Monitor, Clock, Notebook, FileText, FileSpreadsheet, FileImage, Presentation, AppWindow, Bot, LayoutGrid, ChevronDown, Ellipsis, FileDiff, Maximize2, Minimize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, X, type LucideIcon } from "lucide-react";
 
 function icon(Glyph: LucideIcon, size: number, className = "cl-panel-icon") {
   const Icon = () => <Glyph className={className} size={size} strokeWidth={size >= 18 ? 1.75 : 2} aria-hidden="true" focusable="false" />;
@@ -14,7 +14,7 @@ export const IconChevronDown = () => <ChevronDown className="cl-window-icon" siz
 export const IconSession = icon(PanelRight, 18);
 export const IconTerminal = iconComponent("terminal", 18, "cl-panel-icon");
 export const IconDiff = icon(FileDiff, 18);
-export const IconGlobe = iconComponent("globe", 18, "cl-panel-icon");
+export const IconGlobe = iconComponent("browser", 18, "cl-panel-icon");
 export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
 export const IconAgent = icon(Bot, 18);
 export const IconMore = icon(Ellipsis, 18);
@@ -28,7 +28,7 @@ export const IconOwnPanel = icon(AppWindow, 18);
 export const IconMenuMark = () => <ChevronDown className="cl-panel-toggle__mark" size={8} strokeWidth={2.5} aria-hidden="true" focusable="false" />;
 /** The "Other panels" button: more panels than the bar had room for (not the ⋯ of More). */
 export const IconOtherPanels = icon(LayoutGrid, 18);
-export const IconSidebar = icon(PanelLeft, 18);
+export const IconSidebar = iconComponent("sidebar", 18, "cl-panel-icon");
 export const IconEdit = icon(PencilLine, 18);
 /** The bar's one panel button: the whole side panel, shown or hidden. */
 export const IconPanel = icon(PanelRightOpen, 18);

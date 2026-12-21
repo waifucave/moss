@@ -12,7 +12,6 @@ import {
   Link,
   MessagesSquare,
   Ellipsis,
-  PanelLeft,
   Pause,
   Plus,
   Puzzle,
@@ -47,8 +46,8 @@ export const IconShield = iconComponent("shield", 16, "cl-sidebar-icon");
 export const IconPause = icon(Pause, 16);
 export const IconLink = icon(Link, 16);
 export const IconArrow = icon(ArrowRight, 16);
-export const IconSidebar = icon(PanelLeft, 18);
-export const IconGlobe = iconComponent("globe", 18, "cl-sidebar-icon");
+export const IconSidebar = iconComponent("sidebar", 18, "cl-sidebar-icon");
+export const IconGlobe = iconComponent("browser", 18, "cl-sidebar-icon");
 export const IconArchive = icon(Archive, 18);
 export const IconChart = icon(ChartColumn, 18);
 export const IconGrid = icon(Grid2x2, 18);

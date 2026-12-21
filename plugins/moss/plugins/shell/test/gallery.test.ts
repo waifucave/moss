@@ -206,6 +206,9 @@ describe("the gallery", () => {
         if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);
       }
     }
+    const closed = frames.get("screen/polish-panel-closed-1440")!;
+    expect(closed.querySelector('button[aria-expanded] svg[data-moss-icon="sidebar"]')?.getAttribute("aria-hidden")).toBe("true");
+    expect(closed.querySelector('button[data-shortcut="browser"] svg[data-moss-icon="browser"]')?.getAttribute("aria-hidden")).toBe("true");
     // The options page lists every plugin's panel with its own picture, and the mixed tabs hold four.
     const options = root!.querySelector('[data-story="screen/panel-options-1440"]')!;
     expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);

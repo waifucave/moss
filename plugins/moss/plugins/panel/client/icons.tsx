@@ -27,7 +27,7 @@ function icon(Glyph: LucideIcon, size: number) {
 export const IconSession = icon(PanelRight, 18);
 export const IconTerminal = iconComponent("terminal", 18, "cl-panel-icon");
 export const IconDiff = icon(FileDiff, 18);
-export const IconGlobe = iconComponent("globe", 18, "cl-panel-icon");
+export const IconGlobe = iconComponent("browser", 18, "cl-panel-icon");
 export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
 export const IconMore = icon(Ellipsis, 18);
 export const IconClose = icon(X, 18);

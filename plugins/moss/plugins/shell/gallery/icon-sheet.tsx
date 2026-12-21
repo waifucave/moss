@@ -14,7 +14,7 @@ function Sheet() {
         <strong style={{ fontSize: 18, fontWeight: 600 }}>MOSS icons</strong>
         <span style={{ fontSize: 12, color: muted }}>48 px</span>
       </div>
-      <div data-icon-masters="" style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", rowGap: 22, padding: "24px 0" }}>
+      <div data-icon-masters="" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", rowGap: 22, padding: "24px 0" }}>
         {mossIconNames.map(name => (
           <div key={name} style={{ display: "grid", justifyItems: "center", gap: 8 }}>
             <MossIcon name={name} size={48} />

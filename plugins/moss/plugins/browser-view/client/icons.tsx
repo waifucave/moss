@@ -20,7 +20,7 @@ export const IconRotate = () => <RotateCcwSquare {...bar} {...common} />;
 export const IconStop = () => <X {...bar} {...common} />;
 
 // Rows: a tab, and a line of text.
-export const IconGlobe = iconComponent("globe", 16, common.className);
+export const IconGlobe = iconComponent("browser", 16, common.className);
 export const IconClose = () => <X size={14} strokeWidth={2} {...common} />;
 export const IconAlert = () => <CircleAlert {...row} {...common} />;
 export const IconPause = () => <Pause {...row} {...common} />;
