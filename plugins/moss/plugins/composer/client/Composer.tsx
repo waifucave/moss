@@ -334,10 +334,13 @@ export function Composer(props: ComposerProps) {
     const row = footerRow.current;
     if (!row) return;
     const fit = () => {
-      const cut = () => [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")].some((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1);
+      const labels = [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")];
+      const clipped = (el: HTMLElement) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1;
       let drop = 0;
       row.dataset.drop = "0";
-      while (drop < FOOTER_DROPS && cut()) row.dataset.drop = String(++drop);
+      while (drop < FOOTER_DROPS && labels.some(clipped)) row.dataset.drop = String(++drop);
+      // Measure again after all whole-word drops. The remaining label needs its fade even when animations are off.
+      for (const label of labels) label.toggleAttribute("data-overflowing", clipped(label));
     };
     fit();
     // Again whenever a face finishes loading (a word's width changes with it, the row's does not), and whenever the row or one of its

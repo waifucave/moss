@@ -24,6 +24,11 @@ const LEAVES = [
 const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
 
 describe("the conversation stylesheet", () => {
+  test("a measured overflow beside the tool chevron keeps its mask without an animation", () => {
+    const sentence = parseCss(css).find(r => r.prelude.trim() === ".cl-conv-tools__sentence[data-overflowing]");
+    expect(sentence?.declarations.find(d => d.property === "mask-image")?.value).toContain("linear-gradient(to right");
+  });
+
   test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
     const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);

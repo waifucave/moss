@@ -218,6 +218,12 @@
   white-space: nowrap;
 }
 
+/* Keep the same mask on measured overflows when the scroll animation is inactive. */
+.cl-composer__pill-label[data-overflowing],
+.cl-composer__pill-detail[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+}
+
 .cl-composer__pill-request {
   flex: none;
   white-space: nowrap;

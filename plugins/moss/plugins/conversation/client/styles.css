@@ -1672,6 +1672,11 @@
   white-space: nowrap;
 }
 
+/* Keep clipped words faded next to the chevron even if the scroll animation is inactive. */
+.cl-conv-tools__sentence[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+}
+
 /* No room for the run's words and its computer: "on <computer>" gives way whole (drop-whole.ts), then the words fade. */
 .cl-conv-tools__summary[data-drop="1"] > [data-drop-order="1"] {
   display: none;
