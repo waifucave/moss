@@ -206,7 +206,7 @@ function ToolSets() {
         <strong style={{ fontSize: 18 }}>Tool calls</strong>
         <span style={{ fontSize: 12, color: muted }}>Running · 56, 20 and 16 px</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", padding: "22px 0 24px" }}>
+      <div data-tool-groups="" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", padding: "22px 0 12px" }}>
         {toolSets.map(([wire, title, caption]) => (
           <div key={wire} style={{ display: "grid", justifyItems: "center", gap: 5 }}>
             <ToolIcon name={toolIcon(wire)} size={56} running />
@@ -218,6 +218,11 @@ function ToolSets() {
             </div>
           </div>
         ))}
+      </div>
+      <div data-terminal-example="" style={{ width: 198, height: 39, margin: "0 auto 12px", display: "flex", gap: 10,
+        paddingLeft: 12, boxSizing: "border-box", alignItems: "center", fontSize: 16, whiteSpace: "nowrap", color: muted }}>
+        <ToolIcon name="terminal" size={16} running />
+        <span>Reading the settings</span>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", borderTop: rule, paddingTop: 18, rowGap: 18 }}>
         {moreTools.map(([wire, label]) => (

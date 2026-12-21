@@ -131,6 +131,7 @@ describe("the gallery", () => {
 
   test("the tool sheet exercises every family through a tool name", () => {
     const sheet = root!.querySelector('[data-icon-sheet="tool-motion"]')!;
+    expect(sheet.querySelector('[data-terminal-example] svg[data-moss-icon="terminal"][width="16"]')).not.toBeNull();
     const shown = [...sheet.querySelectorAll('svg[width="56"], svg[width="24"]')];
     expect(shown.map(e => e.getAttribute("data-moss-icon")).sort()).toEqual([...toolIconNames].sort());
   });

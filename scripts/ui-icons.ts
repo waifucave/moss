@@ -82,7 +82,11 @@ export function toolSources(): [string, string][] {
         : `        ${list(names)} -> MossIcon.${name[0]!.toUpperCase() + name.slice(1)}`;
     }).join("\n");
   }
-  const output = motion.terminal.rows.map(([x, y, end]) => `M${x} ${y} H${end}`).join(" ");
+  function output(swift: boolean) {
+    return motion.terminal.rows.map(({ y, start, full, end }) => swift
+      ? `        ToolLine(y: ${y}, start: ${start}, full: ${full}, end: ${end})`
+      : `        ToolLine(${y}f, ${start}f, ${full}f, ${end}f)`).join(",\n");
+  }
   function poses(id: "terminal" | "computer-use", swift: boolean) {
     return motion[id].frames.map(p => swift ? `        ToolPose(${p.join(", ")})` : `        ToolPose(${p.map(v => v + "f").join(", ")})`).join(",\n");
   }
@@ -110,7 +114,14 @@ ${cases(groups.calls, true)}
     static let pointerDuration = ${motion["computer-use"].duration}
     static let terminalInset: CGFloat = ${motion.terminal.inset}
     static let terminalAdvance: CGFloat = ${motion.terminal.advance}
-    static let terminalOutput = "${output}"
+    static let terminalArrowEnd: Double = ${motion.terminal.arrowEnd}
+    static let terminalCursorEnd: Double = ${motion.terminal.cursorEnd}
+    static let terminalReturnAt: Double = ${motion.terminal.returnAt}
+    static let terminalLeft: CGFloat = ${motion.terminal.left}
+    static let terminalRight: CGFloat = ${motion.terminal.right}
+    static let terminalRows = [
+${output(true)}
+    ]
     static let terminalFixed = ${motion.terminal.fixed}
     static let pointerFixed = ${motion["computer-use"].fixed}
     static let terminal = [
@@ -141,7 +152,14 @@ ${cases(groups.calls, false)}
     const val POINTER_DURATION = ${motion["computer-use"].duration}
     const val TERMINAL_INSET = ${motion.terminal.inset}f
     const val TERMINAL_ADVANCE = ${motion.terminal.advance}f
-    const val TERMINAL_OUTPUT = "${output}"
+    const val TERMINAL_ARROW_END = ${motion.terminal.arrowEnd}f
+    const val TERMINAL_CURSOR_END = ${motion.terminal.cursorEnd}f
+    const val TERMINAL_RETURN_AT = ${motion.terminal.returnAt}f
+    const val TERMINAL_LEFT = ${motion.terminal.left}f
+    const val TERMINAL_RIGHT = ${motion.terminal.right}f
+    val terminalRows = listOf(
+${output(false)}
+    )
     const val TERMINAL_FIXED = ${motion.terminal.fixed}
     const val POINTER_FIXED = ${motion["computer-use"].fixed}
     val terminal = listOf(

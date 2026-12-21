@@ -74,37 +74,52 @@ enum MossToolData {
         }
     }
 
-    static let terminalDuration = 1680
+    static let terminalDuration = 1667
     static let pointerDuration = 1920
-    static let terminalInset: CGFloat = 6.25
-    static let terminalAdvance: CGFloat = 26
-    static let terminalOutput = "M7.6 20 H16.4 M7.6 24.45 H16.4 M7.6 28.9 H16.4"
+    static let terminalInset: CGFloat = 5.1
+    static let terminalAdvance: CGFloat = 20
+    static let terminalArrowEnd: Double = 386
+    static let terminalCursorEnd: Double = 597
+    static let terminalReturnAt: Double = 864
+    static let terminalLeft: CGFloat = 8
+    static let terminalRight: CGFloat = 16
+    static let terminalRows = [
+        ToolLine(y: 18, start: 320, full: 355, end: 646),
+        ToolLine(y: 22, start: 389, full: 418, end: 857),
+        ToolLine(y: 26, start: 600, full: 637, end: 879)
+    ]
     static let terminalFixed = 1
     static let pointerFixed = 1
     static let terminal = [
         ToolPose(0, 0, 0),
-        ToolPose(285, 0, 0),
-        ToolPose(310, 0, -0.5),
-        ToolPose(330, 0, -2.05),
-        ToolPose(355, 0, -3.65),
-        ToolPose(380, 0, -5.35),
-        ToolPose(405, 0, -7.2),
-        ToolPose(430, 0, -8.35),
-        ToolPose(525, 0, -8.35),
-        ToolPose(550, 0, -8.7),
-        ToolPose(570, 0, -9.6),
-        ToolPose(600, 0, -11.2),
-        ToolPose(630, 0, -13.35),
-        ToolPose(655, 0, -14.5),
-        ToolPose(680, 0, -14.95),
-        ToolPose(815, 0, -14.95),
-        ToolPose(835, 0, -15.25),
-        ToolPose(855, 0, -17.1),
-        ToolPose(880, 0, -21.5),
-        ToolPose(900, 0, -24.4),
-        ToolPose(920, 0, -25.5),
-        ToolPose(955, 0, -26),
-        ToolPose(1680, 0, -26)
+        ToolPose(305, 0, 0),
+        ToolPose(320, 0, -0.1),
+        ToolPose(330, 0, -0.3),
+        ToolPose(345, 0, -0.7),
+        ToolPose(360, 0, -1.6),
+        ToolPose(380, 0, -3.15),
+        ToolPose(390, 0, -4.35),
+        ToolPose(405, 0, -5.55),
+        ToolPose(425, 0, -6),
+        ToolPose(540, 0, -6),
+        ToolPose(558, 0, -6.2),
+        ToolPose(575, 0, -6.75),
+        ToolPose(590, 0, -7.55),
+        ToolPose(605, 0, -8.65),
+        ToolPose(623, 0, -10),
+        ToolPose(640, 0, -10.95),
+        ToolPose(655, 0, -11.7),
+        ToolPose(680, 0, -12),
+        ToolPose(815, 0, -12),
+        ToolPose(833, 0, -12.6),
+        ToolPose(850, 0, -14.5),
+        ToolPose(861, 0, -16.2),
+        ToolPose(872, 0, -17.65),
+        ToolPose(885, 0, -18.68),
+        ToolPose(900, 0, -19.2),
+        ToolPose(920, 0, -19.5),
+        ToolPose(945, 0, -20),
+        ToolPose(1667, 0, -20)
     ]
     static let pointer = [
         ToolPose(0, 0, 0),

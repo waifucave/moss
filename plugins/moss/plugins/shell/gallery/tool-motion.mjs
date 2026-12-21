@@ -68,22 +68,46 @@ async function captureTerminal(page, sheet, file, problems) {
   });
   const samples = [];
   const frames = [];
-  const stride = 20;
+  const inline = [];
+  const example = await sheet.locator("[data-terminal-example]").boundingBox();
+  if (!example || example.width !== 198 || example.height !== 39) throw new Error("Missing inline terminal");
+  const region = { ...example, x: Math.round(example.x), y: Math.round(example.y) };
+  // Sample a full cycle at phone display cadence. Include the approach to
+  // the resting prompt at 920 ms, with the remaining ticks evenly spaced.
+  const ticks = Array.from({ length: 101 }, (_, i) => i === 55 ? 920 : Math.round(i * 1667 / 100));
   let previous;
   const terminals = sheet.locator('[data-tool-motion="terminal"]');
-  for (let at = 0; at < 1680; at += stride) {
+  for (let i = 0; i < ticks.length - 1; i++) {
+    const at = ticks[i], stride = ticks[i + 1] - at;
     const pose = await terminals.evaluateAll((nodes, at) => {
-      for (const n of nodes) n.getAnimations()[0].currentTime = at;
+      for (const n of nodes) for (const track of n.getAnimations({ subtree: true })) track.currentTime = at;
       return getComputedStyle(nodes[0]).transform;
     }, at);
+    // Verify that each new line is still writing, rather than entering as a
+    // complete horizontal bar. The arrow and cursor leave at different times.
+    if ([20, 24, 37, 43, 52].includes(i)) {
+      const expected = {
+        20: ["110", 0], 24: ["010", 1], 37: ["000", 2], 43: ["000", -1], 52: ["001", -1],
+      }[i];
+      const valid = await terminals.evaluateAll((nodes, [visible, partial]) => nodes.every(n => {
+        const bits = ["[data-arrow]", "[data-cursor]", "[data-next-prompt]"].map(s => getComputedStyle(n.querySelector(s)).opacity);
+        if (bits.join("") !== visible) return false;
+        if (partial === -1) return true;
+        const line = n.querySelector(`[data-output="${partial}"]`);
+        const style = getComputedStyle(line);
+        const offset = parseFloat(style.strokeDashoffset);
+        return style.opacity === "1" && offset > 0 && offset < line.getTotalLength();
+      }), expected);
+      if (!valid) problems.push(`Wrong terminal character or output length at ${at} ms`);
+    }
     // At 920 ms the new prompt has scrolled to within half a grid unit of
     // home. Check the incoming copy itself, before the wrap to the original.
     if (at === 920) {
       const positions = await terminals.evaluateAll(nodes => nodes.map(n => {
         const svg = n.ownerSVGElement;
         const screen = svg.getBoundingClientRect();
-        const copy = n.querySelector("use").getBoundingClientRect();
-        const home = n.querySelector("path").getBBox();
+        const copy = n.querySelector("[data-next-prompt]").getBoundingClientRect();
+        const home = n.querySelector("[data-first-prompt]").getBBox();
         const scale = screen.width / svg.viewBox.baseVal.width;
         const error = Math.max(Math.abs(copy.left - screen.left - home.x * scale),
           Math.abs(copy.top - screen.top - (home.y + 0.5) * scale),
@@ -93,17 +117,27 @@ async function captureTerminal(page, sheet, file, problems) {
       for (const { width, error } of positions) if (!(error < 0.01))
         problems.push(`The incoming prompt is off by ${error} px at ${width} px`);
     }
-    if (pose === previous) frames.at(-1).delay += stride;
-    else {
+    if (pose === previous) {
+      frames.at(-1).delay += stride;
+      inline.at(-1).delay += stride;
+    } else {
       const png = await page.screenshot({ clip, scale: "device", animations: "allow" });
       frames.push({ png, x: 0, y: 0, delay: stride });
+      const row = await page.screenshot({ clip: region, scale: "device", animations: "allow" });
+      inline.push({ png: row, x: 0, y: 0, delay: stride });
       previous = pose;
     }
-    if ([0, 340, 380, 460, 600, 720, 860, 900, 980].includes(at)) {
+    if ([0, 20, 22, 24, 28, 37, 38, 43, 51, 52, 54, 58].includes(i)) {
       samples.push({ at, image: frames.at(-1).png.toString("base64") });
     }
   }
+  await terminals.evaluateAll(nodes => {
+    for (const n of nodes) for (const track of n.getAnimations({ subtree: true })) track.currentTime = 1667;
+  });
+  const end = await page.screenshot({ clip: region, scale: "device", animations: "allow" });
+  if (!end.equals(inline[0].png)) problems.push("The inline terminal did not return to its starting pixels at 1667 ms");
   writeFileSync(file.replace("tools-live.png", "terminal-live.png"), animation(frames));
+  writeFileSync(file.replace("tools-live.png", "terminal-inline.png"), animation(inline));
   const strip = await sheet.evaluate(async (el, { samples, boxes }) => {
     const d = devicePixelRatio;
     const canvas = document.createElement("canvas");
@@ -136,18 +170,24 @@ export async function captureToolMotion(page, sheet, file) {
   const problems = [];
   const parts = sheet.locator("[data-tool-motion]");
   const items = await parts.evaluateAll(nodes => nodes.map(n => n.dataset.toolMotion));
-  if (items.length !== 6 || items.filter(id => id === "terminal").length !== 3 ||
+  if (items.length !== 7 || items.filter(id => id === "terminal").length !== 4 ||
       items.filter(id => id === "computer-use").length !== 3) throw new Error("Missing running tool icons");
   await page.waitForFunction(() => [...document.querySelectorAll("[data-tool-motion]")].every(n => n.getAnimations().length === 1));
   const durations = await parts.evaluateAll(nodes => nodes.map(n => {
-    const [anim] = n.getAnimations();
-    anim.pause();
-    return anim.effect.getTiming().duration;
+    const tracks = n.getAnimations({ subtree: true });
+    if (tracks.length !== (n.dataset.toolMotion === "terminal" ? 7 : 1)) throw new Error("Missing moving ink");
+    const duration = n.getAnimations()[0].effect.getTiming().duration;
+    for (const track of tracks) {
+      if (track.effect.getTiming().duration !== duration) throw new Error("Drifting tool parts");
+      track.pause();
+    }
+    return duration;
   }));
-  if (durations.some((d, i) => d !== (items[i] === "terminal" ? 1680 : 1920))) {
+  if (durations.some((d, i) => d !== (items[i] === "terminal" ? 1667 : 1920))) {
     throw new Error("Unexpected terminal or pointer timing: " + durations);
   }
-  // Eight terminal feeds and seven pointer passes end on the same frame.
+  // Seven pointer passes end during the terminal's rest after its eighth feed.
+  // The separate inline and close-up captures above loop at exactly 1667 ms.
   const ms = 13440;
   const step = 40;
   const { base, active } = await sheet.evaluate(el => {
@@ -167,7 +207,7 @@ export async function captureToolMotion(page, sheet, file) {
   let last;
   for (let at = 0; at < ms; at += step) {
     const values = await parts.evaluateAll((nodes, at) => {
-      for (const n of nodes) n.getAnimations()[0].currentTime = at;
+      for (const n of nodes) for (const track of n.getAnimations({ subtree: true })) track.currentTime = at;
       return nodes.map(n => {
         if (getComputedStyle(n.ownerSVGElement.querySelector("path")).transform !== "none") {
           throw new Error("The tool housing moved");
@@ -190,7 +230,7 @@ export async function captureToolMotion(page, sheet, file) {
       for (const name of ["attach", "terminal", "computer-use"]) {
         for (const width of [56, 20, 16]) {
           const label = name + " at " + width;
-          const svg = sheet.locator(`svg[data-moss-icon="${name}"][width="${width}"]`);
+          const svg = sheet.locator(`[data-tool-groups] svg[data-moss-icon="${name}"][width="${width}"]`);
           const png = await svg.screenshot({ animations: "allow" });
           if (at === 0) pixels.set(label, png);
           else {
@@ -207,7 +247,8 @@ export async function captureToolMotion(page, sheet, file) {
   // The conversation gallery takes ordinary stills while a tool is live. Chromium cancels
   // infinite loops for that frame, then plays them again. Exercise that path before unmount.
   await sheet.screenshot({ scale: "css", animations: "disabled" });
-  if (!await parts.evaluateAll(nodes => nodes.every(n => n.getAnimations().length === 1))) {
+  if (!await parts.evaluateAll(nodes => nodes.every(n => n.getAnimations().length === 1 &&
+      n.getAnimations({ subtree: true }).length === (n.dataset.toolMotion === "terminal" ? 7 : 1)))) {
     throw new Error("A running tool did not recover after a still capture");
   }
   // The host pauses the layer even if its web contents remain mounted. A resume must create
@@ -217,17 +258,19 @@ export async function captureToolMotion(page, sheet, file) {
     const parts = [...document.querySelectorAll("[data-tool-motion]")];
     root.setAttribute("data-moss-paused", "");
     document.dispatchEvent(new Event("moss:visibilitychange"));
-    if (parts.some(n => n.getAnimations().length)) throw new Error("Tool motion continued in a paused window");
+    if (parts.some(n => n.getAnimations({ subtree: true }).length)) throw new Error("Tool motion continued in a paused window");
     root.removeAttribute("data-moss-paused");
     document.dispatchEvent(new Event("moss:visibilitychange"));
-    if (parts.some(n => n.getAnimations().length !== 1)) throw new Error("Tools did not resume exactly once");
+    if (parts.some(n => n.getAnimations().length !== 1 || n.getAnimations({ subtree: true }).length !== (n.dataset.toolMotion === "terminal" ? 7 : 1))) throw new Error("Tools did not resume exactly once");
   });
   // Leave the isolated page in Reduce Motion for the still pictures, then restore it for the next appearance.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.waitForFunction(() => [...document.querySelectorAll("[data-tool-motion]")].every(n => !n.getAnimations().length));
+  await page.waitForFunction(() => [...document.querySelectorAll("[data-tool-motion]")].every(n => !n.getAnimations({ subtree: true }).length));
   const resting = await parts.evaluateAll(nodes => nodes.every(n => {
     const s = getComputedStyle(n);
-    return s.transform === "none" && s.opacity === "1" && parseFloat(s.strokeDashoffset) === 0;
+    return s.transform === "none" && s.opacity === "1" && parseFloat(s.strokeDashoffset) === 0 &&
+      [...n.querySelectorAll("line, [data-next-prompt]")].every(e => getComputedStyle(e).opacity === "0") &&
+      [...n.querySelectorAll("[data-arrow], [data-cursor]")].every(e => getComputedStyle(e).opacity === "1");
   }));
   if (!resting) throw new Error("A running tool did not return to rest with Reduce Motion");
   console.log(`Tools: ${frames.length} frames, ${ms} ms, distinct poses ${poses.map(set => set.size).join(", ")}. Reduced motion is still.`);

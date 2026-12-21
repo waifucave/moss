@@ -36,23 +36,35 @@ struct ToolPose: Sendable {
     }
 }
 
+struct ToolLine: Sendable {
+    let y: CGFloat
+    let start, full, end: Double
+
+    func fraction(at ms: Double) -> CGFloat {
+        guard ms > start, ms < end else { return 0 }
+        return CGFloat(min(1, (ms - start) / (full - start)))
+    }
+}
+
 struct ToolLayers {
     private let isTerminal: Bool
     let frame: Path
     let moving: Path
+    private let arrow, cursor: Path
     let poses: [ToolPose]
 
     init(_ icon: MossIcon, fixed: Int, poses: [ToolPose]) throws {
         isTerminal = icon == .terminal
         let sections = icon.pathData.components(separatedBy: " M")
         frame = try SVGPath.path(sections.prefix(fixed).joined(separator: " M"))
-        let part = try SVGPath.path("M" + sections.dropFirst(fixed).joined(separator: " M"))
-        var strip = part
+        moving = try SVGPath.path("M" + sections.dropFirst(fixed).joined(separator: " M"))
         if icon == .terminal {
-            strip.addPath(try SVGPath.path(MossToolData.terminalOutput))
-            strip.addPath(part, transform: CGAffineTransform(translationX: 0, y: MossToolData.terminalAdvance))
+            arrow = try SVGPath.path("M" + sections[fixed])
+            cursor = try SVGPath.path("M" + sections[fixed + 1])
+        } else {
+            arrow = Path()
+            cursor = Path()
         }
-        moving = strip
         self.poses = poses
     }
 
@@ -72,7 +84,25 @@ struct ToolLayers {
             // Settle on the original path once the next prompt has arrived.
             let y = isTerminal ? pose.y.truncatingRemainder(dividingBy: Double(MossToolData.terminalAdvance)) : pose.y
             context.translateBy(x: pose.x, y: y)
-            context.stroke(self.moving, with: .foreground, style: pen)
+            if !isTerminal || y == 0 {
+                context.stroke(self.moving, with: .foreground, style: pen)
+                return
+            }
+            if ms < MossToolData.terminalArrowEnd { context.stroke(arrow, with: .foreground, style: pen) }
+            if ms < MossToolData.terminalCursorEnd { context.stroke(cursor, with: .foreground, style: pen) }
+            let left = MossToolData.terminalLeft
+            for line in MossToolData.terminalRows {
+                let fraction = line.fraction(at: ms)
+                guard fraction > 0 else { continue }
+                var path = Path()
+                path.move(to: CGPoint(x: left, y: line.y))
+                path.addLine(to: CGPoint(x: left + (MossToolData.terminalRight - left) * fraction, y: line.y))
+                context.stroke(path, with: .foreground, style: pen)
+            }
+            if ms >= MossToolData.terminalReturnAt {
+                context.translateBy(x: 0, y: MossToolData.terminalAdvance)
+                context.stroke(self.moving, with: .foreground, style: pen)
+            }
         }
         .frame(width: side, height: side)
     }
@@ -98,7 +128,7 @@ struct LiveToolGlyph: View {
 
     var body: some View {
         if let layers, !reduce, !Motion.stillForTests, phase == .active {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+            TimelineView(.animation(minimumInterval: icon == .terminal ? 1.0 / 60 : 1.0 / 30)) { tick in
                 let terminal = icon == .terminal
                 let elapsed = terminal ? tick.date.timeIntervalSince(entered) : tick.date.timeIntervalSinceReferenceDate
                 let duration = terminal ? MossToolData.terminalDuration : MossToolData.pointerDuration

@@ -17,6 +17,31 @@ interface Props extends Pick<MossIconProps, "size" | "className"> {
   calm?: boolean;
 }
 
+// Each output row types from the left as it rises. At the edges, take
+// characters off and bring them on whole, without a sliced-off chevron.
+function terminalInk(root: SVGGElement, reset: number) {
+  const { duration, arrowEnd, cursorEnd, returnAt, left, right, rows } = motion.terminal;
+  const ink = (selector: string, from: number, to: number, visible: number, full?: number) => {
+    const node = root.querySelector(selector)!;
+    const at = (ms: number, opacity: number) => ({
+      offset: ms / duration, opacity,
+      ...(full === undefined ? {} : { strokeDashoffset: ms < full ? `${right - left}px` : "0px" }),
+    });
+    const rest = 1 - visible;
+    return node.animate([
+      at(0, rest), at(from, rest), at(from, visible),
+      ...(full === undefined ? [] : [at(full, visible)]),
+      at(to, visible), at(to, rest), at(duration, rest),
+    ], { duration, iterations: Infinity, easing: "linear" });
+  };
+  return [
+    ink("[data-arrow]", arrowEnd, reset, 0),
+    ink("[data-cursor]", cursorEnd, reset, 0),
+    ...rows.map(({ start, full, end }, i) => ink(`[data-output="${i}"]`, start, end, 1, full)),
+    ink("[data-next-prompt]", returnAt, reset, 1),
+  ];
+}
+
 // The frame stays still. The terminal scrolls one strip of ink, with the same
 // prompt at either end. The pointer keeps its own timing and travel.
 function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "running"> & { name: Moving }) {
@@ -42,24 +67,26 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
       const poses = frames.map(([ms, x, y]) => ({
         offset: ms! / duration, transform: `translate(${x}px, ${y}px)`,
       }));
+      const tracks: Animation[] = [];
       if (scroll) {
         // Two keyframes at the landing instant give a discrete wrap. The copy
         // rolls in, then the original path holds still at its exact pixel origin.
         // Keeping a translated <use> on screen can round the same path differently.
         const landing = frames.findIndex(([, , y]) => y === -scroll.advance);
+        tracks.push(...terminalInk(target, frames[landing]![0]!));
         const home = poses[0]!.transform;
         poses.splice(landing + 1, poses.length, { offset: poses[landing]!.offset, transform: home }, { offset: 1, transform: home });
       }
-      const loop = target.animate(poses, { duration, iterations: Infinity, easing: "linear" });
+      tracks.push(target.animate(poses, { duration, iterations: Infinity, easing: "linear" }));
       // An infinite loop has no completion to await. Take the current promise only when
       // cancelling it ourselves. A still capture can independently cancel and restart
       // the same animation, replacing its finished promise while the tool stays mounted.
-      stop = () => {
+      stop = () => tracks.forEach(loop => {
         void loop.finished.catch((error: unknown) => {
           if ((error as { name?: string })?.name !== "AbortError") throw error;
         });
         loop.cancel();
-      };
+      });
     };
     // A long conversation, or a panel in the background, can have many mounted tools.
     // Keep only visible calls on the browser's animation timeline.
@@ -93,9 +120,18 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
       </defs>}
       <g clipPath={scroll ? `url(#${id}-screen)` : undefined}>
         <g ref={part} data-tool-motion={name}>
-          <path id={scroll ? id + "-prompt" : undefined} d={lines.slice(fixed).join(" ")} {...iconInk} />
-          {scroll?.rows.map(([x, y, end]) => <line key={y} x1={x} y1={y} x2={end} y2={y} {...iconInk} />)}
-          {scroll && <use href={`#${id}-prompt`} y={scroll.advance} />}
+          {scroll ? <>
+            <g data-first-prompt="">
+              <g data-arrow=""><path id={id + "-arrow"} d={lines[fixed]} {...iconInk} /></g>
+              <g data-cursor=""><path id={id + "-cursor"} d={lines[fixed + 1]} {...iconInk} /></g>
+            </g>
+            {scroll.rows.map(({ y }, i) => <line key={y} data-output={i} x1={scroll.left} y1={y}
+              x2={scroll.right} y2={y} opacity={0} strokeDasharray={`${scroll.right - scroll.left} ${grid}`} {...iconInk} />)}
+            <g data-next-prompt="" opacity={0} transform={`translate(0 ${scroll.advance})`}>
+              <use href={`#${id}-arrow`} />
+              <use href={`#${id}-cursor`} />
+            </g>
+          </> : <path d={lines.slice(fixed).join(" ")} {...iconInk} />}
         </g>
       </g>
     </svg>

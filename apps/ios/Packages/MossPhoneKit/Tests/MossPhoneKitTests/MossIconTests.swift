@@ -68,10 +68,16 @@ final class MossIconTests: XCTestCase {
         XCTAssertEqual(MossIcon.tool(named: "EnterWorktree"), .worktree)
         XCTAssertEqual(MossIcon.tool(named: "mcp__notes__Read"), .plugin)
         XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 250).y, 0)
-        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 700).y, -14.95, accuracy: 0.001)
+        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 700).y, -12, accuracy: 0.001)
         XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 1150).y, -Double(MossToolData.terminalAdvance))
         XCTAssertEqual(MossToolData.terminal.last?.ms, Double(MossToolData.terminalDuration))
-        XCTAssertNoThrow(try SVGPath.path(MossToolData.terminalOutput))
+        XCTAssertEqual(MossToolData.terminalRows.count, 3)
+        for line in MossToolData.terminalRows {
+            XCTAssertEqual(line.fraction(at: line.start), 0)
+            XCTAssertEqual(line.fraction(at: (line.start + line.full) / 2), 0.5)
+            XCTAssertEqual(line.fraction(at: line.full), 1)
+            XCTAssertEqual(line.fraction(at: line.end), 0)
+        }
         XCTAssertLessThan(ToolPose.sample(MossToolData.pointer, at: 700).x, -2)
         XCTAssertEqual(ToolPose.sample(MossToolData.pointer, at: Double(MossToolData.pointerDuration)).y, 0)
     }

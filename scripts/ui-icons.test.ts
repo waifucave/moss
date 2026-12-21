@@ -164,9 +164,10 @@ test("the moving parts have a complete loop and use the exact stationary drawing
   expect(motion["computer-use"].frames).toContainEqual([900, -3.5, -3.75]);
 });
 
-test("the terminal feeds upwards, holds two readable lines and lands on the same prompt", () => {
-  const { rows, advance, inset, frames, duration } = motion.terminal;
-  expect(duration).toBe(1680);
+test("a terminal types three lines, takes off whole characters and lands on the original prompt", () => {
+  const { rows, advance, inset, frames, duration, left, right, arrowEnd, cursorEnd, returnAt } = motion.terminal;
+  expect(duration).toBe(1667);
+  expect(art.paths.terminal.split(" M")).toHaveLength(3);
   expect(rows).toHaveLength(3);
   const landing = frames.findIndex(([, , y]) => y === -advance);
   expect(landing).toBeGreaterThan(0);
@@ -178,27 +179,46 @@ test("the terminal feeds upwards, holds two readable lines and lands on the same
     expect(y!).toBeLessThanOrEqual(previous);
     previous = y!;
   }
-  const radius = art.stroke / 2;
-  const ceiling = inset + radius;
+  function offset(ms: number) {
+    const next = frames.findIndex(row => row[0]! >= ms);
+    if (!next) return 0;
+    const a = frames[next - 1]!, b = frames[next]!;
+    return a[2]! + (b[2]! - a[2]!) * (ms - a[0]!) / (b[0]! - a[0]!);
+  }
+  const ceiling = inset + art.stroke / 2;
   const floor = art.grid - ceiling;
-  for (const [left, y, right] of rows) {
-    expect(left!).toBeGreaterThan(ceiling);
-    expect(right!).toBeLessThan(floor);
-    expect(left! + right!).toBe(art.grid);
-    expect(y! - radius).toBeGreaterThan(art.grid - inset);
-    expect(y! - advance + radius).toBeLessThan(inset);
+  expect(left).toBeGreaterThan(ceiling);
+  expect(right).toBeLessThan(floor);
+  expect(left + right).toBe(art.grid);
+  for (const { y, start, full, end } of rows) {
+    expect(start).toBeGreaterThan(0);
+    expect(full).toBeGreaterThan(start);
+    expect(end).toBeGreaterThan(full);
+    expect(end).toBeLessThan(frames[landing]![0]!);
+    // Each line is already wholly inside the opening when it starts and is
+    // removed before it could graze the frame. The first and last poses are empty.
+    expect(y + offset(start)).toBeLessThanOrEqual(floor);
+    expect(y + offset(end)).toBeGreaterThanOrEqual(ceiling);
   }
-  // The prompt's baseline briefly shares the screen with two output lines.
-  const baseline = Number(art.paths.terminal.split(" M").at(-1)!.split(" ")[1]);
-  for (const time of [430, 525]) {
-    const shift = frames.find(([ms]) => ms === time)![2]!;
-    expect(baseline + shift).toBeGreaterThanOrEqual(ceiling);
-    expect(baseline + shift).toBeLessThan(rows[0]![1]! + shift - 2 * art.stroke);
+  const [, arrow, cursor] = art.paths.terminal.split(" M");
+  const top = Number(arrow!.split(" ")[1]), baseline = Number(cursor!.split(" ")[1]);
+  expect(top + offset(arrowEnd)).toBeGreaterThanOrEqual(ceiling);
+  expect(baseline + offset(cursorEnd)).toBeGreaterThanOrEqual(ceiling);
+  expect(baseline + advance + offset(returnAt)).toBeLessThanOrEqual(floor);
+  const output = (ms: number) => rows.filter(r => r.start < ms && ms < r.end).map(r => r.y + offset(ms));
+  for (const ms of [430, 525]) {
+    expect(ms > arrowEnd && ms < cursorEnd).toBe(true);
+    expect(output(ms)).toHaveLength(2);
+    expect(baseline + offset(ms)).toBeLessThan(output(ms)[0]! - 2 * art.stroke);
   }
-  for (const time of [680, 815]) {
-    const shift = frames.find(([ms]) => ms === time)![2]!;
-    const visible = rows.map(r => r[1]! + shift).filter(y => y >= ceiling && y <= floor);
+  expect(output(627)).toHaveLength(3);
+  for (const ms of [680, 815]) {
+    expect(ms > cursorEnd && ms < returnAt).toBe(true);
+    const visible = output(ms);
     expect(visible).toHaveLength(2);
     expect(visible[1]! - visible[0]!).toBeGreaterThan(2 * art.stroke);
+    expect(visible[1]! + visible[0]!).toBe(art.grid);
   }
+  expect(output(returnAt)).toHaveLength(1);
+  expect(output(900)).toHaveLength(0);
 });

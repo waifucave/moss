@@ -6,7 +6,7 @@ package com.waifucave.moss.phone.model
 internal object SessionIconData {
     const val VERSION = 1
     val icons: List<SessionIconDef> = listOf(
-        SessionIconDef("terminal", listOf("M9 3.7 H15 C18.8 3.7 20.3 5.2 20.3 9 V15 C20.3 18.8 18.8 20.3 15 20.3 H9 C5.2 20.3 3.7 18.8 3.7 15 V9 C3.7 5.2 5.2 3.7 9 3.7 Z M7.6 8.05 L10.8 10.85 L7.6 13.6 M13.1 15.6 H16.5"), listOf()),
+        SessionIconDef("terminal", listOf("M7.05 3.5 H16.95 Q20.5 3.5 20.5 7.05 V16.95 Q20.5 20.5 16.95 20.5 H7.05 Q3.5 20.5 3.5 16.95 V7.05 Q3.5 3.5 7.05 3.5 Z M7.95 9.85 L10.1 12 L7.95 14.15 M13.15 14.15 H16.3"), listOf()),
         SessionIconDef("code", listOf("M7.85 6.4 L3.3 12 L7.85 17.6 M16.15 6.4 L20.7 12 L16.15 17.6 M14.1 3.5 L9.9 20.5"), listOf()),
         SessionIconDef("bug", listOf("M6.5 10.85 C6.5 3.7 17.5 3.7 17.5 10.85 V14.9 C17.5 22.35 6.5 22.35 6.5 14.9 Z M9.6 6.15 L7.8 3.3 M14.4 6.15 L16.2 3.3 M6.55 10.5 H17.45 M12 14.15 V20.45 M3.15 8.3 L6.5 10.5 M3.15 14 H6.5 M3.8 19.65 L6.95 17.35 M20.85 8.3 L17.5 10.5 M20.85 14 H17.5 M20.2 19.65 L17.05 17.35"), listOf()),
         SessionIconDef("flask", listOf("M7.1 3.5 H16.9 M9.3 3.55 V8.65 Q9.3 9.5 8.6 10.4 L4.2 16.65 C2.75 18.8 3.85 20.55 6.8 20.55 H17.2 C20.15 20.55 21.25 18.8 19.8 16.65 L15.4 10.4 Q14.7 9.5 14.7 8.65 V3.55 M6.85 12.85 C10.4 11.5 13.7 15.65 17.7 13.55"), listOf()),

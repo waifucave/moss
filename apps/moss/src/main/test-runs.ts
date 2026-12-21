@@ -245,7 +245,7 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       const box = svg.getBoundingClientRect();
       const paths = [...svg.querySelectorAll("path")];
       const output = [...svg.querySelectorAll("line")];
-      if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : 2) ||
+      if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : expected === "terminal" ? 3 : 2) ||
           output.length !== (expected === "terminal" ? 3 : 0) ||
           [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== ${iconInk.strokeWidth} ||
             getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
@@ -253,7 +253,9 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       if (expected !== "attach") {
         const part = svg.querySelector("[data-tool-motion]");
         const loop = part?.getAnimations()[0];
-        if (!loop || loop.playState !== "running" || loop.effect.getTiming().duration !== (expected === "terminal" ? 1680 : 1920))
+        const tracks = part?.getAnimations({ subtree: true }) ?? [];
+        if (!loop || tracks.length !== (expected === "terminal" ? 7 : 1) ||
+            tracks.some(a => a.playState !== "running" || a.effect.getTiming().duration !== (expected === "terminal" ? 1667 : 1920)))
           throw new Error("Missing running tool motion for " + expected + " " +
           JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
         activeLoop = loop;

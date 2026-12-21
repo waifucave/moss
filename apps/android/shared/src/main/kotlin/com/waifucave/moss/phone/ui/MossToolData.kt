@@ -70,37 +70,52 @@ internal object MossToolData {
         else -> null
     }
 
-    const val TERMINAL_DURATION = 1680
+    const val TERMINAL_DURATION = 1667
     const val POINTER_DURATION = 1920
-    const val TERMINAL_INSET = 6.25f
-    const val TERMINAL_ADVANCE = 26f
-    const val TERMINAL_OUTPUT = "M7.6 20 H16.4 M7.6 24.45 H16.4 M7.6 28.9 H16.4"
+    const val TERMINAL_INSET = 5.1f
+    const val TERMINAL_ADVANCE = 20f
+    const val TERMINAL_ARROW_END = 386f
+    const val TERMINAL_CURSOR_END = 597f
+    const val TERMINAL_RETURN_AT = 864f
+    const val TERMINAL_LEFT = 8f
+    const val TERMINAL_RIGHT = 16f
+    val terminalRows = listOf(
+        ToolLine(18f, 320f, 355f, 646f),
+        ToolLine(22f, 389f, 418f, 857f),
+        ToolLine(26f, 600f, 637f, 879f)
+    )
     const val TERMINAL_FIXED = 1
     const val POINTER_FIXED = 1
     val terminal = listOf(
         ToolPose(0f, 0f, 0f),
-        ToolPose(285f, 0f, 0f),
-        ToolPose(310f, 0f, -0.5f),
-        ToolPose(330f, 0f, -2.05f),
-        ToolPose(355f, 0f, -3.65f),
-        ToolPose(380f, 0f, -5.35f),
-        ToolPose(405f, 0f, -7.2f),
-        ToolPose(430f, 0f, -8.35f),
-        ToolPose(525f, 0f, -8.35f),
-        ToolPose(550f, 0f, -8.7f),
-        ToolPose(570f, 0f, -9.6f),
-        ToolPose(600f, 0f, -11.2f),
-        ToolPose(630f, 0f, -13.35f),
-        ToolPose(655f, 0f, -14.5f),
-        ToolPose(680f, 0f, -14.95f),
-        ToolPose(815f, 0f, -14.95f),
-        ToolPose(835f, 0f, -15.25f),
-        ToolPose(855f, 0f, -17.1f),
-        ToolPose(880f, 0f, -21.5f),
-        ToolPose(900f, 0f, -24.4f),
-        ToolPose(920f, 0f, -25.5f),
-        ToolPose(955f, 0f, -26f),
-        ToolPose(1680f, 0f, -26f)
+        ToolPose(305f, 0f, 0f),
+        ToolPose(320f, 0f, -0.1f),
+        ToolPose(330f, 0f, -0.3f),
+        ToolPose(345f, 0f, -0.7f),
+        ToolPose(360f, 0f, -1.6f),
+        ToolPose(380f, 0f, -3.15f),
+        ToolPose(390f, 0f, -4.35f),
+        ToolPose(405f, 0f, -5.55f),
+        ToolPose(425f, 0f, -6f),
+        ToolPose(540f, 0f, -6f),
+        ToolPose(558f, 0f, -6.2f),
+        ToolPose(575f, 0f, -6.75f),
+        ToolPose(590f, 0f, -7.55f),
+        ToolPose(605f, 0f, -8.65f),
+        ToolPose(623f, 0f, -10f),
+        ToolPose(640f, 0f, -10.95f),
+        ToolPose(655f, 0f, -11.7f),
+        ToolPose(680f, 0f, -12f),
+        ToolPose(815f, 0f, -12f),
+        ToolPose(833f, 0f, -12.6f),
+        ToolPose(850f, 0f, -14.5f),
+        ToolPose(861f, 0f, -16.2f),
+        ToolPose(872f, 0f, -17.65f),
+        ToolPose(885f, 0f, -18.68f),
+        ToolPose(900f, 0f, -19.2f),
+        ToolPose(920f, 0f, -19.5f),
+        ToolPose(945f, 0f, -20f),
+        ToolPose(1667f, 0f, -20f)
     )
     val pointer = listOf(
         ToolPose(0f, 0f, 0f),

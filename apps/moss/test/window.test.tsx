@@ -224,10 +224,15 @@ describe("MOSS's window", () => {
     expect(lines[0]?.querySelector('.bubble--bot canvas[data-turn-dots]')).not.toBeNull();
     const terminal = lines[0]?.querySelector('.bubble--bot svg[data-moss-icon="terminal"]');
     const strip = terminal?.querySelector('[data-tool-motion="terminal"]');
-    const prompt = strip?.querySelector("path");
-    expect(prompt?.id).toBeTruthy();
+    const prompt = strip?.querySelectorAll("[data-first-prompt] path");
+    const incoming = strip?.querySelectorAll("[data-next-prompt] use");
+    expect(prompt).toHaveLength(2);
+    expect(incoming).toHaveLength(2);
+    for (const i of [0, 1]) {
+      expect(prompt?.[i]?.id).toBeTruthy();
+      expect(incoming?.[i]?.getAttribute("href")).toBe("#" + prompt?.[i]?.id);
+    }
     expect(strip?.querySelectorAll("line")).toHaveLength(3);
-    expect(strip?.querySelector("use")?.getAttribute("href")).toBe("#" + prompt?.id);
     const screen = terminal?.querySelector("defs rect")?.parentElement;
     expect(screen?.id).toBeTruthy();
     expect(strip?.parentElement?.getAttribute("clip-path")).toBe("url(#" + screen?.id + ")");
