@@ -1,4 +1,4 @@
-// One profile operation or a series of pool file opens per worker. CreateProcess itself can block before
+// One profile operation at a time or a series of pool file opens. CreateProcess itself can block before
 // Bun.spawn returns its asynchronous process handle on a busy Windows disk.
 import { openLeaseHandle } from "./win-sandbox";
 export interface ProfileRequest {
@@ -32,7 +32,6 @@ self.onmessage = ({ data }) => {
     self.postMessage(openLeaseHandle(data.lockPath));
     return;
   }
-  self.onmessage = null;
   void run(data).then(r => self.postMessage(r), () => self.postMessage({ code: 1, stdout: "", stderr: "The Windows profile operation failed." }));
 };
 self.postMessage({ ready: true });
