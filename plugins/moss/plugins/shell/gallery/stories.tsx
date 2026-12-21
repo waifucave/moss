@@ -17,6 +17,7 @@ import * as T from "../client/panel-tabs";
 import { usePageHost } from "../client/page-host";
 import type { PanelView, SessionKind } from "../client/panel-types";
 import { guideStories } from "./daybreak";
+import { iconChoices } from "./icon-choices";
 import { iconSheet } from "./icon-sheet";
 import { materialStories } from "./materials";
 import type { Story } from "./story";
@@ -126,6 +127,7 @@ function ConnectionPicture({ product, phase }: { product: Product; phase: Phase 
 
 export const shellStories: Story[] = [
   iconSheet,
+  iconChoices,
   ...guideStories,
   ...materialStories,
   ...(["MOSS", "MOSS Code"] as const).flatMap((product) =>
