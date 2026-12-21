@@ -94,7 +94,12 @@ final class FirstScreenCodeUITests: XCTestCase {
             more.tap()
             XCTAssertTrue(settings.waitForExistence(timeout: 10))
             if !settings.isHittable {
-                app.buttons["Newest first"].firstMatch.swipeUp(velocity: .fast)
+                // Keep both ends inside the menu, starting in the gap above
+                // the ordering toggle. An unbounded swipe can dismiss it.
+                let start = app.buttons["Newest first"].firstMatch
+                    .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -240)),
+                            withVelocity: .fast, thenHoldForDuration: 0.1)
             }
             XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 10))
         }
