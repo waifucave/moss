@@ -62,8 +62,8 @@ export const APPS: readonly CreativeApp[] = [
   },
   {
     id: "pdfcraft", bundled: "editors/pdfcraft-web", panel: "pdf", title: "PDF", editor: "PdfCraft", kind: "a PDF editor",
-    source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 109441472,
-    glue: "pdfcraft-web-6d2172968515b26f.js", wasm: "pdfcraft-web-6d2172968515b26f_bg.wasm", canvasId: "pdfcraft",
+    source: "github.com/storytold/pdfcraft", version: "0.23.2", size: 109435310,
+    glue: "pdfcraft-web-85286db9eb1a03ab.js", wasm: "pdfcraft-web-85286db9eb1a03ab_bg.wasm", canvasId: "pdfcraft",
     opens: ["pdf"], inPlace: ["pdf"], copies: ["pdf"], exports: [], refusals: {},
     mediaTypes: [MEDIA.pdf], untitled: "Document",
   },
