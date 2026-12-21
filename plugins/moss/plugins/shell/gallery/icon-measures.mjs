@@ -6,7 +6,7 @@ export function measureIcons(sheet) {
   const pen = getComputedStyle(masters[0].querySelector("path")).strokeWidth;
   for (const svg of sheet.querySelectorAll("svg")) {
     const rect = svg.getBoundingClientRect();
-    const strokes = [...svg.querySelectorAll("path")].map(p => getComputedStyle(p));
+    const strokes = [...svg.querySelectorAll("path, line")].map(p => getComputedStyle(p));
     if (rect.height !== rect.width || !rect.width || !strokes.length ||
         strokes.some(path => path.strokeWidth !== pen || path.stroke === "none" || path.fill !== "none")) {
       throw new Error(`Unexpected size or ink in ${svg.dataset.mossIcon} at ${rect.width} x ${rect.height}`);
@@ -56,7 +56,7 @@ export function inspectIconControls({ required, art }) {
     if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
     const name = svg.dataset.mossIcon;
     const paths = [...svg.querySelectorAll("path")];
-    const changed = paths.some(path => {
+    const changed = [...svg.querySelectorAll("path, line")].some(path => {
       const ink = getComputedStyle(path);
       return parseFloat(ink.strokeWidth) !== art.stroke || ink.stroke !== ink.color || ink.fill !== "none" ||
         ink.strokeLinecap !== "round" || ink.strokeLinejoin !== "round";

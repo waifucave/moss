@@ -67,10 +67,13 @@ final class MossIconTests: XCTestCase {
         XCTAssertEqual(MossIcon.tool(named: "PreviewScreenshot"), .preview)
         XCTAssertEqual(MossIcon.tool(named: "EnterWorktree"), .worktree)
         XCTAssertEqual(MossIcon.tool(named: "mcp__notes__Read"), .plugin)
-        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 400).opacity, 0.12, accuracy: 0.001)
-        XCTAssertLessThan(ToolPose.sample(MossToolData.terminal, at: 1150).length, 0.2)
+        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 250).y, 0)
+        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 700).y, -14.95, accuracy: 0.001)
+        XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 1150).y, -Double(MossToolData.terminalAdvance))
+        XCTAssertEqual(MossToolData.terminal.last?.ms, Double(MossToolData.terminalDuration))
+        XCTAssertNoThrow(try SVGPath.path(MossToolData.terminalOutput))
         XCTAssertLessThan(ToolPose.sample(MossToolData.pointer, at: 700).x, -2)
-        XCTAssertEqual(ToolPose.sample(MossToolData.pointer, at: Double(MossToolData.duration)).y, 0)
+        XCTAssertEqual(ToolPose.sample(MossToolData.pointer, at: Double(MossToolData.pointerDuration)).y, 0)
     }
 
     func testOnlyLiveToolActivityChangesTheSingleTurnIndicator() {

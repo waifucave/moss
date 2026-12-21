@@ -7,10 +7,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
@@ -29,7 +29,7 @@ internal fun toolIcon(wire: String): MossIcon {
         ?: if (server.isEmpty()) MossIcon.Tools else MossIcon.Plugin
 }
 
-internal data class ToolPose(val ms: Float, val x: Float, val y: Float, val opacity: Float, val length: Float)
+internal data class ToolPose(val ms: Float, val x: Float, val y: Float)
 
 internal fun toolPose(frames: List<ToolPose>, ms: Float): ToolPose {
     val index = frames.indexOfFirst { it.ms >= ms }
@@ -39,10 +39,10 @@ internal fun toolPose(frames: List<ToolPose>, ms: Float): ToolPose {
     val b = frames[index]
     val t = (ms - a.ms) / (b.ms - a.ms)
     fun mix(start: Float, end: Float) = start + (end - start) * t
-    return ToolPose(ms, mix(a.x, b.x), mix(a.y, b.y), mix(a.opacity, b.opacity), mix(a.length, b.length))
+    return ToolPose(ms, mix(a.x, b.x), mix(a.y, b.y))
 }
 
-/** The square stays still. Animate the cursor or pointer of visible, active calls only. */
+/** The square stays still. Scroll the terminal or move the pointer for visible, active calls only. */
 @Composable
 internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
     val ink = MossTheme.colors.secondary
@@ -54,13 +54,19 @@ internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
     }
     val fixed = if (terminal) MossToolData.TERMINAL_FIXED else MossToolData.POINTER_FIXED
     val poses = if (terminal) MossToolData.terminal else MossToolData.pointer
+    val duration = if (terminal) MossToolData.TERMINAL_DURATION else MossToolData.POINTER_DURATION
+    val inset = if (terminal) MossToolData.TERMINAL_INSET else 0f
     val (frame, moving) = remember(icon) {
         val sections = icon.pathData.split(" M")
-        PathParser().parsePathString(sections.take(fixed).joinToString(" M")).toPath() to
-            PathParser().parsePathString("M" + sections.drop(fixed).joinToString(" M")).toPath()
+        val frame = PathParser().parsePathString(sections.take(fixed).joinToString(" M")).toPath()
+        val part = PathParser().parsePathString("M" + sections.drop(fixed).joinToString(" M")).toPath()
+        val strip = if (!terminal) part else Path().apply {
+            addPath(part)
+            addPath(PathParser().parsePathString(MossToolData.TERMINAL_OUTPUT).toPath())
+            addPath(part, Offset(0f, MossToolData.TERMINAL_ADVANCE))
+        }
+        frame to strip
     }
-    val measure = remember(icon) { PathMeasure().apply { setPath(moving, false) } }
-    val segment = remember { Path() }
     val pen = remember { Stroke(width = MossIcon.STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round) }
     var visible by remember { mutableStateOf(false) }
     var ms by remember(icon) { mutableFloatStateOf(0f) }
@@ -70,7 +76,7 @@ internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
         while (true) {
             val now = withFrameNanos { it }
             if (now < due) continue
-            ms = ((now - start) / 1_000_000L % MossToolData.DURATION).toFloat()
+            ms = ((now - start) / 1_000_000L % duration).toFloat()
             due = now + 33_333_333L - (now - due) % 33_333_333L
         }
     }
@@ -78,13 +84,8 @@ internal fun ToolGlyph(icon: MossIcon, running: Boolean) {
         val pose = toolPose(poses, ms)
         scale(size.width / MossIcon.GRID, pivot = Offset.Zero) {
             drawPath(frame, ink, style = pen)
-            translate(pose.x, pose.y) {
-                val path = if (pose.length == 1f) moving else {
-                    segment.reset()
-                    measure.getSegment(0f, measure.length * pose.length, segment, true)
-                    segment
-                }
-                drawPath(path, ink, alpha = pose.opacity, style = pen)
+            clipRect(inset, inset, MossIcon.GRID - inset, MossIcon.GRID - inset) {
+                translate(pose.x, pose.y) { drawPath(moving, ink, style = pen) }
             }
         }
     }

@@ -24,20 +24,29 @@ function chunks(png, name) {
   return Buffer.concat(out);
 }
 
-function animation(frames, delay) {
-  const header = chunks(frames[0], "IHDR");
+// Capture the whole sheet once. Subsequent PNGs cover only the moving controls.
+// This keeps the two independent clocks without repeating forty rows of text.
+function animation(frames) {
+  const first = frames[0].png;
+  const header = chunks(first, "IHDR");
   if (header.length !== 13 || ![2, 6].includes(header[9])) throw new Error("Expected RGB screenshots");
-  const out = [frames[0].subarray(0, 8), chunk("IHDR", header), chunk("acTL", Buffer.concat([word(frames.length), word(0)]))];
+  const out = [first.subarray(0, 8), chunk("IHDR", header), chunk("acTL", Buffer.concat([word(frames.length), word(0)]))];
   let seq = 0;
-  for (const [i, frame] of frames.entries()) {
-    if (!chunks(frame, "IHDR").equals(header)) throw new Error("The tool sheet moved during capture");
+  for (const [i, { png, x, y, delay }] of frames.entries()) {
+    const current = chunks(png, "IHDR");
+    if (!current.subarray(8).equals(header.subarray(8)) || x < 0 || y < 0 ||
+        x + current.readUInt32BE(0) > header.readUInt32BE(0) || y + current.readUInt32BE(4) > header.readUInt32BE(4)) {
+      throw new Error("The tool sheet moved during capture");
+    }
     const control = Buffer.alloc(26);
     control.writeUInt32BE(seq++);
-    header.copy(control, 4, 0, 8);
+    current.copy(control, 4, 0, 8);
+    control.writeUInt32BE(x, 12);
+    control.writeUInt32BE(y, 16);
     control.writeUInt16BE(delay, 20);
     control.writeUInt16BE(1000, 22);
     out.push(chunk("fcTL", control));
-    const data = chunks(frame, "IDAT");
+    const data = chunks(png, "IDAT");
     if (data.length === 0) throw new Error("Missing tool pixels");
     out.push(i === 0 ? chunk("IDAT", data) : chunk("fdAT", Buffer.concat([word(seq++), data])));
   }
@@ -50,38 +59,70 @@ export async function captureToolMotion(page, sheet, file) {
   if (items.length !== 6 || items.filter(id => id === "terminal").length !== 3 ||
       items.filter(id => id === "computer-use").length !== 3) throw new Error("Missing running tool icons");
   await page.waitForFunction(() => [...document.querySelectorAll("[data-tool-motion]")].every(n => n.getAnimations().length === 1));
-  const ms = await parts.evaluateAll(nodes => {
-    const lengths = new Set(nodes.map(n => {
-      const [anim] = n.getAnimations();
-      anim.pause();
-      return anim.effect.getTiming().duration;
-    }));
-    if (lengths.size !== 1) throw new Error("Tool loops have different durations");
-    return [...lengths][0];
+  const durations = await parts.evaluateAll(nodes => nodes.map(n => {
+    const [anim] = n.getAnimations();
+    anim.pause();
+    return anim.effect.getTiming().duration;
+  }));
+  if (durations.some((d, i) => d !== (items[i] === "terminal" ? 1680 : 1920))) {
+    throw new Error("Unexpected terminal or pointer timing: " + durations);
+  }
+  // Eight terminal feeds and seven pointer passes end on the same frame.
+  const ms = 13440;
+  const step = 40;
+  const { base, active } = await sheet.evaluate(el => {
+    function bounds(rects) {
+      const x = Math.floor(Math.min(...rects.map(r => r.left)));
+      const y = Math.floor(Math.min(...rects.map(r => r.top)));
+      const width = Math.ceil(Math.max(...rects.map(r => r.right))) - x;
+      const height = Math.ceil(Math.max(...rects.map(r => r.bottom))) - y;
+      return { x, y, width, height };
+    }
+    const marks = [...el.querySelectorAll("[data-tool-motion]")];
+    return { base: bounds([el.getBoundingClientRect()]), active: bounds(marks.map(n => n.ownerSVGElement.getBoundingClientRect())) };
   });
   const frames = [];
   const poses = items.map(() => new Set());
   const pixels = new Map();
-  for (let i = 0; i < 24; i++) {
-    const values = await parts.evaluateAll((nodes, at) => nodes.map(n => {
-      n.getAnimations()[0].currentTime = at;
-      const style = getComputedStyle(n);
-      return [style.transform, style.opacity, style.strokeDashoffset].join(" ");
-    }), i * ms / 24);
+  let last;
+  for (let at = 0; at < ms; at += step) {
+    const values = await parts.evaluateAll((nodes, at) => {
+      for (const n of nodes) n.getAnimations()[0].currentTime = at;
+      return nodes.map(n => {
+        if (getComputedStyle(n.ownerSVGElement.querySelector("path")).transform !== "none") {
+          throw new Error("The tool housing moved");
+        }
+        return getComputedStyle(n).transform;
+      });
+    }, at);
     values.forEach((v, j) => poses[j].add(v));
-    const frame = await sheet.screenshot({ scale: "css", animations: "allow" });
-    frames.push(frame);
-    // Compare the individual large drawings. A moving pointer can't cover up a stationary terminal.
-    if (i === 0 || i === 6) {
+    const key = values.join(" ");
+    if (last === key) frames.at(-1).delay += step;
+    else {
+      const clip = at === 0 ? base : active;
+      const png = await page.screenshot({ clip, scale: "css", animations: "allow" });
+      frames.push({ png, x: clip.x - base.x, y: clip.y - base.y, delay: step });
+      last = key;
+    }
+    // Test the actual pixels independently at each size. The output must move,
+    // the second prompt must land at the very same spot, and Attach stays put.
+    if ([0, 480, 680, 1120, 1680, 1920].includes(at)) {
       for (const name of ["attach", "terminal", "computer-use"]) {
-        const png = await sheet.locator(`svg[data-moss-icon="${name}"][width="56"]`).screenshot({ animations: "allow" });
-        if (i !== 0 && png.equals(pixels.get(name)) !== (name === "attach")) throw new Error("Unexpected motion in " + name);
-        pixels.set(name, png);
+        for (const width of [56, 20, 16]) {
+          const label = name + " at " + width;
+          const svg = sheet.locator(`svg[data-moss-icon="${name}"][width="${width}"]`);
+          const png = await svg.screenshot({ animations: "allow" });
+          if (at === 0) pixels.set(label, png);
+          else {
+            const same = name === "attach" || (name === "terminal" ? at >= 1120 : at === 1920);
+            if (png.equals(pixels.get(label)) !== same) throw new Error(`Unexpected motion in ${label} at ${at} ms`);
+          }
+        }
       }
     }
   }
   if (poses.some(set => set.size < 3)) throw new Error("A running tool did not move at control size");
-  writeFileSync(file, animation(frames, ms / frames.length));
+  writeFileSync(file, animation(frames));
   // The conversation gallery takes ordinary stills while a tool is live. Chromium cancels
   // infinite loops for that frame, then plays them again. Exercise that path before unmount.
   await sheet.screenshot({ scale: "css", animations: "disabled" });
@@ -107,6 +148,6 @@ export async function captureToolMotion(page, sheet, file) {
     const s = getComputedStyle(n);
     return s.transform === "none" && s.opacity === "1" && parseFloat(s.strokeDashoffset) === 0;
   }));
-  if (!resting) throw new Error("The cursor did not return to rest with Reduce Motion");
+  if (!resting) throw new Error("A running tool did not return to rest with Reduce Motion");
   console.log(`Tools: ${frames.length} frames, ${ms} ms, distinct poses ${poses.map(set => set.size).join(", ")}. Reduced motion is still.`);
 }

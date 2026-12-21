@@ -65,6 +65,7 @@ export function toolSources(): [string, string][] {
         : `        ${list(names)} -> MossIcon.${name[0]!.toUpperCase() + name.slice(1)}`;
     }).join("\n");
   }
+  const output = motion.terminal.rows.map(([x, y, end]) => `M${x} ${y} H${end}`).join(" ");
   function poses(id: "terminal" | "computer-use", swift: boolean) {
     return motion[id].frames.map(p => swift ? `        ToolPose(${p.join(", ")})` : `        ToolPose(${p.map(v => v + "f").join(", ")})`).join(",\n");
   }
@@ -88,7 +89,11 @@ ${cases(groups.calls, true)}
         }
     }
 
-    static let duration = ${motion.duration}
+    static let terminalDuration = ${motion.terminal.duration}
+    static let pointerDuration = ${motion["computer-use"].duration}
+    static let terminalInset: CGFloat = ${motion.terminal.inset}
+    static let terminalAdvance: CGFloat = ${motion.terminal.advance}
+    static let terminalOutput = "${output}"
     static let terminalFixed = ${motion.terminal.fixed}
     static let pointerFixed = ${motion["computer-use"].fixed}
     static let terminal = [
@@ -115,7 +120,11 @@ ${cases(groups.calls, false)}
         else -> null
     }
 
-    const val DURATION = ${motion.duration}
+    const val TERMINAL_DURATION = ${motion.terminal.duration}
+    const val POINTER_DURATION = ${motion["computer-use"].duration}
+    const val TERMINAL_INSET = ${motion.terminal.inset}f
+    const val TERMINAL_ADVANCE = ${motion.terminal.advance}f
+    const val TERMINAL_OUTPUT = "${output}"
     const val TERMINAL_FIXED = ${motion.terminal.fixed}
     const val POINTER_FIXED = ${motion["computer-use"].fixed}
     val terminal = listOf(

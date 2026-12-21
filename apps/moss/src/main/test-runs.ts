@@ -243,14 +243,17 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
         throw new Error("Missing tool icon " + expected);
       const box = svg.getBoundingClientRect();
       const paths = [...svg.querySelectorAll("path")];
+      const output = [...svg.querySelectorAll("line")];
       if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : 2) ||
-          paths.some(p => parseFloat(getComputedStyle(p).strokeWidth) !== 1.875 ||
+          output.length !== (expected === "terminal" ? 3 : 0) ||
+          [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== 1.875 ||
             getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
         throw new Error("A status glyph changed size or pen in the MOSS window: " + expected);
       if (expected !== "attach") {
         const part = svg.querySelector("[data-tool-motion]");
         const loop = part?.getAnimations()[0];
-        if (!loop || loop.playState !== "running") throw new Error("Missing running cursor for " + expected + " " +
+        if (!loop || loop.playState !== "running" || loop.effect.getTiming().duration !== (expected === "terminal" ? 1680 : 1920))
+          throw new Error("Missing running tool motion for " + expected + " " +
           JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
         activeLoop = loop;
         initialTime = loop.currentTime;
@@ -266,7 +269,7 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
     }));
-    if (activeLoop && !(activeLoop.currentTime > initialTime)) throw new Error("The running cursor stood still for " + expected);
+    if (activeLoop && !(activeLoop.currentTime > initialTime)) throw new Error("The running tool stood still for " + expected);
   })()`;
 }
 

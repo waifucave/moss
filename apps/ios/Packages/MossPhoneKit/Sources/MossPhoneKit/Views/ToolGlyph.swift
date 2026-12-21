@@ -18,14 +18,12 @@ extension MossIcon {
 
 /// A pose changes only the ink inside the screen. The frame and its pen stay fixed.
 struct ToolPose: Sendable {
-    let ms, x, y, opacity, length: Double
+    let ms, x, y: Double
 
-    init(_ ms: Double, _ x: Double, _ y: Double, _ opacity: Double, _ length: Double) {
+    init(_ ms: Double, _ x: Double, _ y: Double) {
         self.ms = ms
         self.x = x
         self.y = y
-        self.opacity = opacity
-        self.length = length
     }
 
     static func sample(_ frames: [ToolPose], at ms: Double) -> ToolPose {
@@ -34,7 +32,7 @@ struct ToolPose: Sendable {
         let a = frames[i - 1], b = frames[i]
         let t = (ms - a.ms) / (b.ms - a.ms)
         func mix(_ start: Double, _ end: Double) -> Double { start + (end - start) * t }
-        return ToolPose(ms, mix(a.x, b.x), mix(a.y, b.y), mix(a.opacity, b.opacity), mix(a.length, b.length))
+        return ToolPose(ms, mix(a.x, b.x), mix(a.y, b.y))
     }
 }
 
@@ -46,7 +44,13 @@ private struct ToolLayers {
     init(_ icon: MossIcon, fixed: Int, poses: [ToolPose]) throws {
         let sections = icon.pathData.components(separatedBy: " M")
         frame = try SVGPath.path(sections.prefix(fixed).joined(separator: " M"))
-        moving = try SVGPath.path("M" + sections.dropFirst(fixed).joined(separator: " M"))
+        let part = try SVGPath.path("M" + sections.dropFirst(fixed).joined(separator: " M"))
+        var strip = part
+        if icon == .terminal {
+            strip.addPath(try SVGPath.path(MossToolData.terminalOutput))
+            strip.addPath(part, transform: CGAffineTransform(translationX: 0, y: MossToolData.terminalAdvance))
+        }
+        moving = strip
         self.poses = poses
     }
 
@@ -60,6 +64,7 @@ struct LiveToolGlyph: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var phase
     @ScaledMetric private var side: CGFloat = 18
+    @State private var entered = Date()
     private var layers: ToolLayers? {
         switch icon {
         case .terminal: ToolLayers.terminal
@@ -71,20 +76,28 @@ struct LiveToolGlyph: View {
     var body: some View {
         if let layers, !reduce, !Motion.stillForTests, phase == .active {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
-                let ms = (tick.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(dividingBy: Double(MossToolData.duration))
+                let terminal = icon == .terminal
+                let elapsed = terminal ? tick.date.timeIntervalSince(entered) : tick.date.timeIntervalSinceReferenceDate
+                let duration = terminal ? MossToolData.terminalDuration : MossToolData.pointerDuration
+                let ms = (max(0, elapsed) * 1000).truncatingRemainder(dividingBy: Double(duration))
                 let pose = ToolPose.sample(layers.poses, at: ms)
                 Canvas { context, size in
                     let scale = size.width / MossIcon.gridSize
                     context.scaleBy(x: scale, y: scale)
                     let pen = StrokeStyle(lineWidth: MossIcon.stroke, lineCap: .round, lineJoin: .round)
                     context.stroke(layers.frame, with: .foreground, style: pen)
+                    if terminal {
+                        let bounds = CGRect(x: 0, y: 0, width: MossIcon.gridSize, height: MossIcon.gridSize)
+                        let inset = MossToolData.terminalInset
+                        context.clip(to: Path(bounds.insetBy(dx: inset, dy: inset)))
+                    }
                     context.translateBy(x: pose.x, y: pose.y)
-                    context.opacity = pose.opacity
-                    let inside = pose.length == 1 ? layers.moving : layers.moving.trimmedPath(from: 0, to: pose.length)
-                    context.stroke(inside, with: .foreground, style: pen)
+                    context.stroke(layers.moving, with: .foreground, style: pen)
                 }
                 .frame(width: side, height: side)
             }
+            .onAppear { entered = Date() }
+            .onChange(of: icon) { _, _ in entered = Date() }
         } else {
             MossGlyph(icon, size: 18)
         }

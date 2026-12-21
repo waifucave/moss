@@ -74,39 +74,48 @@ enum MossToolData {
         }
     }
 
-    static let duration = 1920
-    static let terminalFixed = 2
+    static let terminalDuration = 1680
+    static let pointerDuration = 1920
+    static let terminalInset: CGFloat = 6.25
+    static let terminalAdvance: CGFloat = 26
+    static let terminalOutput = "M7.6 20 H16.4 M7.6 24.45 H16.4 M7.6 28.9 H16.4"
+    static let terminalFixed = 1
     static let pointerFixed = 1
     static let terminal = [
-        ToolPose(0, 0, 0, 1, 1),
-        ToolPose(220, 0, 0, 1, 1),
-        ToolPose(290, 0, 0, 0.12, 1),
-        ToolPose(520, 0, 0, 0.12, 1),
-        ToolPose(590, 0, 0, 1, 1),
-        ToolPose(780, 0, 0, 1, 1),
-        ToolPose(835, 0, 0, 0.12, 1),
-        ToolPose(980, 0, 0, 0.12, 1),
-        ToolPose(1030, 0, 0, 0.12, 0.08),
-        ToolPose(1080, 0, 0, 1, 0.08),
-        ToolPose(1210, 0, 0, 1, 0.08),
-        ToolPose(1240, 0, 0, 1, 0.5),
-        ToolPose(1390, 0, 0, 1, 0.5),
-        ToolPose(1420, 0, 0, 1, 1),
-        ToolPose(1920, 0, 0, 1, 1)
+        ToolPose(0, 0, 0),
+        ToolPose(260, 0, 0),
+        ToolPose(300, 0, -0.4),
+        ToolPose(340, 0, -2.65),
+        ToolPose(380, 0, -4.75),
+        ToolPose(425, 0, -7.2),
+        ToolPose(470, 0, -8.25),
+        ToolPose(520, 0, -9.2),
+        ToolPose(560, 0, -10.65),
+        ToolPose(600, 0, -12.4),
+        ToolPose(640, 0, -14.35),
+        ToolPose(680, 0, -14.95),
+        ToolPose(800, 0, -14.95),
+        ToolPose(825, 0, -15.6),
+        ToolPose(850, 0, -18.45),
+        ToolPose(880, 0, -22.25),
+        ToolPose(910, 0, -24.95),
+        ToolPose(945, 0, -25.8),
+        ToolPose(980, 0, -26),
+        ToolPose(1680, 0, -26)
     ]
     static let pointer = [
-        ToolPose(0, 0, 0, 1, 1),
-        ToolPose(220, 0, 0, 1, 1),
-        ToolPose(330, -0.3, -0.55, 1, 1),
-        ToolPose(530, -2.05, -2.6, 1, 1),
-        ToolPose(665, -2.9, -3.15, 1, 1),
-        ToolPose(830, -2.9, -3.15, 1, 1),
-        ToolPose(900, -3.5, -3.75, 1, 1),
-        ToolPose(1000, -2.9, -3.15, 1, 1),
-        ToolPose(1200, -2.9, -3.15, 1, 1),
-        ToolPose(1400, -2.55, -1.45, 1, 1),
-        ToolPose(1640, -0.55, -0.15, 1, 1),
-        ToolPose(1770, 0, 0, 1, 1),
-        ToolPose(1920, 0, 0, 1, 1)
+        ToolPose(0, 0, 0),
+        ToolPose(220, 0, 0),
+        ToolPose(330, -0.3, -0.55),
+        ToolPose(530, -2.05, -2.6),
+        ToolPose(665, -2.9, -3.15),
+        ToolPose(830, -2.9, -3.15),
+        ToolPose(900, -3.5, -3.75),
+        ToolPose(1000, -2.9, -3.15),
+        ToolPose(1200, -2.9, -3.15),
+        ToolPose(1400, -2.55, -1.45),
+        ToolPose(1640, -0.55, -0.15),
+        ToolPose(1770, 0, 0),
+        ToolPose(1920, 0, 0)
     ]
 }

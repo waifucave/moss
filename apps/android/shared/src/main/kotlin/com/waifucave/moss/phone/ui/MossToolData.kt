@@ -70,39 +70,48 @@ internal object MossToolData {
         else -> null
     }
 
-    const val DURATION = 1920
-    const val TERMINAL_FIXED = 2
+    const val TERMINAL_DURATION = 1680
+    const val POINTER_DURATION = 1920
+    const val TERMINAL_INSET = 6.25f
+    const val TERMINAL_ADVANCE = 26f
+    const val TERMINAL_OUTPUT = "M7.6 20 H16.4 M7.6 24.45 H16.4 M7.6 28.9 H16.4"
+    const val TERMINAL_FIXED = 1
     const val POINTER_FIXED = 1
     val terminal = listOf(
-        ToolPose(0f, 0f, 0f, 1f, 1f),
-        ToolPose(220f, 0f, 0f, 1f, 1f),
-        ToolPose(290f, 0f, 0f, 0.12f, 1f),
-        ToolPose(520f, 0f, 0f, 0.12f, 1f),
-        ToolPose(590f, 0f, 0f, 1f, 1f),
-        ToolPose(780f, 0f, 0f, 1f, 1f),
-        ToolPose(835f, 0f, 0f, 0.12f, 1f),
-        ToolPose(980f, 0f, 0f, 0.12f, 1f),
-        ToolPose(1030f, 0f, 0f, 0.12f, 0.08f),
-        ToolPose(1080f, 0f, 0f, 1f, 0.08f),
-        ToolPose(1210f, 0f, 0f, 1f, 0.08f),
-        ToolPose(1240f, 0f, 0f, 1f, 0.5f),
-        ToolPose(1390f, 0f, 0f, 1f, 0.5f),
-        ToolPose(1420f, 0f, 0f, 1f, 1f),
-        ToolPose(1920f, 0f, 0f, 1f, 1f)
+        ToolPose(0f, 0f, 0f),
+        ToolPose(260f, 0f, 0f),
+        ToolPose(300f, 0f, -0.4f),
+        ToolPose(340f, 0f, -2.65f),
+        ToolPose(380f, 0f, -4.75f),
+        ToolPose(425f, 0f, -7.2f),
+        ToolPose(470f, 0f, -8.25f),
+        ToolPose(520f, 0f, -9.2f),
+        ToolPose(560f, 0f, -10.65f),
+        ToolPose(600f, 0f, -12.4f),
+        ToolPose(640f, 0f, -14.35f),
+        ToolPose(680f, 0f, -14.95f),
+        ToolPose(800f, 0f, -14.95f),
+        ToolPose(825f, 0f, -15.6f),
+        ToolPose(850f, 0f, -18.45f),
+        ToolPose(880f, 0f, -22.25f),
+        ToolPose(910f, 0f, -24.95f),
+        ToolPose(945f, 0f, -25.8f),
+        ToolPose(980f, 0f, -26f),
+        ToolPose(1680f, 0f, -26f)
     )
     val pointer = listOf(
-        ToolPose(0f, 0f, 0f, 1f, 1f),
-        ToolPose(220f, 0f, 0f, 1f, 1f),
-        ToolPose(330f, -0.3f, -0.55f, 1f, 1f),
-        ToolPose(530f, -2.05f, -2.6f, 1f, 1f),
-        ToolPose(665f, -2.9f, -3.15f, 1f, 1f),
-        ToolPose(830f, -2.9f, -3.15f, 1f, 1f),
-        ToolPose(900f, -3.5f, -3.75f, 1f, 1f),
-        ToolPose(1000f, -2.9f, -3.15f, 1f, 1f),
-        ToolPose(1200f, -2.9f, -3.15f, 1f, 1f),
-        ToolPose(1400f, -2.55f, -1.45f, 1f, 1f),
-        ToolPose(1640f, -0.55f, -0.15f, 1f, 1f),
-        ToolPose(1770f, 0f, 0f, 1f, 1f),
-        ToolPose(1920f, 0f, 0f, 1f, 1f)
+        ToolPose(0f, 0f, 0f),
+        ToolPose(220f, 0f, 0f),
+        ToolPose(330f, -0.3f, -0.55f),
+        ToolPose(530f, -2.05f, -2.6f),
+        ToolPose(665f, -2.9f, -3.15f),
+        ToolPose(830f, -2.9f, -3.15f),
+        ToolPose(900f, -3.5f, -3.75f),
+        ToolPose(1000f, -2.9f, -3.15f),
+        ToolPose(1200f, -2.9f, -3.15f),
+        ToolPose(1400f, -2.55f, -1.45f),
+        ToolPose(1640f, -0.55f, -0.15f),
+        ToolPose(1770f, 0f, 0f),
+        ToolPose(1920f, 0f, 0f)
     )
 }

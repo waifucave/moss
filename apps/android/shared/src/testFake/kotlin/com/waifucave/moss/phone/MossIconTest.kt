@@ -2,6 +2,7 @@ package com.waifucave.moss.phone
 
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorPath
 import com.waifucave.moss.phone.ui.MossIcon
 import com.waifucave.moss.phone.ui.MossToolData
@@ -32,11 +33,14 @@ class MossIconTest {
         assertEquals(MossIcon.Plugin, toolIcon("mcp__notes__Read"))
     }
 
-    @Test fun pointerMovesHomeAndTerminalRevealsItsCursorInSteps() {
-        assertEquals(.12f, toolPose(MossToolData.terminal, 400f).opacity, .001f)
-        assertTrue(toolPose(MossToolData.terminal, 1150f).length < .2f)
+    @Test fun pointerMovesHomeAndTerminalScrollsToTheNextPrompt() {
+        assertEquals(0f, toolPose(MossToolData.terminal, 250f).y, 0f)
+        assertEquals(-14.95f, toolPose(MossToolData.terminal, 700f).y, .001f)
+        assertEquals(-MossToolData.TERMINAL_ADVANCE, toolPose(MossToolData.terminal, 1150f).y, 0f)
+        assertEquals(MossToolData.TERMINAL_DURATION.toFloat(), MossToolData.terminal.last().ms, 0f)
+        assertFalse(PathParser().parsePathString(MossToolData.TERMINAL_OUTPUT).toPath().isEmpty)
         assertTrue(toolPose(MossToolData.pointer, 700f).x < -2f)
-        assertEquals(0f, toolPose(MossToolData.pointer, MossToolData.DURATION.toFloat()).y, 0f)
+        assertEquals(0f, toolPose(MossToolData.pointer, MossToolData.POINTER_DURATION.toFloat()).y, 0f)
     }
 
     @Test fun everyVectorUsesTheKitPathAndStroke() {

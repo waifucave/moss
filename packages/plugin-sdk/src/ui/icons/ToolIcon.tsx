@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { MossIcon, type MossIconProps } from "./index";
 import { iconArt, iconInk } from "./art";
 import type { ToolIconName } from "./tool";
@@ -17,13 +17,15 @@ interface Props extends Pick<MossIconProps, "size" | "className"> {
   calm?: boolean;
 }
 
-// The frame stays still. The last subpaths are the cursor or the pointer in the same 24-unit coordinates.
-// Keyframes give milliseconds, x, y, opacity and the drawn fraction of the cursor.
+// The frame stays still. The terminal scrolls one strip of ink, with the same
+// prompt at either end. The pointer keeps its own timing and travel.
 function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "running"> & { name: Moving }) {
-  const part = useRef<SVGPathElement>(null);
-  const { path, viewBox } = iconArt(name);
+  const part = useRef<SVGGElement>(null);
+  const id = useId();
+  const { path, viewBox, grid } = iconArt(name);
   const lines = path.split(/ (?=M)/);
-  const { fixed, frames } = motion[name];
+  const { fixed, frames, duration } = motion[name];
+  const scroll = name === "terminal" ? motion.terminal : null;
   useEffect(() => {
     const target = part.current;
     const host = target?.ownerDocument.defaultView;
@@ -37,10 +39,9 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
       stop?.();
       stop = undefined;
       if (disposed || !visible || (calm ?? reduce.matches) || doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-moss-paused")) return;
-      const loop = target.animate(frames.map(([ms, x, y, opacity, length]) => ({
-        offset: ms! / motion.duration, transform: `translate(${x}px, ${y}px)`, opacity: opacity!,
-        ...(name === "terminal" ? { strokeDashoffset: String(1 - length!) } : {}),
-      })), { duration: motion.duration, iterations: Infinity, easing: "linear" });
+      const loop = target.animate(frames.map(([ms, x, y]) => ({
+        offset: ms! / duration, transform: `translate(${x}px, ${y}px)`,
+      })), { duration, iterations: Infinity, easing: "linear" });
       // An infinite loop has no completion to await. Take the current promise only when
       // cancelling it ourselves. A still capture can independently cancel and restart
       // the same animation, replacing its finished promise while the tool stays mounted.
@@ -70,14 +71,24 @@ function MovingTool({ name, size = 16, className, calm }: Omit<Props, "name" | "
       doc.removeEventListener("moss:visibilitychange", update);
       stop?.();
     };
-  }, [name, frames, calm]);
+  }, [name, frames, duration, calm]);
 
   return (
     <svg data-moss-icon={name} className={className} width={size} height={size} viewBox={viewBox}
       aria-hidden="true" focusable="false">
       <path d={lines.slice(0, fixed).join(" ")} {...iconInk} />
-      <path ref={part} data-tool-motion={name} d={lines.slice(fixed).join(" ")} {...iconInk}
-        {...(name === "terminal" ? { pathLength: 1, strokeDasharray: "1 1" } : {})} />
+      {scroll && <defs>
+        <clipPath id={id + "-screen"}>
+          <rect x={scroll.inset} y={scroll.inset} width={grid - 2 * scroll.inset} height={grid - 2 * scroll.inset} />
+        </clipPath>
+      </defs>}
+      <g clipPath={scroll ? `url(#${id}-screen)` : undefined}>
+        <g ref={part} data-tool-motion={name}>
+          <path id={scroll ? id + "-prompt" : undefined} d={lines.slice(fixed).join(" ")} {...iconInk} />
+          {scroll?.rows.map(([x, y, end]) => <line key={y} x1={x} y1={y} x2={end} y2={y} {...iconInk} />)}
+          {scroll && <use href={`#${id}-prompt`} y={scroll.advance} />}
+        </g>
+      </g>
     </svg>
   );
 }

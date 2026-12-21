@@ -121,21 +121,48 @@ test("the runtime's advertised tools, aliases and unqualified editor commands ha
 
 test("the moving parts have a complete loop and use the exact stationary drawing at rest", () => {
   for (const id of ["terminal", "computer-use"] as const) {
-    const { frames, fixed } = motion[id];
+    const { frames, fixed, duration } = motion[id];
     const sections = art.paths[id].split(/ (?=M)/);
-    expect(fixed).toBeGreaterThan(0);
+    expect(fixed).toBe(1);
     expect(sections.length).toBeGreaterThan(fixed);
-    expect(frames[0]).toEqual([0, 0, 0, 1, 1]);
-    expect(frames.at(-1)).toEqual([motion.duration, 0, 0, 1, 1]);
+    expect(frames[0]).toEqual([0, 0, 0]);
+    expect(frames.at(-1)).toEqual([duration, 0, id === "terminal" ? -motion.terminal.advance : 0]);
     let previous = -1;
     for (const row of frames) {
-      expect(row).toHaveLength(5);
+      expect(row).toHaveLength(3);
+      expect(row.every(Number.isFinite)).toBe(true);
       expect(row[0]!).toBeGreaterThan(previous);
       previous = row[0]!;
-      for (const value of row.slice(3)) {
-        expect(value).toBeGreaterThan(0);
-        expect(value).toBeLessThanOrEqual(1);
-      }
     }
+  }
+  expect(motion["computer-use"].duration).toBe(1920);
+  expect(motion["computer-use"].frames).toContainEqual([900, -3.5, -3.75]);
+});
+
+test("the terminal feeds upwards, holds two readable lines and lands on the same prompt", () => {
+  const { rows, advance, inset, frames, duration } = motion.terminal;
+  expect(duration).toBe(1680);
+  expect(rows).toHaveLength(3);
+  let previous = 0;
+  for (const [, x, y] of frames) {
+    expect(x).toBe(0);
+    expect(y!).toBeLessThanOrEqual(previous);
+    previous = y!;
+  }
+  const radius = art.stroke / 2;
+  const ceiling = inset + radius;
+  const floor = art.grid - ceiling;
+  for (const [left, y, right] of rows) {
+    expect(left!).toBeGreaterThan(ceiling);
+    expect(right!).toBeLessThan(floor);
+    expect(left! + right!).toBe(art.grid);
+    expect(y! - radius).toBeGreaterThan(art.grid - inset);
+    expect(y! - advance + radius).toBeLessThan(inset);
+  }
+  for (const time of [680, 800]) {
+    const shift = frames.find(([ms]) => ms === time)![2]!;
+    const visible = rows.map(r => r[1]! + shift).filter(y => y >= ceiling && y <= floor);
+    expect(visible).toHaveLength(2);
+    expect(visible[1]! - visible[0]!).toBeGreaterThan(2 * art.stroke);
   }
 });
