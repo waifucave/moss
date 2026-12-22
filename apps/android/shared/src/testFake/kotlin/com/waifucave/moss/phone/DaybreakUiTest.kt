@@ -83,6 +83,9 @@ class DaybreakUiTest {
 
     private fun away(client: EngineClient) = Destination(PhoneApp.moss, client, PairedComputer("Studio", "Phone"), null) {}
 
+    /** Time goes by a frame at a time, so a press and what it changes are seen in the frame after it. */
+    private fun pass(ms: Int) = repeat(ms / 16 + 1) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(16) }
+
     @Test fun aPairingThatIsGoneSaysSoEvenAfterTheCardWasClosed() {
         val reach = MutableStateFlow(LinkReach.CantReach)
         val client = object : EngineClient by FakeLaunch.of(scenario = Scenario.multiHost).still().client() {
@@ -95,10 +98,10 @@ class DaybreakUiTest {
         compose.onNodeWithText("Can’t reach Studio").assertExists()
         compose.onNodeWithText("Pair again").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.OnClick)
-        compose.mainClock.advanceTimeBy(2_000)
+        pass(2_000)
         compose.onNodeWithTag("start-card").assertDoesNotExist()
         reach.value = LinkReach.NotPaired
-        compose.mainClock.advanceTimeBy(2_000)
+        pass(2_000)
         compose.onNodeWithText("Studio isn’t paired with this phone").assertExists()
         compose.onNodeWithText("Pair again").assertExists()
         compose.onNodeWithText("Try again").assertExists()
