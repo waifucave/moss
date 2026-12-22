@@ -34,11 +34,13 @@ export interface SealedCardContentProps {
   withCommand?: boolean;
   /** Draw a button as if under the pointer (gallery). */
   hover?: "accept" | "refuse";
+  /** Draw "More options" as if pressed (gallery). */
+  open?: boolean;
   /** Whether the card's frames are all in place (always, for a kit that draws at once). */
   onReady?: (ready: boolean) => void;
 }
 
-export function SealedCardContent({ card, lines = 4, withCommand = false, hover, onReady }: SealedCardContentProps): ReactElement {
+export function SealedCardContent({ card, lines = 4, withCommand = false, hover, open = false, onReady }: SealedCardContentProps): ReactElement {
   const kit = useSealedKit();
   const gated = kit.holdsUntilWhole === true;
   useEffect(() => {
@@ -46,7 +48,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
   }, [gated]); // eslint-disable-line react-hooks/exhaustive-deps
   // The frames take the island's own tokens, resolved where this card sits.
   const { ref, tokens } = useCardTokens(ISLAND_CARD_SOURCES);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(open);
   const tool = card.kind === "approval" && card.tool === true;
   const plan = sealedButtons(card);
   // More than one plain approve (the card's order rule): each sits on a row of its own width (a long label wraps in its frame), never past the card.

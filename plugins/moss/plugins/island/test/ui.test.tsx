@@ -112,7 +112,7 @@ describe("card contents", () => {
     const onAnswer = mock();
     const { container } = render(withKit(<SealedCardContent card={APP_ACCESS} />, onAnswer));
     const answers = () => [...container.querySelectorAll("[data-option]")].map((b) => b.getAttribute("data-option"));
-    expect(container.querySelector('[data-field="summary"]')?.textContent).toBe("Allow Alpha to use TextEdit?");
+    expect(container.querySelector('[data-field="summary"]')?.textContent).toBe("Allow Alpha to use Notebook?");
     expect(answers()).toEqual(["always"]);
     const more = screen.getByRole("button", { name: "More options" });
     fireEvent.click(more);

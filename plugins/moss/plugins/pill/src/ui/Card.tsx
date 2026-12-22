@@ -15,14 +15,16 @@ export interface SealedCardBodyProps {
   waiting?: number;
   /** Draw a button as if under the pointer (gallery). */
   hover?: "accept" | "refuse";
+  /** Draw "More options" as if pressed (gallery). */
+  open?: boolean;
 }
 
-export function SealedCardBody({ card, waiting = 0, hover }: SealedCardBodyProps): ReactElement {
+export function SealedCardBody({ card, waiting = 0, hover, open = false }: SealedCardBodyProps): ReactElement {
   const kit = useSealedKit();
   // The frames take the pill's own tokens, resolved where this card sits.
   const { ref, tokens } = useCardTokens(PILL_CARD_SOURCES);
   const trailing = [card.computer, cardTrailing(0, 1, waiting)].filter(Boolean).join(" · ");
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(open);
   // Whether an app may be used: the icon, the question and its note in one sealed frame, "Always allow", and the other answers one press away.
   if (card.kind === "approval" && card.access !== undefined) {
     const answers = accessButtons(card);
@@ -193,9 +195,10 @@ export function QuestionCardBody(props: QuestionCardBodyProps): ReactElement {
 export interface CardBodyProps extends Omit<QuestionCardBodyProps, "card"> {
   card: PillCard;
   hover?: "accept" | "refuse";
+  open?: boolean;
 }
 
 export function CardBody(props: CardBodyProps): ReactElement {
   const { card } = props;
-  return card.kind === "question" ? <QuestionCardBody {...props} card={card} /> : <SealedCardBody card={card} waiting={props.waiting} hover={props.hover} />;
+  return card.kind === "question" ? <QuestionCardBody {...props} card={card} /> : <SealedCardBody card={card} waiting={props.waiting} hover={props.hover} open={props.open} />;
 }
