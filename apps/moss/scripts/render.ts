@@ -48,6 +48,7 @@ let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
+const neutral = process.env.MOSS_RENDER_SCENES === "face-ink";
 const meals = [
   "Can you plan three quick dinners for two? I have about $40 for groceries.",
   [
@@ -67,9 +68,9 @@ const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   // Two more working faces, reading a file and a site.
-  running: basic || visual ? {} : {
+  running: basic || visual || neutral ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     ...(process.env.MOSS_RENDER_SCENES === "tool-icons" ? { fern: { name: "attach_environment", argsJson: "{}" } } : {}),
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
@@ -157,10 +158,10 @@ if (readme) {
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
 }
-if (visual) {
-  await engine.bots.edit("fern", { face: { shape: "tile", color: "mint", eyes: "round" } });
+if (visual || neutral) {
+  await engine.bots.edit("fern", { face: { shape: "tile", color: neutral ? "ink" : "mint", eyes: "round" } });
   engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "idle", name: "Fern", since: Date.now() });
-  for (const { bot, phrase, program } of replyExamples) {
+  for (const { bot, phrase, program } of neutral ? [] : replyExamples) {
     await engine.bots.edit(bot, { face: { shape: "tile", color: "coral", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);

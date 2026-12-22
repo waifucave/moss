@@ -171,13 +171,15 @@ struct BotLookEditor: View {
 
     private func swatch(_ key: String, option: SettingChoice) -> some View {
         let choice = option.value.editableText
-        let selected = value(key) == choice
+        let selected = value(key) == choice || (key == "color" && CardPalette.customPin(value(key)) == choice)
         return Button {
             save(key, choice)
         } label: {
             ZStack {
                 if key == "color" {
-                    Circle().fill(Color(uiColor: CardPalette.uiColor(choice).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))))
+                    // The ten faces are one colour in both appearances, the palette's dark value; the neutral one follows.
+                    let paint = CardPalette.uiColor(choice)
+                    Circle().fill(Color(uiColor: choice == CardPalette.neutral ? paint : paint.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))))
                         .frame(width: 31, height: 31)
                 } else {
                     BotFaceView(name: name, face: BotLook.updated(face, key: key, value: choice), size: 32)
@@ -230,19 +232,22 @@ struct BotLookEditor: View {
 private struct MaterialSheet: View {
     let sample: String
     let choices: [SettingChoice]
+    /// The neutral bot between two others (`idle-ink`), else two of the four.
+    private var neutral: Bool { sample.hasSuffix("-ink") }
     private var mood: String { String(sample.prefix { $0 != "-" }) }
-    private var shapes: [String] { sample.hasSuffix("-a") ? ["tile", "drop"] : ["dome", "loaf"] }
+    private var shapes: [String] { neutral ? ["tile", "dome", "drop"] : sample.hasSuffix("-a") ? ["tile", "drop"] : ["dome", "loaf"] }
+    private var size: CGFloat { neutral ? 84 : 120 }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("Living bots · \(mood) · 120 + 24").font(.headline)
+            Text("Living bots · \(mood) · \(Int(size)) + 24").font(.headline)
             ForEach(choices) { choice in
                 HStack(spacing: 6) {
                     Text(choice.title).font(.caption).frame(width: 40, alignment: .leading)
                     ForEach(shapes, id: \.self) { shape in
-                        let color = ["tile": "coral", "drop": "gold", "dome": "mint", "loaf": "orchid"][shape]
+                        let color = neutral ? ["tile": "coral", "dome": "ink", "drop": "sky"][shape] : ["tile": "coral", "drop": "gold", "dome": "mint", "loaf": "orchid"][shape]
                         let face = BotFaceSpec(shape: shape, color: color, eyes: "round", temper: "steady", material: choice.value.editableText)
-                        MaterialSample(name: shape, face: face, mood: mood, size: 120)
+                        MaterialSample(name: shape, face: face, mood: mood, size: size)
                         MaterialSample(name: shape, face: face, mood: mood, size: 24)
                     }
                 }

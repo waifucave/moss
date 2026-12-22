@@ -32,9 +32,9 @@ public struct BotFaceView: View {
     private var railPortrait = false
 
     /// A pale custom colour can meet white paper. Follow the actual silhouette,
-    /// never the button bounds, and leave the bot’s colour and its eyes untouched.
+    /// never the button bounds, and leave the bot’s colour and its eyes untouched. The neutral bot always contrasts.
     nonisolated static func needsContour(_ color: String?, dark: Bool) -> Bool {
-        guard let color, color.count == 7, color.first == "#", let rgb = UInt32(color.dropFirst(), radix: 16) else { return false }
+        guard CardPalette.customPin(color) != CardPalette.neutral, let color, color.count == 7, color.first == "#", let rgb = UInt32(color.dropFirst(), radix: 16) else { return false }
         let r = Double((rgb >> 16) & 255), g = Double((rgb >> 8) & 255), b = Double(rgb & 255)
         let brightness = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
         return dark ? brightness < 0.20 : brightness > 0.85
@@ -185,6 +185,6 @@ extension FaceAnimator.Frame {
         } else {
             context.fill(body, with: .color(fill))
         }
-        for eye in eyes { context.fill(eye, with: .color(Theme.ink)) }
+        for eye in eyes { context.fill(eye, with: .color(self.eye)) }
     }
 }

@@ -44,10 +44,10 @@ export const BOT_MOVE_JOURNAL = "user-layers/moved/bots.json";
 export const PHONE_BOT_CREATES_PER_DAY = 5;
 
 /** The living-bots kit's traits (§6.9; the controller's ruling of 2026-11-17): a name makes them all, and the person may
- *  pin each of the four. The allowed values mirror the kit's own lists (`apps/moss`'s `SHAPES`, `PALETTE`'s names,
+ *  pin each of the four. The allowed values mirror the kit's own lists (`apps/moss`'s `SHAPES`, the names of `PALETTE` and `NEUTRAL`,
  *  `EYES`, `TEMPERS`) as plain strings, so the engine never imports the app; a test on the app's side keeps them equal. */
 export const BOT_FACE_SHAPES = ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] as const;
-export const BOT_FACE_COLORS = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"] as const;
+export const BOT_FACE_COLORS = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris", "ink"] as const;
 export const BOT_FACE_EYES = ["round", "tall", "dot", "calm", "capsule"] as const;
 export const BOT_FACE_MATERIALS = ["flat", "glow", "clay", "glass", "fold"] as const;
 export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as const;
@@ -55,7 +55,7 @@ export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as cons
 export const BOT_FACE_SEED_MAX = 4_294_967_295;
 const botFaceShape = {
   shape: z.enum(BOT_FACE_SHAPES).optional(),
-  /** One of the kit's ten colour names, or any `#rrggbb`. */
+  /** One of the kit's colour names (`ink` is black in light mode and white in dark), or any `#rrggbb`. */
   color: z.union([z.enum(BOT_FACE_COLORS), z.string().regex(/^#[0-9a-f]{6}$/i)]).optional(),
   eyes: z.enum(BOT_FACE_EYES).optional(),
   material: z.enum(BOT_FACE_MATERIALS).optional(),

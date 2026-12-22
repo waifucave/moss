@@ -669,7 +669,7 @@ internal fun MessageRow(
                 }
             }
             if (quote != null) QuoteStrip(quote)
-            Text(body, style = MossType.body, color = if (tint == null) c.userBubbleText else Color.Black,
+            Text(body, style = MossType.body, color = if (tint == null) c.userBubbleText else CardPalette.inkOn(accent, c.dark),
                 modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp))
             message.delivery?.let { DeliveryMark(it) }
         }

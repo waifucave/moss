@@ -1,4 +1,4 @@
-import { COLORS, FRAME, botSVG, type StillOptions, poseOf, render, type Bot, type Life, type View } from "./living-bots";
+import { FRAME, botSVG, type StillOptions, poseOf, render, type Bot, type Life, type View } from "./living-bots";
 import type { BotFace } from "@waifucave/moss-protocol";
 
 export type Material = NonNullable<BotFace["material"]>;
@@ -152,7 +152,7 @@ export function renderPaint(ctx: CanvasRenderingContext2D, bot: Bot, life: Life,
       ctx.stroke();
     }
   }
-  ctx.fillStyle = view.eye || COLORS.ink;
+  ctx.fillStyle = p.eye;
   for (const eye of p.eyes) {
     ctx.beginPath();
     for (let i = 0; i < eye.length; i += 2) ctx.lineTo(eye[i]!, eye[i + 1]!);

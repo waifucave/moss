@@ -10,6 +10,11 @@ export type ColorName = 'gold' | 'coral' | 'sky' | 'mint' | 'violet' | 'lagoon' 
 export const COLORS: { ink: string; paper: string; night: string; accent: string };
 /** Body colours a name draws from, as [name, '#RRGGBB']. */
 export const PALETTE: [ColorName, string][];
+export interface Tone { color: string; eye: string }
+/** The one colour that is not fixed: its name, its body and eyes on a light surface, and on a dark one. */
+export const NEUTRAL: ['ink', Tone, Tone];
+/** The body and eye colours of a bot on a light or a dark surface. Only the neutral bot has two answers. */
+export function toneOf(bot: Bot, dark?: boolean): Tone;
 export const SHAPES: Shape[];
 export const MOODS: Mood[];
 export const EYES: Eyes[];
@@ -20,7 +25,7 @@ export const FRAME: number;
 /** Each trait is drawn from the name unless it is set here. */
 export interface BotOptions {
   shape?: Shape;
-  /** A name from PALETTE or any '#RRGGBB'. */
+  /** A name from PALETTE, 'ink', or any '#RRGGBB'; one next to white or black is drawn as 'ink'. */
   color?: ColorName | string;
   eyes?: Eyes;
   temper?: Temper;
@@ -38,7 +43,7 @@ export interface Bot {
   /** Goes up if a later file draws names differently. */
   version: number;
   shape: Shape;
-  colorName: ColorName | 'custom';
+  colorName: ColorName | 'ink' | 'custom';
   /** '#RRGGBB' */
   color: string;
   /** The body, as points in a 1000 by 1000 square. */
@@ -96,6 +101,7 @@ export interface EyePlace { x: number; y: number; hx: number; hy: number; r: num
 /** The picture as plain numbers. See the comment above poseOf in the file for how to place them. */
 export interface Pose {
   fill: string;
+  eye: string;
   outline: [number, number][];
   foot: number;
   x: number;

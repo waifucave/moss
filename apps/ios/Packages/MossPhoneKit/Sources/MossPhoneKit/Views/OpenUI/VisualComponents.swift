@@ -638,7 +638,7 @@ struct VACheckBoxGroup: View {
                     })) {
                         Text(verbatim: option.shown).font(.subheadline)
                     }
-                    .tint(CardPalette.reply(accent))
+                    .tint(CardPalette.track(accent))
                     .frame(minHeight: 44)
                     .disabled(block.live)
                 }

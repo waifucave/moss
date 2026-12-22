@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { COLORS, makeBot, PALETTE, poseOf, step, wake } from "../src/ui/faces/living-bots.js";
+import { COLORS, makeBot, PALETTE, poseOf, step, toneOf, wake } from "../src/ui/faces/living-bots.js";
 
 function luminance(fill: string) {
   const rgb = fill.startsWith("#")
@@ -10,10 +10,10 @@ function luminance(fill: string) {
 }
 
 test("sleeping bodies contrast with the dark surface and their closed eyes", () => {
-  for (const color of [...PALETTE.map(([name]) => name), "#000000", "#141619"]) {
+  for (const color of [...PALETTE.map(([name]) => name), "ink", "#000000", "#141619", "#2A0040"]) {
     const bot = makeBot("Onyx", { color });
     const life = wake(bot, "asleep");
-    expect(poseOf(bot, life, 44, { dark: true }).fill).toBe(bot.color);
+    expect(poseOf(bot, life, 44, { dark: true }).fill).toBe(toneOf(bot, true).color);
     for (let i = 0; i < 90; i++) step(bot, life, 1 / 30);
     for (const surface of ["#000000", "#1a1a1a", "#20254A"]) {
       const pose = poseOf(bot, life, 44, { dark: true, surface });
