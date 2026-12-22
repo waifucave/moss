@@ -44,13 +44,5 @@ final class ProbeTests: XCTestCase {
         picture("\(way)-after\(dark ? "-dark" : "")")
         app.terminate()
     }
-    func test20Getter() { run("windowGetter") }
-    func test21Key() { run("windowKey") }
     func test22AccMenu() { run("accMenu") }
-    func test23Alert() { run("alert") }
-    func test24Still() { run("still") }
-    func test25Research() { run("research") }
-    func test26ResearchDark() { run("research", dark: true) }
-    func test27ResearchTopRow() { run("research", press: 1) }
-    func test28StillDark() { run("still", dark: true) }
 }

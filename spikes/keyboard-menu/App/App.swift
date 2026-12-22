@@ -100,9 +100,9 @@ final class Root: UIViewController, UIPopoverPresentationControllerDelegate, UIC
             plus.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 4), plus.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -4), plus.widthAnchor.constraint(equalToConstant: 44), plus.heightAnchor.constraint(equalToConstant: 44),
             field.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12), field.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12), field.topAnchor.constraint(equalTo: bar.topAnchor, constant: 8), field.bottomAnchor.constraint(equalTo: plus.topAnchor),
         ])
+        if way == "accMenu" { accessory.tall = 44 }
         if usesAccessory && way != "accChain" { field.inputAccessoryView = accessory.view }
         if way == "accMenu" {
-            accessory.tall = 44
             let b = UIButton(type: .system); b.setTitle("+", for: .normal); b.accessibilityIdentifier = "accplus"; b.frame = CGRect(x: 8, y: 0, width: 44, height: 44)
             b.menu = UIMenu(children: (1..<5).map { i in UIAction(title: "Row \(i)") { [weak self] _ in self?.pick(i) } }); b.showsMenuAsPrimaryAction = true
             accessory.view.addSubview(b); plus.isHidden = true
