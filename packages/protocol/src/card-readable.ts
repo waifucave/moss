@@ -148,4 +148,4 @@ export function readableInput(v: SealedValue): SealedValue {
 }
 
 /** The words a screen draws as ordinary text though they came as code: a task a bot wrote for an agent, a bot's instructions. */
-export const isProse = (v: SealedValue): boolean => v.type === "code" && (v.language === "text" || v.language === "markdown");
+export const isProse = (v: { type: string; language?: string }): boolean => v.type === "code" && (v.language === "text" || v.language === "markdown");
