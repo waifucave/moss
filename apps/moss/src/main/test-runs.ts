@@ -734,7 +734,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
-  if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
+  if (only === "bot-blocks") return [...([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
     name: `bot-blocks-${({ brook: "choices-long", juniper: "words-choices", ada: "words-all" } as Record<string, string>)[bot] ?? part}`, go: { bot, panel: false, strip: false },
     run: `(async () => {
       for (let i = 0; i < 80; i++) {
@@ -746,7 +746,13 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     ...(bot === "cobalt" ? { press: "[data-load-streets]", after: `(async () => {
       for (let i = 0; i < 95 && !document.querySelector(".basic-map__source"); i++) await new Promise(resolve => setTimeout(resolve, 100));
     })()` } : {}),
-  }));
+  })), { name: "bot-blocks-answers", go: { bot: "wren", panel: false, strip: false }, run: `(async () => {
+    for (let i = 0; i < 80; i++) {
+      if (document.querySelectorAll("[data-answer]").length === 3) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error("Missing the person's answers");
+  })()` }];
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {

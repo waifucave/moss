@@ -441,7 +441,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
       ))}
       {m.text !== "" && m.from === "bot"
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={m.text} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
-        : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <div className="bubble bubble--user" data-bubble="user" data-answer>{answerLines(m.text)}</div>
+        : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}
@@ -450,11 +450,16 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
   );
 });
 
-/** The person's answer to a bot's question, as it was made (questions.ts `bubbleOf`): each "Q: ..." line small and muted over its "A: ..." lines. */
-function answerLines(text: string): ReactNode {
-  return text.split("\n").map((line, i) => line.startsWith("Q: ")
-    ? <small key={i} className="bubble__quoted" data-quoted>{line}</small>
-    : <span key={i} className="bubble__answer" style={{ display: "block" }}>{line}</span>);
+/** The person's answer to a bot's question (questions.ts `bubbleOf`): the answer alone as their own message, its question named small
+ *  above it; several stand one after the other in the bubble, each under its question. */
+function PersonAnswer({ m }: { m: Message }) {
+  const several = m.answered !== undefined && m.answered.length > 1 ? m.answered : undefined;
+  return <>
+    {several === undefined ? <small className="bubble__names" data-quoted>{m.quoted}</small> : null}
+    <div className="bubble bubble--user" data-bubble="user" data-answer>
+      {several === undefined ? m.text : several.map((a, i) => <span key={i} className="bubble__pair"><small className="bubble__quoted" data-quoted>{a.question}</small>{a.answer}</span>)}
+    </div>
+  </>;
 }
 
 /** Text past this many characters or lines starts folded to a few lines, with "Show all" under it. */

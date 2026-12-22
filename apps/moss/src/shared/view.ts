@@ -249,7 +249,9 @@ export interface Message {
   files?: Attachment[];
   /** The one short line a `send_file` call gave over its files, drawn over the chips. */
   replyCaption?: string;
-  /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
+  /** The person's answer to a bot's question: each question with what they answered, or "Skipped". */
+  answered?: { question: string; answer: string }[];
+  /** The question this bubble answers or skips, named small above it. */
   quoted?: string;
   /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
   answers?: string;

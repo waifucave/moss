@@ -338,7 +338,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }
 .bubble-row--bot { align-self: flex-start; align-items: flex-start; }
-.bubble__quoted { display: block; margin-top: 3px; font-size: 0.8em; color: color-mix(in srgb, currentColor 65%, transparent); }
+.bubble__names { max-width: 100%; padding: 0 6px; font-size: 0.8em; color: var(--muted); white-space: nowrap; overflow: hidden; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.bubble__pair { display: block; }
+.bubble__pair + .bubble__pair { margin-top: 10px; }
+.bubble__quoted { display: block; font-size: 0.8em; color: color-mix(in srgb, currentColor 65%, transparent); }
 .bubble { padding: var(--bubble-y, 9px) var(--bubble-x, 13px); border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; } /* the transcript's text matches MOSS Code's (15 px / 1.4) */
 .bubble--user { background: var(--user-bg); color: var(--user-text); border-bottom-right-radius: 6px; }
 .bubble--bot { background: var(--bot-bg); color: var(--bot-text); border-bottom-left-radius: 6px; box-shadow: var(--shadow); }

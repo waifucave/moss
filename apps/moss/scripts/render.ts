@@ -225,6 +225,16 @@ if (basic) {
       "Photos and a coding session are the other two: I need a picture or a session to show them.",
     ]],
   ] as const;
+  // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
+  const asked = [["q1", { "Which folder should I use?": "Delta", "What should the agent do once it is running?": "Anything" }], ["q2", { "Which model?": "The usual one" }], ["q3", { "Should I tell you when it is done?": "" }]] as const;
+  await engine.bots.create({ name: "Wren", face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
+  engine.setTalk("wren", []);
+  engine.say("wren", { type: "user_message", text: "Start an agent for me", clientName: "MOSS" });
+  for (const [callId, answers] of asked) {
+    engine.say("wren", { type: "question_asked", callId, questions: Object.keys(answers).map((question) => ({ question, header: "Agent", multiSelect: false, options: [] })) });
+    engine.say("wren", { type: "question_resolved", callId, answers: callId === "q3" ? {} : answers, by: "user", toBot: true, ...(callId === "q3" ? { skipped: true } : {}) });
+    engine.say("wren", { type: "user_message", text: "My answers to your questions:", answersQuestion: callId, clientName: "MOSS" });
+  }
   const fenced = (block: unknown): string => ["```moss-bot", JSON.stringify(block), "```"].join("\n");
   for (const [bot, phrase, block] of scenes) {
     await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : bot === "juniper" || bot === "ada" ? "orchid" : "coral", eyes: "round" } });

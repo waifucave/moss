@@ -638,7 +638,7 @@ describe("a bot's question (AskUserQuestion)", () => {
     e.say("kite", { type: "user_message", answersQuestion: "h2", text: `I skipped your question "${ask}". Carry on without an answer.`, clientName: "d", threadId: "t" });
     const page = await engine.conversation("kite");
     const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
-    expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Q: ${ask}\nA: ${evil}`, ask], [`Q: ${ask}\nA: Skipped`, ask]]);
+    expect(users.map((m) => [m.text, m.quoted])).toEqual([[evil, ask], ["Skipped", ask]]);
     // The bubble says which call it answers, so only that call's settled card is left out.
     expect(users.map((m) => m.answers)).toEqual(["h1", "h2"]);
     // A card whose record isn't the engine's own open-card answer (no `toBot`) never turns a message into an answer bubble: the typed words stay.
@@ -650,10 +650,10 @@ describe("a bot's question (AskUserQuestion)", () => {
     expect(typed).toMatchObject({ from: "user", text: "my own typed words" });
     expect(typed?.quoted).toBeUndefined();
     // Without the mark, a message is drawn as typed.
-    expect(messageOf({ type: "user_message", seq: 3, sessionId: "s", ts: 1, text: "I skipped your question" }, () => ({ text: "x" }))).toMatchObject({ text: "I skipped your question" });
+    expect(messageOf({ type: "user_message", seq: 3, sessionId: "s", ts: 1, text: "I skipped your question" }, () => ({ text: "x", answered: [] }))).toMatchObject({ text: "I skipped your question" });
   });
 
-  test("a card with several questions is one bubble with a Q line and an A line for each; a skip says Skipped for each; what the bot reads is not changed", async () => {
+  test("a card with several questions is one bubble with each answer under its question; a skip says Skipped for each; what the bot reads is not changed", async () => {
     const { e, engine } = await setup();
     const q1 = "Which one?";
     const q2 = "Which folder?";
@@ -666,7 +666,8 @@ describe("a bot's question (AskUserQuestion)", () => {
     e.say("kite", { type: "user_message", answersQuestion: "m2", text: "I skipped your questions", clientName: "d", threadId: "t" });
     const page = await engine.conversation("kite");
     const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
-    expect(users.map((m) => m.text)).toEqual([`Q: ${q1}\nA: a\nQ: ${q2}\nA: b`, `Q: ${q1}\nA: Skipped\nQ: ${q2}\nA: Skipped`]);
+    expect(users.map((m) => m.text)).toEqual([`${q1}\na\n\n${q2}\nb`, `${q1}\nSkipped\n\n${q2}\nSkipped`]);
+    expect(users[0]!.answered).toEqual([{ question: q1, answer: "a" }, { question: q2, answer: "b" }]);
   });
 
   test("Stop interrupts the bot's one conversation", async () => {
