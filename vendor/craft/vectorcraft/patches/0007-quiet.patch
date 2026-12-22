@@ -1094,10 +1094,10 @@ index 0000000..ab950b2
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..7c1a947
+index 0000000..1e08720
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,185 @@
 +//! MOSS: Vector in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1146,19 +1146,19 @@ index 0000000..7c1a947
 +    fn press(&mut self, id: &str) -> String {
 +        let pos = self.at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
 +        self.frame(vec![Event::PointerMoved(pos)]);
-+        let mut under = Vec::new();
++        let under: Vec<String> = self.ctx.viewport(|v| {
++            let named = |id| v.prev_pass.widgets.info(id).and_then(|i| i.label.clone()).unwrap_or_default();
++            v.hits.close.iter().map(|w| format!("{:?} {:?} {:?} {} {:?}", w.layer_id, w.interact_rect, w.sense, w.enabled, named(w.id))).collect()
++        });
 +        for pressed in [true, false] {
-+            let hit = self.ctx.viewport(|v| (v.hits.click.map(|w| w.rect), v.hits.drag.map(|w| w.rect), v.hits.contains_pointer.len()));
-+            under.push(format!("{hit:?} open {:?}", parts::open()));
 +            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
 +            if pressed {
 +                // Held a moment, as a hand does.
 +                self.frames(3);
 +            }
 +        }
-+        under.push(format!("open {:?}", parts::open()));
 +        self.frames(4);
-+        format!("{id} at {:?}: {}", self.at(id), under.join("; "))
++        format!("{id} at {pos:?}, over it:\n{}", under.join("\n"))
 +    }
 +
 +    fn ask(&mut self, what: &str) {
@@ -1234,14 +1234,15 @@ index 0000000..7c1a947
 +        let mut p = Panel::new(1286.0);
 +        p.ask("left");
 +        assert!(parts::open().left && p.at("layers_close").is_some());
-+        let under = p.press("layers_close");
-+        assert!(!parts::open().left, "{under}");
++        let left = p.press("layers_close");
++        let stayed = parts::open().left;
++        parts::set_left(false);
 +        p.ask("right");
 +        assert!(crate::quiet::shows("properties"));
 +        p.run("window.panel", json!({ "panel": "stroke" }));
 +        assert!(crate::quiet::shows("stroke") && !crate::quiet::shows("properties"), "a panel's command shows it on the card");
-+        let under = p.press("card_close");
-+        assert!(!parts::open().right, "{under}");
++        let right = p.press("card_close");
++        assert!(!stayed && !parts::open().right, "the layers stayed: {stayed}\n{left}\n{right}");
 +    });
 +}
 +
