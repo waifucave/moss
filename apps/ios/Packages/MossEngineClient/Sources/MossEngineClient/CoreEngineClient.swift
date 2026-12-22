@@ -1020,6 +1020,23 @@ public actor CoreEngineClient: EngineClient {
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
         return try await settingsMapped { try await c.settingsSet(computer: computer, id: id, value: value, confirmed: confirmed) }
     }
+    public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        let c = try await link()
+        let json: String
+        do { json = try await settingsMapped { try await c.hostCall(method: request.method, params: request.params) } }
+        catch is SettingsNotOffered { throw HostSettingsNotOffered() }
+        guard conn === c else { throw CancellationError() }
+        return try request.answer(json, visible: factory.visible)
+    }
+    public func saveSecret(name: String, purpose: String, value: String) async throws {
+        // Never dial or replay for a typed value: the link that is up now, or nothing.
+        guard app == .moss, let c = conn, c.state() == .up else { throw NotSaved() }
+        do { try await c.secretSave(name: name, purpose: purpose, value: value) } catch { throw NotSaved() }
+    }
+    public func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool {
+        guard let c = conn, c.state() == .up else { throw NotSaved() }
+        do { return try await c.providerKey(plugin: plugin, index: index, key: key) } catch { throw NotSaved() }
+    }
     private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
         catch let e as LinkError where e.isNotOffered { throw SettingsNotOffered() }

@@ -10,6 +10,8 @@ public struct SettingsScreen: View {
     let bot: Bot?
     let onLookSaved: (String, String) -> Void
     let simulatedCamera: Bool
+    /// The app's pending cards: the one a press here raises is shown over Settings, as on the desktop.
+    let cards: CardsModel?
     let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
     let onDone: () -> Void
@@ -19,6 +21,8 @@ public struct SettingsScreen: View {
     @State private var addHostModel: PairingModel?
     @State private var path: [SettingsPage] = []
     @State private var query = ""
+    /// A raised card the person put away without answering.
+    @State private var setAside: String?
     @Environment(\.settingsOpensAt) private var opensAt
 
     public init(
@@ -27,6 +31,7 @@ public struct SettingsScreen: View {
         bot: Bot? = nil,
         onLookSaved: @escaping (String, String) -> Void = { _, _ in },
         simulatedCamera: Bool = false,
+        cards: CardsModel? = nil,
         onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
         onUnpaired: @escaping () -> Void,
         onDone: @escaping () -> Void
@@ -36,6 +41,7 @@ public struct SettingsScreen: View {
         self.bot = bot
         self.onLookSaved = onLookSaved
         self.simulatedCamera = simulatedCamera
+        self.cards = cards
         self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
         self.onDone = onDone
@@ -56,13 +62,40 @@ public struct SettingsScreen: View {
                     case .phone: phonePage
                     case .shard: ShardCreator(model: model)
                     case .tab(let id, let focus): tabPage(id, focus: focus)
+                    case .plugin(let id, let focus): PluginPage(model: model, id: id, onHelp: { helpEntry = $0 }).id(focus)
+                    case .modelPlugins: ModelPluginsPage(model: model)
+                    case .tools(let server): PluginToolsPage(model: model, server: server)
+                    case .tool(let server, let name): ToolPage(model: model, server: server, name: name)
+                    case .provider(nil): AddProviderPage(model: model)
+                    case .provider(let id?): ProviderKeyPage(model: model, id: id, onSaved: { path.removeLast(min(2, path.count)) })
+                    case .secret(let name): SecretPage(model: model, name: name, onDone: { if !path.isEmpty { path.removeLast() } })
+                    case .device(let id): DevicePage(model: model, id: id, now: nowMs)
                     }
                 }
         }
         .onAppear {
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
-            if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
+            if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = Self.place(opensAt) }
+        }
+        .task(id: model.hostRevision) {
+            guard bot == nil, model.hostRevision > 0, !model.olderMoss else { return }
+            await model.host.refresh()
+            #if DEBUG
+            // For pictures: `plugins|weather|remove` presses that page's Remove once.
+            if let part = opensAt?.split(separator: "|"), part.count == 3, part[0] == "plugins", part[2] == "remove", model.host.raisedCard == nil, setAside == nil,
+               let plugin = model.host.plugins.first(where: { $0.id == part[1] }) { await model.host.remove(plugin) }
+            #endif
+        }
+        .sheet(isPresented: Binding(get: { raised != nil && raised != setAside }, set: { if !$0 { setAside = raised } })) {
+            if let cards, let raised {
+                NeedsYouSheet(cards: cards, who: { _ in model.computer?.name ?? "Your environment" }, only: raised, onDone: { setAside = raised })
+            }
+        }
+        // Answered, here or anywhere else: read what it changed.
+        .onChange(of: raised) { before, now in
+            guard before != nil, now == nil else { return }
+            Task { await model.cardSettled() }
         }
         .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) {
@@ -158,6 +191,25 @@ public struct SettingsScreen: View {
         .tint(Theme.accent)
     }
 
+    /// The card the last press raised, while it waits.
+    private var raised: String? { model.host.raisedCard.flatMap { id in cards?.cards.contains { $0.id == id } == true ? id : nil } }
+
+    /// For pictures and tests (Debug): the pages a `-settingsTab` name opens, from the tab down (`plugins/weather`).
+    static func place(_ name: String) -> [SettingsPage] {
+        if name == "phone" { return [.phone] }
+        let part = name.split(separator: "|").map(String.init)
+        guard let tab = part.first else { return [] }
+        let first = SettingsPage.tab(tab, focus: nil)
+        guard part.count > 1 else { return [first] }
+        switch tab {
+        case "plugins": return [first, part[1] == "models" ? .modelPlugins : .plugin(part[1], focus: nil)]
+        case "tools": return [first, .tools(server: part[1])] + (part.count > 2 ? [.tool(server: part[1], name: part[2])] : [])
+        case "keys": return [first, part[1] == "provider" ? .provider(nil) : .secret(part[1] == "new" ? nil : part[1])]
+        case "devices": return [first, .device(part[1])]
+        default: return [first]
+        }
+    }
+
     private var shardRow: some View {
         NavigationLink(value: SettingsPage.shard) {
             HStack(spacing: 14) {
@@ -195,12 +247,12 @@ public struct SettingsScreen: View {
                     if model.environments.count > 1 || model.offlineAsOfText(now: nowMs) != nil || model.olderEnvironmentText() != nil {
                         environmentSection
                     }
-                    Section {
-                        ForEach(model.appSections) { section in
+                    if model.tabsReady { Section {
+                        ForEach(model.tabs) { section in
                             tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
                                     line: model.tabLine(section), id: "settings-tab-\(section.id)")
                         }
-                    }
+                    } }
                 }
             } else {
                 let hits = model.search(query)
@@ -297,10 +349,18 @@ public struct SettingsScreen: View {
 
     /// One of the engine's tabs: its settings, each changed on the environment as before; opened from a search, at that setting.
     private func tabPage(_ id: String, focus: String?) -> some View {
-        let section = model.appSections.first { $0.id == id }
+        let section = model.tabs.first { $0.id == id }
+        let host = model.hostHere
         return ScrollViewReader { proxy in
             PhoneList {
-                if let section {
+                if host, id == "plugins" { PluginsTab(model: model) }
+                else if host, id == "tools" {
+                    ToolsTab(model: model)
+                    ForEach((section?.entries ?? []).filter { !$0.id.hasPrefix("tools:") }) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry }).id(entry.id) }
+                }
+                else if host, id == "privacy" { PrivateFilesTab(model: model) }
+                else if let section {
+                    if host, id == "devices" { DevicesTab(model: model, now: nowMs) }
                     Section {
                         ForEach(section.entries) { entry in
                             SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
@@ -310,11 +370,14 @@ public struct SettingsScreen: View {
                         if id == "appearance", appName == "MOSS" {
                             AppIconPickerRow()
                         }
+                    } header: {
+                        if host, id == "devices", !section.entries.isEmpty { FormHeader("Connections") }
                     } footer: {
                         if model.environments.count > 1, let env = model.selectedList?.computer {
                             Text("On \(env)").foregroundStyle(Theme.subtle)
                         }
                     }
+                    if host, id == "keys" { KeysTabMore(model: model) }
                 } else {
                     Text("Nothing to set here.").foregroundStyle(Theme.subtle)
                 }
@@ -745,7 +808,7 @@ private struct SettingsChoicePickerScreen: View {
 }
 
 /// A read-only label/value row whose value fades at its trailing end when long instead of showing an ellipsis.
-private struct FadingDetailRow: View {
+struct FadingDetailRow: View {
     let label: String
     let value: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -762,7 +825,7 @@ private struct FadingDetailRow: View {
 }
 
 /// A horizontal label + trailing control row at normal sizes, stacked cleanly at accessibility text sizes.
-private struct FadingLabeledControl<Control: View>: View {
+struct FadingLabeledControl<Control: View>: View {
     let label: String
     @ViewBuilder let control: () -> Control
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -787,7 +850,7 @@ private struct FadingLabeledControl<Control: View>: View {
 }
 
 /// One option in `FadingMenuPicker`.
-private struct MenuOption: Identifiable, Equatable {
+struct MenuOption: Identifiable, Equatable {
     let id: String
     let title: String
     let selected: Bool
@@ -795,7 +858,7 @@ private struct MenuOption: Identifiable, Equatable {
 
 /// Draws a fading trailing value (never an ellipsis) backed by a native UIKit system menu button
 /// whose `accessibilityLabel` and `accessibilityValue` are explicitly set.
-private struct FadingMenuPicker: View {
+struct FadingMenuPicker: View {
     let accessibilityLabel: String
     let currentTitle: String
     let options: [MenuOption]

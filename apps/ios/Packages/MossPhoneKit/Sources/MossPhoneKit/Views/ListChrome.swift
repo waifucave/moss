@@ -152,10 +152,11 @@ struct NewBotSheet: View {
 struct NeedsYouSheet: View {
     let cards: CardsModel
     let who: (Card) -> String
+    var only: String?
     let onDone: () -> Void
     var body: some View {
         NavigationStack {
-            CardsScreen(model: cards, who: who)
+            CardsScreen(model: cards, who: who, only: only)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
         }

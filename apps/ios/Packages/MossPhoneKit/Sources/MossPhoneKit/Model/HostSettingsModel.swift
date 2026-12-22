@@ -1,0 +1,246 @@
+import Foundation
+import Observation
+
+/// Settings' own pages of the paired environment (plugins, tools, private files, saved secrets, providers with no key, devices): what
+/// the engine holds now, one change at a time per row, and the line a change left. No typed key or secret is ever kept here.
+@MainActor @Observable
+public final class HostSettingsModel {
+    /// The first read has ended: until then the tabs aren't drawn, so the list never moves under a finger.
+    public private(set) var checked = false
+    /// The environment serves these pages to a phone. An older one keeps the settings list's own tabs.
+    public private(set) var offered = false
+    public private(set) var plugins: [HostPlugin] = []
+    public private(set) var devices: [HostDevice] = []
+    public private(set) var rules: [ReadRule] = []
+    public private(set) var muted: [String]?
+    public private(set) var tools: [HostToolGroup]?
+    public private(set) var secrets: [SavedSecret]?
+    public private(set) var providers: [KeylessProvider]?
+    public private(set) var bots: [String: String] = [:]
+    public private(set) var busy: Set<String> = []
+    public private(set) var notes: [String: String] = [:]
+    /// The engine's card for the last change, until it is answered or put away.
+    public var raisedCard: String?
+
+    public static let cardNote = "Look for the card to confirm."
+    public static func notChanged(_ what: String) -> String { "\(what) wasn't changed. Try again." }
+
+    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let app: PhoneApp
+    /// Moves when the host changes: an answer of the one before is let go.
+    @ObservationIgnored private var turn = 0
+
+    public init(client: EngineClient, app: PhoneApp) {
+        self.client = client
+        self.app = app
+    }
+
+    func reset() {
+        turn += 1
+        checked = false; offered = false
+        plugins = []; devices = []; rules = []; bots = [:]
+        muted = nil; tools = nil; secrets = nil; providers = nil
+        busy = []; notes = [:]; raisedCard = nil
+    }
+
+    // MARK: Reading
+
+    /// What the first page needs, and every page that was opened, read again.
+    public func refresh() async {
+        let mine = turn
+        async let list = client.host(HostRequest.plugins)
+        async let paired = client.host(HostRequest.devices)
+        async let kept = client.host(HostRequest.reads)
+        do {
+            let read = try await (list, paired, kept)
+            guard mine == turn else { return }
+            (plugins, devices, rules) = read
+            offered = true
+        } catch is HostSettingsNotOffered {
+            guard mine == turn else { return }
+            offered = false
+        } catch {
+            // Offline or reconnecting: the last read stays.
+        }
+        guard mine == turn else { return }
+        checked = true
+        guard offered else { return }
+        if muted != nil { await loadMuted() }
+        if tools != nil { await loadTools() }
+        if secrets != nil { await loadSecrets() }
+        if providers != nil { await loadProviders() }
+    }
+
+    private func read<A>(_ request: HostRequest<A>, _ keep: (A) -> Void) async {
+        let mine = turn
+        guard let answer = try? await client.host(request), mine == turn else { return }
+        keep(answer)
+    }
+    public func loadMuted() async { await read(.muted) { muted = $0 } }
+    public func loadTools() async {
+        await read(.tools) { tools = $0 }
+        // A kept rule names its bot by its id; MOSS shows the bot's name.
+        if app == .moss, let list = try? await client.bots() { bots = Dictionary(list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
+    }
+    public func loadSecrets() async { if app == .moss { await read(.secrets) { secrets = $0 } } }
+
+    /// Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time.
+    public func loadProviders() async {
+        let mine = turn
+        let client = self.client
+        let on = plugins.filter(\.enabled)
+        var found: [KeylessProvider] = []
+        for start in stride(from: 0, to: on.count, by: 8) {
+            let some = Array(on[start..<min(start + 8, on.count)])
+            await withTaskGroup(of: [KeylessProvider].self) { group in
+                for p in some {
+                    group.addTask {
+                        guard let signIns = try? await client.host(HostRequest.signIns(p.id)) else { return [] }
+                        return signIns.filter { !$0.stored }.map { s in
+                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name)
+                        }
+                    }
+                }
+                for await rows in group { found += rows }
+            }
+            guard mine == turn, !Task.isCancelled else { return }
+        }
+        providers = found.sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
+    }
+
+    public func botName(_ id: String) -> String {
+        if let name = bots[id] { return name }
+        let last = id.split(separator: "/").last.map(String.init) ?? id
+        return last.prefix(1).uppercased() + last.dropFirst()
+    }
+
+    // MARK: Changing
+
+    /// One change of a row: refused in the engine's words, or a plain line; a change that waits for its card says so.
+    @discardableResult
+    func change(_ row: String, _ what: String, _ work: () async throws -> HostOutcome) async -> Bool {
+        guard !busy.contains(row) else { return false }
+        let mine = turn
+        busy.insert(row)
+        notes[row] = nil
+        do {
+            let outcome = try await work()
+            guard mine == turn else { return false }
+            busy.remove(row)
+            if case .card(let id) = outcome { notes[row] = Self.cardNote; raisedCard = id }
+            return true
+        } catch {
+            guard mine == turn else { return false }
+            busy.remove(row)
+            notes[row] = (error as? SettingsRefused)?.words ?? Self.notChanged(what)
+            return false
+        }
+    }
+
+    public func setPlugin(_ plugin: HostPlugin, enabled: Bool) async {
+        guard plugin.enabled != enabled else { return }
+        let done = await change("plugin:" + plugin.id, plugin.name) { try await client.host(.setPlugin(plugin.id, enabled: enabled)) }
+        if done, notes["plugin:" + plugin.id] == nil, let i = plugins.firstIndex(where: { $0.id == plugin.id }) {
+            plugins[i].enabled = enabled
+            plugins[i].state = enabled ? .running : .off
+        }
+        await read(.plugins) { plugins = $0 }
+    }
+    public func setMuted(_ plugin: HostPlugin, _ mute: Bool) async {
+        await change("mute:" + plugin.id, "Notifications") {
+            try await client.host(.setMuted(plugin.id, mute))
+            muted = (muted ?? []).filter { $0 != plugin.id } + (mute ? [plugin.id] : [])
+            return .applied
+        }
+    }
+    /// The engine asks on its own card; nothing goes before the person's answer there.
+    public func remove(_ plugin: HostPlugin) async {
+        if await change("remove:" + plugin.id, plugin.name, { try await client.host(.removePlugin(plugin.id)) }), notes["remove:" + plugin.id] == nil { await refresh() }
+    }
+    func setField(_ entry: SettingsEntry, plugin: String, key: String, value: SettingValue) async -> Bool {
+        await change(entry.id, entry.title) { try await client.host(.setField(plugin: plugin, key: key, value: value)) }
+    }
+
+    private static func toolRow(_ server: String, _ tool: String?) -> String { "tool:\(server)/\(tool ?? "*")" }
+    public func note(server: String, tool: String?) -> String? { notes[Self.toolRow(server, tool)] }
+    private func editTools(_ server: String, _ tool: String?, _ edit: (inout HostTool) -> Void) {
+        guard let g = tools?.firstIndex(where: { $0.server == server }) else { return }
+        for t in tools![g].tools.indices where tool == nil || tools![g].tools[t].name == tool { edit(&tools![g].tools[t]) }
+    }
+    public func setTool(server: String, tool: String?, permission: ToolPermission) async {
+        await change(Self.toolRow(server, tool), "The tool") {
+            try await client.host(.setTool(server: server, tool: tool, permission: permission))
+            editTools(server, tool) { $0.permission = permission; $0.isNew = false }
+            return .applied
+        }
+        await loadTools()
+    }
+    public func setTool(server: String, tool: String?, availability: ToolAvailability) async {
+        await change(Self.toolRow(server, tool), "The tool") {
+            try await client.host(.setTool(server: server, tool: tool, availability: availability))
+            editTools(server, tool) { $0.availability = availability }
+            return .applied
+        }
+        await loadTools()
+    }
+    public func takeBack(server: String, tool: String, bot: String) async {
+        await change(Self.toolRow(server, tool), "The rule") {
+            try await client.host(.takeBack(server: server, tool: tool, bot: bot))
+            editTools(server, tool) { $0.rules.removeAll { $0.bot == bot } }
+            return .applied
+        }
+        await loadTools()
+    }
+
+    /// Whether the place was kept; the engine makes the rule of what was typed.
+    public func addPrivate(_ place: String) async -> Bool {
+        let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return false }
+        let done = await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
+        if !done { notes["reads.add"] = "Type a folder or file, like ~/Private." }
+        return done
+    }
+    public func removePrivate(_ rule: ReadRule) async {
+        await change("reads:" + rule.rule, "Private files") { rules = try await client.host(.allowRead(rule.rule)); return .applied }
+    }
+
+    /// Sends a typed secret once. Neither this model nor its line ever holds it.
+    public func saveSecret(name: String, purpose: String, value: String) async -> Bool {
+        let done = await change("secret", "Saved secrets") { try await client.saveSecret(name: name, purpose: purpose, value: value); return .applied }
+        if done { await loadSecrets() } else { notes["secret"] = "The secret wasn't saved. Try again." }
+        return done
+    }
+    public func removeSecret(_ name: String) async -> Bool {
+        await change("secret", "Saved secrets") { secrets = try await client.host(.removeSecret(name)); return .applied }
+    }
+    /// Sends a provider's key once.
+    public func saveKey(_ provider: KeylessProvider, key: String) async -> Bool {
+        var taken = false
+        let done = await change("key", provider.name) { taken = try await client.saveProviderKey(plugin: provider.plugin, index: provider.index, key: key); return .applied }
+        guard done, taken else { notes["key"] = "The key wasn't taken."; return false }
+        providers?.removeAll { $0.id == provider.id }
+        return true
+    }
+    func cardSettled() {
+        raisedCard = nil
+        notes = notes.filter { $0.value != Self.cardNote }
+    }
+    public func clearNote(_ row: String) { notes[row] = nil }
+
+    public func rename(_ device: HostDevice, to name: String) async -> Bool {
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, typed != device.name else { return false }
+        let done = await change("device:" + device.id, "The name") { try await client.host(.renameDevice(device.id, name: typed)) }
+        await read(.devices) { devices = $0 }
+        return done
+    }
+    public func makeMain(_ device: HostDevice) async {
+        await change("device:" + device.id, "The main environment") { try await client.host(.makeMain(device.id)) }
+        await read(.devices) { devices = $0 }
+    }
+    /// The engine asks on its own card, as it does at the environment.
+    public func remove(_ device: HostDevice) async {
+        await change("device:" + device.id, device.name) { try await client.host(.removeDevice(device.id)) }
+        await read(.devices) { devices = $0 }
+    }
+}

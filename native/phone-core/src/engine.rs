@@ -2287,3 +2287,32 @@ pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Res
     let r = c.call_json("secret.submit", params).await.map_err(|_| CoreError::refused("private entry not confirmed"))?;
     boolean(&r, "saved").ok_or_else(|| CoreError::protocol("invalid secret.submit response"))
 }
+
+/// The calls that carry a value the person typed for the environment's secret store: sent once on the live link (never held for a dial or
+/// tried again), the value cleared once framed, never through the plain `call`, and answered with a fixed sentence when they fail.
+pub const PRIVATE_CALLS: [&str; 3] = ["secret.submit", "secret.save", "plugin.auth.signIn"];
+
+fn secret_name(s: &str) -> bool {
+    (1..=96).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+pub async fn secret_save(c: &impl Caller, name: &str, purpose: &str, value: String) -> Result<(), CoreError> {
+    let units = purpose.encode_utf16().count();
+    if !secret_name(name) || purpose.trim().is_empty() || units > 500 || value.is_empty() || value.encode_utf16().count() > 8192 {
+        return Err(CoreError::invalid("invalid saved secret"));
+    }
+    let mut params = json!({ "name": name, "purpose": purpose });
+    params["value"] = Value::String(value);
+    let r = c.call_json("secret.save", params).await.map_err(|_| CoreError::refused("saved secret not confirmed"))?;
+    r.get("secrets").and_then(Value::as_array).map(|_| ()).ok_or_else(|| CoreError::protocol("invalid secret.save response"))
+}
+
+pub async fn provider_key(c: &impl Caller, plugin: &str, index: u32, key: String) -> Result<bool, CoreError> {
+    if plugin.is_empty() || plugin.len() > 256 || plugin.chars().any(unshown) || index > 31 || key.trim().is_empty() || key.encode_utf16().count() > 8192 {
+        return Err(CoreError::invalid("invalid provider key"));
+    }
+    let mut params = json!({ "id": plugin, "index": index });
+    params["key"] = Value::String(key);
+    let r = c.call_json("plugin.auth.signIn", params).await.map_err(|_| CoreError::refused("provider key not confirmed"))?;
+    raw_str(&r, "state").map(|s| s == "signed-in").ok_or_else(|| CoreError::protocol("invalid plugin.auth.signIn response"))
+}

@@ -253,6 +253,20 @@ for AP in light dark; do
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
+  shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
+  shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
+  shoot $AP moss $MOSS host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
+  shoot $AP moss $MOSS host-tools -screen settings -scenario quiet -settingsTab 'tools'
+  shoot $AP moss $MOSS host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'
+  shoot $AP moss $MOSS host-tool -screen settings -scenario quiet -settingsTab 'tools|web|WebFetch'
+  shoot $AP moss $MOSS host-privacy -screen settings -scenario quiet -settingsTab 'privacy'
+  shoot $AP moss $MOSS host-keys -screen settings -scenario quiet -settingsTab 'keys'
+  shoot $AP moss $MOSS host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
+  shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
+  shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
+  shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
   for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
     shoot $AP moss $MOSS "materials-$sample" -screen conversation -open alpha -settingsTab bot -materialSheet "$sample"
@@ -313,6 +327,19 @@ for AP in light dark; do
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP code $CODE settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP code $CODE host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
+  shoot $AP code $CODE host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
+  shoot $AP code $CODE host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
+  shoot $AP code $CODE host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
+  shoot $AP code $CODE host-tools -screen settings -scenario quiet -settingsTab 'tools'
+  shoot $AP code $CODE host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'
+  shoot $AP code $CODE host-tool -screen settings -scenario quiet -settingsTab 'tools|web|WebFetch'
+  shoot $AP code $CODE host-privacy -screen settings -scenario quiet -settingsTab 'privacy'
+  shoot $AP code $CODE host-keys -screen settings -scenario quiet -settingsTab 'keys'
+  shoot $AP code $CODE host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
+  shoot $AP code $CODE host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2

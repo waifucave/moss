@@ -412,7 +412,7 @@ export const ToolSettingsChangedEvent = coreEvent("tool_settings_changed", {
 
 export const PLUGINS_METHODS = {
   pluginList: defineMethod({
-    name: "plugin.list", owner: "B", roles: ["app", "cli"],
+    name: "plugin.list", owner: "B", roles: ["app", "cli", "remote"],
     params: Empty,
     /** `adultConfirmed`: the user already confirmed they are 18 or older (§5.7), so Settings needn't ask again before an
      *  adult plugin is switched on (lane F's ask). The registry always sends it; absent reads as not confirmed. */
@@ -429,7 +429,7 @@ export const PLUGINS_METHODS = {
      *  card (`{ applied: false, card }`) and never loads it directly, from any caller. Switching on a plugin the user
      *  OK'd and only switched off applies at once. Refused for a refused or invalid plugin, and for switching
      *  the bundled `moss` plugin off (it would turn off Settings itself). */
-    name: "plugin.setEnabled", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.setEnabled", owner: "B", roles: ["app", "cli", "remote", "layer"], userOnly: true, change: "core",
     params: z.object({
       id: AnyPluginId, enabled: z.boolean(),
       /** For a plugin that dresses parts of bots' tabs: which bots, replacing its `when.bot` (§5.5). */
@@ -438,6 +438,8 @@ export const PLUGINS_METHODS = {
        *  Refused for a plugin with no such parts. */
       part: z.literal("app").optional(),
     }),
+    /** A paired phone's Settings has the plugin's own switch and nothing else of this call. */
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, enabled: z.boolean() }) },
     result: ChangeResult,
     doc: "Switches a plugin or child on or off, or with `part: \"app\"` only its parts beside its bot; switching a parent off switches its children off (§5.1); a found plugin's switch is its OK card.",
   }),
@@ -481,7 +483,7 @@ export const PLUGINS_METHODS = {
     doc: "A plugin's settings with their values (a bot's, for `bot` settings); secret fields say only whether they are set.",
   }),
   pluginSettingsSet: defineMethod({
-    name: "plugin.settings.set", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.settings.set", owner: "B", roles: ["app", "cli", "remote", "layer"], userOnly: true, change: "core",
     params: z.object({
       id: AnyPluginId, key: utf16(128, 1),
       /** Null goes back to the default. A `secret` field's value goes into the credential store and never comes back. */
@@ -491,6 +493,8 @@ export const PLUGINS_METHODS = {
        *  dialog). */
       noSecret: z.literal(true).optional(),
     }),
+    /** From a paired phone: a plain field alone (a key goes through the settings list's own entry), never a bot's here. */
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, key: utf16(128, 1), value: z.unknown().nullable(), noSecret: z.literal(true) }) },
     result: ChangeResult,
     doc: "Sets one of a plugin's settings as the user; bots can't (§9.1), and from a layer it is a sealed card (§5.5). A plugin's own page changes its own plain settings with no card through `plugin.layer.call`'s `settings.set` instead (§5.4).",
   }),
@@ -513,7 +517,7 @@ export const PLUGINS_METHODS = {
     doc: "The files and folders the user picked for a plugin, for its page in Settings. Kept until the user removes them or the plugin.",
   }),
   toolPermissions: defineMethod({
-    name: "tool.permissions", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "tool.permissions", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: Empty,
     result: z.object({
       plugins: z.array(z.object({
@@ -542,7 +546,7 @@ export const PLUGINS_METHODS = {
     doc: "Settings' Tools tab: every installed plugin that gives bots tools, each with its tools, this computer's value for each (Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
   }),
   toolSetPermission: defineMethod({
-    name: "tool.setPermission", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "tool.setPermission", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       server: utf16(256, 1),
       /** One tool, or absent for every tool the plugin lists now (a tool added later starts at Ask). */
@@ -553,7 +557,7 @@ export const PLUGINS_METHODS = {
     doc: "Always allow (no card, whatever the call is given), Ask (what the approval level decides) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
   }),
   toolSetAvailability: defineMethod({
-    name: "tool.setAvailability", owner: "TS", roles: ["app", "cli"], userOnly: true,
+    name: "tool.setAvailability", owner: "TS", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       server: utf16(256, 1),
       /** One tool, or absent for every tool the plugin lists now (a tool added later starts at its declared default). */
@@ -564,13 +568,13 @@ export const PLUGINS_METHODS = {
     doc: "Off, on demand (behind Glossary, or an ACP agent's own tool search) or always on, for every bot and agent on this computer; the next turn uses it. Only the user sets it.",
   }),
   toolTakeBackRule: defineMethod({
-    name: "tool.takeBackRule", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "tool.takeBackRule", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), bot: BotId }),
     result: z.object({ removed: z.number().int().nonnegative() }),
     doc: "Takes back what a card's \"Always allow\" saved for one bot's use of one tool.",
   }),
   pluginAuthList: defineMethod({
-    name: "plugin.auth.list", owner: "A", roles: ["app", "cli"],
+    name: "plugin.auth.list", owner: "A", roles: ["app", "cli", "remote"],
     params: IdParams, result: z.object({
       auth: z.array(PluginAuthView).max(32),
       /** A plugin that serves a local server (2026-11-24): whether it answers now, and how many models it lists. */
@@ -579,12 +583,14 @@ export const PLUGINS_METHODS = {
     doc: "A plugin's sign-ins and their state, and for a local server whether it is running, for Settings and the welcome guide (§3.3, §5.1).",
   }),
   pluginAuthSignIn: defineMethod({
-    name: "plugin.auth.signIn", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.auth.signIn", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       id: AnyPluginId, index: z.number().int().min(0).max(31),
       /** An `api-key` entry's key, which goes into the credential store and never comes back. */
       key: utf16(8192, 1).optional(),
     }),
+    /** From a paired phone: a key alone. A browser sign-in ends on the environment itself, so it starts there. */
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, index: z.number().int().min(0).max(31), key: utf16(8192, 1) }) },
     result: z.object({ state: PluginAuthView.shape.state, authorizeUrl: z.string().url().optional() }),
     doc: "Signs in with one `auth` entry: a key is stored; `oauth-pkce` returns the URL to open and the core finishes on the redirect; `custom` runs its handler on the refresher (§8.5).",
   }),
@@ -623,7 +629,7 @@ export const PLUGINS_METHODS = {
     doc: "Downloads or wraps a plugin into the plugins folder, where it is found: its OK is a sealed card, whoever installed it.",
   }),
   pluginRemove: defineMethod({
-    name: "plugin.remove", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.remove", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({
       id: TopPluginId,
       /** Ask first, on a sealed card (the app sets it for a part of its own tree: a part's page shows plugin text, so a
@@ -632,6 +638,8 @@ export const PLUGINS_METHODS = {
       /** Delete its data folder too (and copies set aside by earlier removals), instead of setting it aside. */
       deleteData: z.literal(true).optional(),
     }),
+    /** From a paired phone it always asks on the card, as Settings does at the environment. */
+    roleParams: { remote: z.strictObject({ id: TopPluginId, card: z.literal(true) }) },
     result: z.union([Ok, z.object({ applied: z.literal(false), card: CardId })]),
     doc: "Removes a top-level plugin everywhere; its keys and settings on this computer are deleted, its data set aside, or deleted with `deleteData` (§5.1). With `card`, only after the user's yes on a sealed card, which says which.",
   }),
