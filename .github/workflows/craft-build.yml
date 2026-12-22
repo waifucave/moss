@@ -26,6 +26,10 @@ on:
         description: "Build nothing: take the before and after pictures of the web build of this earlier run"
         type: string
         default: ""
+      quick:
+        description: "Only the type check, the web build and its pictures (while a change is being made; the editor's tests are left out)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -87,7 +91,8 @@ jobs:
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: prepare-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
+          # The crates kept are the dependencies', which no patch changes: one cache per editor, not one per patch.
+          key: prepare-${{ env.EDITOR_ID }}
           workspaces: |
             .craft-work/libs -> target
             .craft-work/${{ env.EDITOR_ID }} -> target
@@ -100,6 +105,7 @@ jobs:
           git diff --stat -- Cargo.lock
           head -300 "$RUNNER_TEMP/lock.diff"
       - name: craft-libs' patched crates
+        if: ${{ !inputs.quick }}
         working-directory: .craft-work/libs
         run: |
           set -euo pipefail
@@ -108,11 +114,11 @@ jobs:
           cargo check -p craft-ui
       # LightCraft's craft-libs rev has no theme crate (and it applies none of the shared patches).
       - name: craft-theme at wasm32
-        if: env.EDITOR_ID != 'lightcraft'
+        if: env.EDITOR_ID != 'lightcraft' && !inputs.quick
         working-directory: .craft-work/libs
         run: cargo check -p craft-theme --target wasm32-unknown-unknown
       - name: The theme MOSS sends, through craft-theme's own check
-        if: env.EDITOR_ID == 'gridcraft' || env.EDITOR_ID == 'figcraft'
+        if: (env.EDITOR_ID == 'gridcraft' || env.EDITOR_ID == 'figcraft') && !inputs.quick
         working-directory: .craft-work/libs
         run: |
           set -euo pipefail
@@ -124,7 +130,7 @@ jobs:
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: cargo check -p "$EDITOR_ID-web" --target wasm32-unknown-unknown
       - name: VectorCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces; the tool bar fits its panel)
-        if: env.EDITOR_ID == 'vectorcraft'
+        if: env.EDITOR_ID == 'vectorcraft' && !inputs.quick
         working-directory: .craft-work/vectorcraft
         run: |
           set -euo pipefail
@@ -134,7 +140,7 @@ jobs:
           cargo test -p vectorcraft-engine --lib moss_text_ink_tests
           cargo test -p vectorcraft-ui-egui --lib moss_toolbar_fit_tests
       - name: PdfCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
-        if: env.EDITOR_ID == 'pdfcraft'
+        if: env.EDITOR_ID == 'pdfcraft' && !inputs.quick
         working-directory: .craft-work/pdfcraft
         run: |
           set -euo pipefail
@@ -145,7 +151,7 @@ jobs:
           cargo test -p pdfcraft-ui-egui --lib moss_toolbar_fit_tests
           cargo test -p pdfcraft-ui-egui --lib moss::tests
       - name: LightCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the bottom bar fits its panel)
-        if: env.EDITOR_ID == 'lightcraft'
+        if: env.EDITOR_ID == 'lightcraft' && !inputs.quick
         working-directory: .craft-work/lightcraft
         run: |
           set -euo pipefail
@@ -153,7 +159,7 @@ jobs:
           cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests
           cargo test -p lightcraft-ui-egui --lib moss_toolbar_fit_tests
       - name: Design's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
-        if: env.EDITOR_ID == 'figcraft'
+        if: env.EDITOR_ID == 'figcraft' && !inputs.quick
         working-directory: .craft-work/figcraft
         run: |
           set -euo pipefail
@@ -185,7 +191,7 @@ jobs:
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: web-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
+          key: web-${{ env.EDITOR_ID }}
           workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
       - name: Trunk
         if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
@@ -369,7 +375,7 @@ jobs:
 
   two-revs:
     name: two-revs (craft-libs' patches at a second rev)
-    if: inputs.pictures_of == ''
+    if: inputs.pictures_of == '' && !inputs.quick
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
