@@ -333,6 +333,7 @@ fun MossApp(
                 var wasInFront by remember { mutableStateOf(true) }
                 LaunchedEffect(foreground.inFront) {
                     if (foreground.inFront && !wasInFront) link.returnedToFront()
+                    if (!foreground.inFront && wasInFront) link.wentAway()
                     wasInFront = foreground.inFront
                 }
 
@@ -666,6 +667,7 @@ fun MossCodeApp(
                 var wasInFront by remember { mutableStateOf(true) }
                 LaunchedEffect(foreground.inFront) {
                     if (foreground.inFront && !wasInFront) link.returnedToFront()
+                    if (!foreground.inFront && wasInFront) link.wentAway()
                     wasInFront = foreground.inFront
                 }
                 LaunchedEffect(launch.startNew) {

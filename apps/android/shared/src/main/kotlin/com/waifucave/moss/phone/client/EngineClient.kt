@@ -194,6 +194,15 @@ interface EngineClient {
      */
     suspend fun networkChanged() {}
 
+    /** How it stands with reaching the environment now. A client that can't tell more says only whether it is connected. */
+    suspend fun linkReach(): LinkReach = if (connectionState() == ConnectionState.Connected) LinkReach.Up else LinkReach.CantReach
+
+    /** The person asked to try again: from the start, as when the app opens. */
+    suspend fun tryAgain() = networkChanged()
+
+    /** The app is in front of the person, or was put away: in front, an environment that comes back is found within seconds. */
+    suspend fun inFront(front: Boolean) {}
+
     /**
      * The sessions the tab bar keeps live, in order: the client never lets one of them go to make room for another conversation,
      * and each takes a newer place in the order the others are let go in. Nothing is read or attached again here.

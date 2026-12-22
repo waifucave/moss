@@ -218,6 +218,7 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
     private suspend fun dial(code: String) {
         step = Step.Checking
         step = try { Step.Confirming(client.beginPairing(code)) }
+        catch (e: AlreadyPairedException) { Step.Paired(e.host) }
         catch (e: PairingException) { Step.Failed(e.error) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { Step.Failed(PairingError.unreachable) }
     }

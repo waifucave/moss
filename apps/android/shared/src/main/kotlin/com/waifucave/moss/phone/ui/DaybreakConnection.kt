@@ -77,6 +77,8 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
     var attempt by remember { mutableIntStateOf(0) }
     var slow by remember(attempt) { mutableStateOf(false) }
     var expired by remember(attempt) { mutableStateOf(false) }
+    // The environment answered that it isn't paired with this phone.
+    var notPaired by remember(attempt) { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     val still = LocalStill.current
     var visible by remember { mutableStateOf(still || preview != null) }
@@ -87,7 +89,16 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
             delay(2800)
             slow = true
             delay(7000)
-            expired = true
+            // With no environment yet there is nothing to ask. Otherwise the link says what its tries came to: it is told once
+            // it is true, and goes again if the link gets somewhere.
+            val client = destination?.takeIf { it.host != null && it.sample == null }?.client
+            if (client == null) expired = true
+            else while (true) {
+                val reach = try { client.linkReach() } catch (e: CancellationException) { throw e } catch (_: Exception) { LinkReach.CantReach }
+                notPaired = reach == LinkReach.NotPaired
+                expired = reach == LinkReach.CantReach || notPaired
+                delay(500)
+            }
         }
     }
     val context = LocalContext.current
@@ -110,11 +121,12 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
     val phase = preview ?: phaseOf(offline, slow, expired || failed)
     val title = when (phase) {
         Daybreak.Offline -> "No network connection"
-        Daybreak.Unavailable -> "Can’t reach $name"
+        Daybreak.Unavailable -> if (notPaired) "$name isn’t paired with this phone" else "Can’t reach $name"
         Daybreak.Waiting -> loading ?: "Reaching $name"
         else -> loading ?: "Connecting"
     }
     val detail = when {
+        phase == Daybreak.Unavailable && notPaired -> "Show its pairing code and pair it again."
         phase == Daybreak.Unavailable -> "Open MOSS on $name and check that it’s online."
         phase == Daybreak.Waiting && loading == null -> "Taking a little longer"
         else -> ""
@@ -122,10 +134,10 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
     val scope = rememberCoroutineScope()
     val recovery: @Composable () -> Unit = {
         if (destination != null && (phase == Daybreak.Unavailable || phase == Daybreak.Offline)) {
-            Recovery(destination) {
+            Recovery(destination, notPaired) {
                 scope.launch {
                     attempt++
-                    runCatching { destination.client.networkChanged() }
+                    runCatching { destination.client.tryAgain() }
                     retry()
                 }
             }
@@ -143,7 +155,7 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
 }
 
 @Composable
-private fun Recovery(destination: Destination, retry: () -> Unit) {
+private fun Recovery(destination: Destination, notPaired: Boolean, retry: () -> Unit) {
     val client = destination.client
     val scope = rememberCoroutineScope()
     var hosts by remember { mutableStateOf(emptyList<PairedHost>()) }
@@ -167,7 +179,7 @@ private fun Recovery(destination: Destination, retry: () -> Unit) {
             }
         }
     }
-    TextButton(onClick = { pairing = PairingModel(client, destination.app) }) { Text("Pair another environment") }
+    TextButton(onClick = { pairing = PairingModel(client, destination.app) }) { Text(if (notPaired) "Pair again" else "Pair another environment") }
     if (failed) Text("Couldn’t switch environments.", color = MossTheme.colors.text)
     pairing?.let { model ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { if (model.step !is PairingModel.Step.Confirming) pairing = null },

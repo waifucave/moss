@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.ConnectionState
 import com.waifucave.moss.phone.model.EngineEvent
+import com.waifucave.moss.phone.model.LinkReach
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,18 +66,36 @@ class LinkKeeper(
     /** The app is back in front: the window starts again and the computer is dialled now. */
     suspend fun returnedToFront() {
         mark()
+        client.inFront(true)
         dial()
     }
 
+    /** The app was put away: the link dials less and less often until it is back. */
+    suspend fun wentAway() = client.inFront(false)
+
+    /** The link is down past the window, and the client still says it is too soon to tell: the quiet line stays. */
+    private var tooSoon = false
+
     private fun mark() {
         markedAt = now()
+        tooSoon = false
         update()
         timer?.cancel()
-        timer = scope.launch { delay(WINDOW_MS); update() }
+        timer = scope.launch {
+            delay(WINDOW_MS)
+            // "Can't reach" is said when it is true, not when a time is up.
+            while (!up) {
+                tooSoon = runCatching { client.linkReach() }.getOrDefault(LinkReach.CantReach) == LinkReach.Trying
+                update()
+                if (!tooSoon) return@launch
+                delay(500)
+            }
+            update()
+        }
     }
 
     private fun update() {
         val at = markedAt
-        reconnecting = !up && at != null && now() - at < WINDOW_MS
+        reconnecting = !up && at != null && (now() - at < WINDOW_MS || tooSoon)
     }
 }

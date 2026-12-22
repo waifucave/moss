@@ -55,6 +55,47 @@ data class HostIndex(
 ) {
     fun activeSlot(): HostSlot? = slots.firstOrNull { it.id == activeId } ?: slots.firstOrNull()
 
+    /**
+     * An environment's name as this phone shows it. Two may have one name (two engines on one computer): the later ones are
+     * numbered, so the person can tell which is which.
+     */
+    fun shownName(slot: HostSlot, live: String? = null): String {
+        val n = slots.filter { it.name == slot.name }.indexOfFirst { it.id == slot.id }
+        val name = live ?: slot.name
+        return if (n > 0) "$name ${n + 1}" else name
+    }
+
+    /**
+     * Entries from before environments were named by id get theirs, and an environment that was paired twice becomes one entry:
+     * the newest pairing, since it was made because the earlier one no longer served. [read] gives a slot's environment and when
+     * it was paired, or null when it can't be read: nothing is dropped then. The second value: the slots dropped, whose keys are
+     * the caller's to delete once the index is saved. Null when there is nothing to tidy.
+     */
+    fun tidied(read: (HostSlot) -> Pair<String, Long>?): Pair<HostIndex, List<HostSlot>>? {
+        val ids = slots.mapNotNull { it.environmentId }
+        if (ids.size == slots.size && ids.toSet().size == ids.size) return null
+        val made = HashMap<String, Long>()
+        val named = slots.map { s -> read(s)?.let { (id, at) -> made[s.id] = at; s.copy(environmentId = id) } ?: s }
+        val dropped = named.filter { it.environmentId != null }.groupBy { it.environmentId }.values
+            .filter { same -> same.size > 1 && same.all { it.id in made } }
+            .flatMap { same -> same.sortedBy { made.getValue(it.id) }.dropLast(1) }
+        val kept = named - dropped.toSet()
+        val was = named.firstOrNull { it.id == activeId }
+        val active = if (was in dropped) kept.first { it.environmentId == was!!.environmentId }.id else activeId
+        return HostIndex(kept, active) to dropped
+    }
+
+    /**
+     * The index with a pairing just made, active, and the slots it replaces. Paired again, an environment stays one entry: the
+     * new pairing takes the earlier one's place and id (what the person set for it is kept under that id), and the earlier
+     * one's keys are the caller's to delete once this is saved.
+     */
+    fun withPairing(made: HostSlot): Pair<HostIndex, List<HostSlot>> {
+        val earlier = slots.filter { it.id != made.id && made.environmentId != null && it.environmentId == made.environmentId }
+        val slot = made.copy(id = earlier.lastOrNull()?.id ?: made.id)
+        return HostIndex(slots.filter { it.id != made.id && it !in earlier } + slot, slot.id) to earlier.filter { it.prefix != made.prefix }
+    }
+
     fun encode(): ByteArray {
         val obj = buildJsonObject {
             if (activeId != null) put("activeId", activeId)
