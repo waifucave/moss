@@ -221,8 +221,8 @@ jobs:
     if: ${{ !inputs.quick && !inputs.tall_card_repeat }}
     runs-on: xcode-27
     timeout-minutes: 50
-    # Six an app, measured on 2026-12-22: a part's own tests take 8 to 12 minutes, a new simulator's first start 6 before them. All of this account's Macs
-    # are 50 at once and a full ci.yml run takes 36 of them, so twelve fit beside it and more would only wait.
+    # Six an app, measured on 2026-12-22: a part's own tests take 7 to 12 minutes and a new simulator's first start 5 to 6 before them, so more parts cost
+    # more Mac minutes each. All of this account's Macs are 50 at once: at a full hour the last parts waited 13 minutes for one (run 51192347919).
     strategy:
       fail-fast: false
       matrix:
@@ -417,7 +417,8 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           # The parts this run asked for: a skipped one of them is a failure, never a pass.
-          WANTED: build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || '') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}
+          # (quick with no named tests asks for no UI job; 'build' again there, since an empty word would fall through to 'ui'.)
+          WANTED: build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[]|"\(.key): \(.value.result)"'
           for job in $WANTED; do

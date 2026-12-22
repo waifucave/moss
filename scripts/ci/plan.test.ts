@@ -478,7 +478,7 @@ describe("ios.yml", () => {
     const gate = jobs.ios!;
     expect(gate.if).toBe("always()");
     expect(gate.needs).toEqual(["build", "package", "release", "ui", "quick-ui", "tall-card"]);
-    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || '') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
+    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
   });
 
   test("quick runs the builds, the package tests, the Release check and the only_tests UI classes, and no other UI test; the default run and the pictures are unchanged", () => {
