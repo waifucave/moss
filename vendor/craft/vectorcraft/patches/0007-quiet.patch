@@ -53,22 +53,91 @@ index 5444c7d..d319de9 100644
      }
  }
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
-index 9e691cc..a0d4631 100644
+index 9e691cc..305ae90 100644
 --- a/crates/ui-egui/src/app.rs
 +++ b/crates/ui-egui/src/app.rs
-@@ -746,7 +746,10 @@ impl VectorcraftApp {
-             .opening(opening)
-             .large_tabs(large_tabs)
-             .tabs(|ui, _cx| {
+@@ -742,44 +742,46 @@ impl VectorcraftApp {
+         // The tab strip and the document are two closures of one panel: they take the app in
+         // turn, and a borrow that fails (a closure re-entered) skips its part.
+         let app = std::cell::RefCell::new(self);
+-        CanvasPanel::new()
+-            .opening(opening)
+-            .large_tabs(large_tabs)
+-            .tabs(|ui, _cx| {
 -                if !presenting && !crate::moss::embedded() && let Ok(mut app) = app.try_borrow_mut() {
-+                if !presenting
-+                    && !crate::moss::embedded()
-+                    && let Ok(mut app) = app.try_borrow_mut()
-+                {
++        let mut panel = CanvasPanel::new().opening(opening).large_tabs(large_tabs);
++        // MOSS: without tabs there is no strip either; an empty one kept its height, and its edge took the presses
++        // meant for what lies over it.
++        if !crate::moss::embedded() {
++            panel = panel.tabs(|ui, _cx| {
++                if !presenting && let Ok(mut app) = app.try_borrow_mut() {
                      chrome::doc_tabs(&mut app, ui);
                  }
-             })
-@@ -838,10 +841,12 @@ impl VectorcraftApp {
+-            })
+-            .show(ui, |ui, _cx| {
+-                let Ok(mut app) = app.try_borrow_mut() else { return };
+-                let app: &mut VectorcraftApp = &mut app;
+-                app.canvas.windows.area = Some(ui.available_rect_before_wrap());
+-                let floats = crate::doc_windows::current_floats(app);
+-                // The current window's body is in its floating window, drawn after this pane: the pane's drop catcher
+-                // waits for it ([`crate::doc_windows::show`]).
+-                app.canvas.panes.drops = floats.then(Vec::new);
+-                if !canvas::tiled_area(app, ui) {
+-                    if floats {
+-                        let rect = ui.available_rect_before_wrap();
+-                        if let Some(w) = crate::doc_windows::tab_window(app)
+-                            && canvas::pane(app, ui, w, rect)
+-                        {
+-                            crate::doc_windows::show_window(app, w);
+-                        }
+-                    } else {
+-                        canvas::show(app, ui);
++            });
++        }
++        panel.show(ui, |ui, _cx| {
++            let Ok(mut app) = app.try_borrow_mut() else { return };
++            let app: &mut VectorcraftApp = &mut app;
++            app.canvas.windows.area = Some(ui.available_rect_before_wrap());
++            let floats = crate::doc_windows::current_floats(app);
++            // The current window's body is in its floating window, drawn after this pane: the pane's drop catcher
++            // waits for it ([`crate::doc_windows::show`]).
++            app.canvas.panes.drops = floats.then(Vec::new);
++            if !canvas::tiled_area(app, ui) {
++                if floats {
++                    let rect = ui.available_rect_before_wrap();
++                    if let Some(w) = crate::doc_windows::tab_window(app)
++                        && canvas::pane(app, ui, w, rect)
++                    {
++                        crate::doc_windows::show_window(app, w);
+                     }
++                } else {
++                    canvas::show(app, ui);
+                 }
+-                // Over the canvas inside the rulers, so the rulers and scroll bars stay uncovered.
+-                if !presenting
+-                    && !floats
+-                    && !menus::home_showing(app)
+-                    && let Some(view) = app.canvas_view()
+-                {
+-                    chrome::isolation_bar(app, ui, view.rect);
+-                    crate::language_packs::bar(app, ui, view.rect);
+-                }
+-            });
++            }
++            // Over the canvas inside the rulers, so the rulers and scroll bars stay uncovered.
++            if !presenting
++                && !floats
++                && !menus::home_showing(app)
++                && let Some(view) = app.canvas_view()
++            {
++                chrome::isolation_bar(app, ui, view.rect);
++                crate::language_packs::bar(app, ui, view.rect);
++            }
++        });
+     }
+ 
+     /// Lay out the whole window, once per pass. The guard confines a pass that carries injected
+@@ -838,10 +840,12 @@ impl VectorcraftApp {
          let mut control_bar_place = chrome::control_bar_place(&self.ui);
          // PLAN: assumed `chrome::window_title(&VectorcraftApp) -> String` (shell-01 A1 names the call, no row gives its signature; shell-w9).
          let window_title = chrome::window_title(self);
@@ -82,7 +151,7 @@ index 9e691cc..a0d4631 100644
                  |_| None,
                  |ui, _cx, app: &mut VectorcraftApp| {
                      chrome::control_bar(app, ui);
-@@ -849,14 +854,14 @@ impl VectorcraftApp {
+@@ -849,14 +853,14 @@ impl VectorcraftApp {
              )
              .options_place(Bind::bound(&mut control_bar_place))
              .status(
@@ -99,7 +168,7 @@ index 9e691cc..a0d4631 100644
                  |_| None,
                  |ui, _cx, app: &mut VectorcraftApp| {
                      chrome::hint_bar(app, ui);
-@@ -866,7 +871,11 @@ impl VectorcraftApp {
+@@ -866,7 +870,11 @@ impl VectorcraftApp {
              .screen_mode(Bind::given(given))
              .allow_reveal(!self.ui.presenting())
              .body(|ui, cx, app: &mut VectorcraftApp| {
@@ -1095,10 +1164,10 @@ index 0000000..883ee6e
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..1e08720
+index 0000000..2cd953b
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,178 @@
 +//! MOSS: Vector in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1143,23 +1212,17 @@ index 0000000..1e08720
 +        crate::quiet::SEEN.with_borrow(|s| s.get(id).copied())
 +    }
 +
-+    /// Presses it, and says what was under the pointer.
-+    fn press(&mut self, id: &str) -> String {
++    /// A press of the mouse on it: down, held a moment as a hand does, up.
++    fn press(&mut self, id: &str) {
 +        let pos = self.at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
 +        self.frame(vec![Event::PointerMoved(pos)]);
-+        let under: Vec<String> = self.ctx.viewport(|v| {
-+            let named = |id| v.prev_pass.widgets.info(id).and_then(|i| i.label.clone()).unwrap_or_default();
-+            v.hits.close.iter().map(|w| format!("{:?} {:?} {:?} {} {:?}", w.layer_id, w.interact_rect, w.sense, w.enabled, named(w.id))).collect()
-+        });
 +        for pressed in [true, false] {
 +            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
 +            if pressed {
-+                // Held a moment, as a hand does.
 +                self.frames(3);
 +            }
 +        }
 +        self.frames(4);
-+        format!("{id} at {pos:?}, over it:\n{}", under.join("\n"))
 +    }
 +
 +    fn ask(&mut self, what: &str) {
@@ -1235,15 +1298,14 @@ index 0000000..1e08720
 +        let mut p = Panel::new(1286.0);
 +        p.ask("left");
 +        assert!(parts::open().left && p.at("layers_close").is_some());
-+        let left = p.press("layers_close");
-+        let stayed = parts::open().left;
-+        parts::set_left(false);
++        p.press("layers_close");
++        assert!(!parts::open().left, "the layers close with their own button");
 +        p.ask("right");
 +        assert!(crate::quiet::shows("properties"));
 +        p.run("window.panel", json!({ "panel": "stroke" }));
 +        assert!(crate::quiet::shows("stroke") && !crate::quiet::shows("properties"), "a panel's command shows it on the card");
-+        let right = p.press("card_close");
-+        assert!(!stayed && !parts::open().right, "the layers stayed: {stayed}\n{left}\n{right}");
++        p.press("card_close");
++        assert!(!parts::open().right, "the options close with their own button");
 +    });
 +}
 +

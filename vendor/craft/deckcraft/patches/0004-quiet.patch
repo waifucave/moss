@@ -1241,10 +1241,10 @@ index 0000000..6a63e6b
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..9ea3d02
+index 0000000..970e3d6
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,158 @@
 +//! MOSS: Slides in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1324,6 +1324,20 @@ index 0000000..9ea3d02
 +        h.run_steps(3);
 +        assert!(has(&h, "Tabs"), "{tab} has no card");
 +    }
++}
++
++#[test]
++fn the_tabs_and_the_notes_close_with_their_own_button() {
++    let mut h = panel(1286.0);
++    crate::quiet::open_tab(h.state_mut(), "Insert");
++    h.run_steps(3);
++    assert!(has(&h, "Tabs"));
++    press(&mut h, "Close");
++    assert!(!has(&h, "Tabs"));
++    h.state_mut().ui.notes = true;
++    h.run_steps(3);
++    press(&mut h, "Close");
++    assert!(!h.state().ui.notes);
 +}
 +
 +#[test]
