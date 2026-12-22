@@ -405,8 +405,8 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Sixteen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(16);
+    // Seventeen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
+    expect(uploads).toBe(17);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -651,7 +651,7 @@ describe("the path-to-area map", () => {
     // the harness's stub, which the `core` area names itself: ci-changes.ts.)
     const OWN: Record<string, string[]> = {
       "packages/core": ["tree", "link", "adapters", "windows-fence"],
-      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
+      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "packages-installed", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
     };
     const missing: string[] = [];
     for (const [name, p] of pkgs) {

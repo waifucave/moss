@@ -196,7 +196,7 @@ describe("own: a lane's own checks", () => {
   const texts = (t: Record<string, string> = {}): ReadFile => (p) => t[p] ?? "export const x = 1;\n";
   const own = (files: string[], t: Record<string, string> = {}, more: { force?: string[]; units?: string[] } = {}) => planForOwn(files, { read: texts(t), ...more });
   const jobIds = (p: { jobs: Array<{ id: string }> }) => p.jobs.map((j) => j.id);
-  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "stock-ubuntu-26", "installers", "installers-windows", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
+  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "packages-installed", "stock-ubuntu-26", "installers", "installers-windows", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
 
   test("own: a core test file alone runs its own job and nothing that builds", () => {
     // The links' tests run in the core's Linux shards (every core file but the macOS ones) and in the link job (`bun test src/links`, over the sidecar).
@@ -206,8 +206,8 @@ describe("own: a lane's own checks", () => {
     for (const id of [...BUILDS, "macos", "link-windows", "cli-linux", "cli-windows", "scripts", "workspaces-pr"]) expect([id, jobIds(p).includes(id)]).toEqual([id, false]);
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
-    // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034).
-    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(49);
+    // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034); 51 since the packages are installed in a job of their own.
+    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(51);
     // A core test with no other home: the Linux shards alone.
     expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux", "core-linux-old-bwrap"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).

@@ -328,8 +328,9 @@ export function checkPackage(format: "deb" | "rpm", listing: string, scripts: st
   return problems;
 }
 
+/** `XZ_DEFAULTS`: a deb is packed by `xz` on every processor, as the rpm already is (on one it takes a quarter of an hour with the local model in it). */
 function run(cmd: string[], cwd: string): { status: number; stdout: string } {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env } });
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { XZ_DEFAULTS: "-T0", ...process.env } });
   if (r.error !== undefined) return { status: 127, stdout: `${r.error.message}` };
   return { status: r.status ?? 1, stdout: `${r.stdout ?? ""}${r.status === 0 ? "" : r.stderr ?? ""}` };
 }
