@@ -888,6 +888,13 @@
   --cl-conv-ui-ink: light-dark(#000000, #000000);
 }
 
+/* The neutral bot's: a face brings it, a card can't name it. */
+.cl-conv-ui[data-accent="ink"],
+.cl-conv-ui [data-accent="ink"] {
+  --cl-conv-ui-accent: light-dark(#141414, #FAFAFA);
+  --cl-conv-ui-ink: light-dark(#FFFFFF, #000000);
+}
+
 .cl-conv-ui__card {
   display: flex;
   flex-direction: column;

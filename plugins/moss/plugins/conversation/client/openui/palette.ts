@@ -7,12 +7,15 @@
 export const COLOUR_NAMES = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"] as const;
 export type ColourName = (typeof COLOUR_NAMES)[number];
 
+/** The bots' neutral colour, which flips with the appearance. A face can bring it; a program can't name it. */
+const NEUTRAL = "ink";
+
 /** Only a face supplied by the host can contribute a custom colour. The
  * program's own picks still go through the catalogue of ten names. */
-export type ReplyAccent = ColourName | `#${string}`;
+export type ReplyAccent = ColourName | typeof NEUTRAL | `#${string}`;
 export function faceAccent(face: { colorName: string; color: string }): ReplyAccent | undefined {
   return face.colorName === "custom" && /^#[a-f0-9]{6}$/i.test(face.color)
-    ? face.color as ReplyAccent : colourName(face.colorName);
+    ? face.color as ReplyAccent : face.colorName === NEUTRAL ? NEUTRAL : colourName(face.colorName);
 }
 
 /** A value as a colour name, or undefined when it is none of the ten (an unknown name falls back to the default). */
