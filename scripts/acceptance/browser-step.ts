@@ -136,11 +136,10 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
   };
   const noCards = (what: string, r: { cards: string[] }) => { if (r.cards.length > 0) fail(`${what} (looking) raised ${r.cards.length} card(s): ${r.cards.join("; ")}`); };
-  // 1. Open the fixture page in the session's own built-in tab. The first js call of the session raises
-  // the js tool's own one card ("may this bot use the browser"), pressed here with Always allow for real;
-  // from then on looking calls raise none, as the Browser tool's looking verbs did.
-  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`, { pressAlways: true });
-  if (opened.cards.length !== 1) fail(`open: the first js call raised ${opened.cards.length} card(s), expected exactly one (the js tool's own): ${opened.cards.join("; ") || "none"}`);
+  // 1. Open the fixture page in the session's own built-in tab. js has no card of its own: OpenSky asks app by app, and the
+  // built-in browser keeps its own rules, where looking asks nothing.
+  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`);
+  noCards("open", opened);
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
   const tabId = /TABID:(\S+)/.exec(opened.text)?.[1];
   if (tabId === undefined) fail(`open gave no tab id: ${opened.text.slice(0, 300)}`);
@@ -206,9 +205,10 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     return hit![1]!;
   };
   const ref = await buttonRef(fixture.url);
-  const first = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write(await fixtureTab.snapshot());`, { always: true });
+  // Always allow is pressed on the card itself.
+  const first = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write(await fixtureTab.snapshot());`, { pressAlways: true });
   if (first.isError) fail(`the first click: ${first.text.slice(0, 300)}`);
-  if (first.cards.length !== 1) fail(`the first click on a site raised ${first.cards.length} card(s), expected exactly one (the broker's per-site card; the js tool's own was answered at open): ${first.cards.join("; ") || "none"}`);
+  if (first.cards.length !== 1) fail(`the first click on a site raised ${first.cards.length} card(s), expected exactly one (the broker's per-site card): ${first.cards.join("; ") || "none"}`);
   const afterClick = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
   if (afterClick.isError || !/hello was clicked/.test(afterClick.text)) fail(`the first click did not reach the button: the page reads ${afterClick.text.slice(0, 300)}; the click said: ${first.text.slice(0, 200)}; the fixture's last requests: ${fixture.seen.slice(-6).map((r) => r.path).join(" ")}`);
   const again = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write("clicked again");`);

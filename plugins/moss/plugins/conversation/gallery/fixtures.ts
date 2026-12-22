@@ -227,6 +227,25 @@ export const AGENT_EDIT: ConversationItem[] = [
   }),
 ];
 
+export const APP_CARD = "card-app";
+export const TERMINAL_CARD = "card-terminal";
+export const MOUSE_CARD = "card-mouse";
+const APP_OPTIONS = [
+  { id: "always", kind: "approve" as const }, { id: "session", kind: "approve" as const, more: true as const },
+  { id: "once", kind: "approve" as const, more: true as const }, { id: "refuse", kind: "deny" as const, more: true as const },
+];
+
+/** Whether an app, and the mouse and keyboard, may be used: the small card, its other answers behind "More options". */
+export const APP_ACCESS: ConversationItem[] = [
+  approval(at(0, 16, 4), { cardId: APP_CARD, cardKind: "tool", access: "app", computer: "Studio", options: APP_OPTIONS }),
+];
+export const APP_ACCESS_KINDS: ConversationItem[] = [
+  approval(at(0, 16, 4), { cardId: TERMINAL_CARD, cardKind: "tool", access: "app", computer: "Studio", options: APP_OPTIONS }),
+  approval(at(0, 16, 5), { cardId: MOUSE_CARD, cardKind: "tool", access: "foreground", computer: "Studio", options: APP_OPTIONS }),
+];
+/** A made-up app's icon (a page with lines), 64 px. */
+export const APP_ICON = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg==";
+
 export const CONFIRM_CARD = "card-confirm";
 export const ELICITATION_CARD = "card-elicitation";
 
@@ -256,6 +275,11 @@ export const APPROVAL_STATES: ConversationItem[] = [
   note(at(0, 16, 22), "The Nightly backup routine needs your OK:", { tone: "info" }),
   approval(at(0, 16, 22), { cardId: "card-routine", computer: "Studio", expiresAt: at(0, 16, 32) }),
 ];
+
+/** What the stand-in runtime knows of the cards that ask about an app: the kind and the icon the system gave. */
+export const ACCESS_CARDS: Record<string, { kind: "app" | "foreground"; icon?: string }> = {
+  [APP_CARD]: { kind: "app", icon: APP_ICON }, [TERMINAL_CARD]: { kind: "app" }, [MOUSE_CARD]: { kind: "foreground" },
+};
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
   [APPROVAL_PENDING_CARD]: {
@@ -307,6 +331,9 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
   "card-withdrawn": { title: "Run a command on Laptop" },
   "card-migrate": { title: "Run a command on Studio" },
   "card-cancelled": { title: "Read the shared calendar" },
+  [APP_CARD]: { title: "Allow Alpha to use Notebook?", summary: "Allow Alpha to use Notebook?" },
+  [TERMINAL_CARD]: { title: "Allow Alpha to use Shell?", summary: "Allow Alpha to use Shell?", reason: "This app can run commands." },
+  [MOUSE_CARD]: { title: "Allow Alpha to use your mouse and keyboard?", summary: "Allow Alpha to use your mouse and keyboard?" },
   [CONFIRM_CARD]: {
     title: "A plugin asks",
     source: "Tarot panel · tarot-panel · from the plugin index",

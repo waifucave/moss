@@ -808,6 +808,61 @@
         "additionalProperties": false
       }
     },
+    "settings.icon": {
+      "doc": "The icon of the app an `opensky:<app id>` entry is about, from the environment that owns the entry. Kept out of the list and out of the cards; a client keeps what it read.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "computer",
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "png": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536,
+                "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "png"
+        ],
+        "additionalProperties": false
+      }
+    },
     "settings.set": {
       "doc": "Changes one setting on the environment that owns it, through the handler that owns the value. Refused at once when that environment is off or its MOSS is older, for an entry this caller may not change, and for a choice marked `confirm` without `confirmed: true` (but from the terminal on that environment).",
       "owner": "J",
@@ -1666,6 +1721,13 @@
                           "home-erase"
                         ]
                       },
+                      "access": {
+                        "type": "string",
+                        "enum": [
+                          "app",
+                          "foreground"
+                        ]
+                      },
                       "issuedAt": {
                         "type": "integer",
                         "minimum": 0,
@@ -1729,6 +1791,10 @@
                               "enum": [
                                 "always"
                               ]
+                            },
+                            "more": {
+                              "type": "boolean",
+                              "const": true
                             }
                           },
                           "required": [
@@ -1929,6 +1995,11 @@
                             }
                           ]
                         }
+                      },
+                      "accessRow": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
                       },
                       "children": {
                         "maxItems": 1025,
@@ -2243,6 +2314,13 @@
                         "home-erase"
                       ]
                     },
+                    "access": {
+                      "type": "string",
+                      "enum": [
+                        "app",
+                        "foreground"
+                      ]
+                    },
                     "issuedAt": {
                       "type": "integer",
                       "minimum": 0,
@@ -2306,6 +2384,10 @@
                             "enum": [
                               "always"
                             ]
+                          },
+                          "more": {
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [
@@ -2506,6 +2588,11 @@
                           }
                         ]
                       }
+                    },
+                    "accessRow": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
                     },
                     "children": {
                       "maxItems": 1025,
@@ -3176,6 +3263,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -3239,6 +3333,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -3439,6 +3537,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -3841,6 +3944,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -3904,6 +4014,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -4104,6 +4218,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -4500,6 +4619,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -4563,6 +4689,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -4763,6 +4893,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -5157,6 +5292,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -5220,6 +5362,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -5420,6 +5566,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -5815,6 +5966,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -5878,6 +6036,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -6078,6 +6240,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -6439,6 +6606,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -6502,6 +6676,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -6702,6 +6880,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -7063,6 +7246,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -7126,6 +7316,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -7326,6 +7520,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -7761,6 +7960,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -7824,6 +8030,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -8024,6 +8234,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -8421,6 +8636,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -8484,6 +8706,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -8684,6 +8910,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -9213,6 +9444,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -9276,6 +9514,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -9476,6 +9718,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -9901,6 +10148,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -9964,6 +10218,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -10164,6 +10422,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -10574,6 +10837,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -10637,6 +10907,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -10837,6 +11111,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -11208,6 +11487,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -11271,6 +11557,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -11471,6 +11761,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -11869,6 +12164,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -11932,6 +12234,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -12132,6 +12438,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -12486,6 +12797,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -12549,6 +12867,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -12749,6 +13071,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -13100,6 +13427,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -13163,6 +13497,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -13363,6 +13701,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -13720,6 +14063,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -13783,6 +14133,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -13983,6 +14337,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -14387,6 +14746,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -14450,6 +14816,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -14650,6 +15020,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -15243,6 +15618,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -15306,6 +15688,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -15506,6 +15892,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -16243,6 +16634,13 @@
                       "home-erase"
                     ]
                   },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "foreground"
+                    ]
+                  },
                   "issuedAt": {
                     "type": "integer",
                     "minimum": 0,
@@ -16306,6 +16704,10 @@
                           "enum": [
                             "always"
                           ]
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -16506,6 +16908,11 @@
                         }
                       ]
                     }
+                  },
+                  "accessRow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
                   },
                   "children": {
                     "maxItems": 1025,
@@ -16880,6 +17287,13 @@
                           "home-erase"
                         ]
                       },
+                      "access": {
+                        "type": "string",
+                        "enum": [
+                          "app",
+                          "foreground"
+                        ]
+                      },
                       "issuedAt": {
                         "type": "integer",
                         "minimum": 0,
@@ -16943,6 +17357,10 @@
                               "enum": [
                                 "always"
                               ]
+                            },
+                            "more": {
+                              "type": "boolean",
+                              "const": true
                             }
                           },
                           "required": [
@@ -17143,6 +17561,11 @@
                             }
                           ]
                         }
+                      },
+                      "accessRow": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
                       },
                       "children": {
                         "maxItems": 1025,

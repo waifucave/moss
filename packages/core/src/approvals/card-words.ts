@@ -23,6 +23,8 @@ export interface CardWords {
   labels?: Readonly<Record<string, string>>;
   /** Fields the sentence says in full. */
   said?: readonly string[];
+  /** The whole line for what the "always" answer keeps, on a card whose "always" is no saved rule (`Card.access`). */
+  always?: string;
   /** What the "always" answer lets happen, after "<who> may " and before "on <environment>" ("start OpenCode"). */
   may?: string;
 }
@@ -136,7 +138,8 @@ export function cardSay(i: CardWordsInput): CardSay {
   }
   const labels: Record<string, string> = {};
   for (const [name, v] of Object.entries(f)) if (v !== undefined) labels[name] = cap(labelOf(name, v, i), 80);
-  const always = i.card.options.some((o) => o.remember === "always") ? alwaysLine(i) : undefined;
-  if (always !== undefined) said.add("rule");
+  const rule = i.card.options.some((o) => o.remember === "always") ? alwaysLine(i) : undefined;
+  if (rule !== undefined) said.add("rule");
+  const always = i.words?.always !== undefined ? cap(i.words.always, 1000) : rule;
   return { ask: cap(shownCode(ask), 1000), labels, ...(always === undefined ? {} : { always: shownCode(always) }), said: [...said].filter((n) => (f as Record<string, unknown>)[n] !== undefined).sort() };
 }

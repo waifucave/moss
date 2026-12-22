@@ -53,7 +53,7 @@ enum CardReadable {
     /// The input keys a tool's call is read in first; the rest follow by name (JSON's own order is lost in decoding).
     static let keyOrder = ["file_path", "path", "command", "url", "query", "description", "old_string", "new_string", "content"]
     static let maxDepth = 12
-    static let cardKeys: Set<String> = ["id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say"]
+    static let cardKeys: Set<String> = ["id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say", "access", "accessRow"]
 
     /// A name from a program as words: `old_string` and `oldString` read "Old string".
     static func humanLabel(_ name: String) -> String {
@@ -169,7 +169,7 @@ enum CardReadable {
             }
             return more
         }
-        let answers = about(card["options"], ["id", "kind", "label", "remember"]), boxes = about(card["children"], ["id", "label", "checked"])
+        let answers = about(card["options"], ["id", "kind", "label", "remember", "more"]), boxes = about(card["children"], ["id", "label", "checked"])
         if !answers.isEmpty { out["answers"] = .object(answers) }
         if !boxes.isEmpty { out["boxes"] = .object(boxes) }
         return out

@@ -665,6 +665,10 @@ export function botApprovalCheck(
     /** Where the one line goes when a page's call runs with no card (the daemon's log). */
     log?: (line: string) => void;
     toolSetting?: (ctx: BotSessionContext, tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
+    /** Whether a plugin's tool here asks the person itself, app by app (`app-access.ts`): the call then needs no card of its own, at
+     *  any level (one question per app, never two for one act). Told the level the call is judged at, which its own questions
+     *  hold to: at read-only it only looks. The person's "Always block" for the tool still blocks it. */
+    askedPerApp?: (ctx: BotSessionContext, tool: string, input: Record<string, unknown>, level: Level | undefined) => boolean;
     /** Whether the conversation already saw a web address (`SeenUrls`): a fetch of one is contained, while the turn's
      *  budget (`fetchBudget`) holds. */
     seenUrl?: (ctx: BotSessionContext, url: string) => boolean;
@@ -995,11 +999,13 @@ export function botApprovalCheck(
     if (!builtin && !hostTools.has(tool)) {
       const set = opts.toolSetting?.(ctx, tool);
       if (set?.setting === "deny") return { behavior: "deny", message: set.message };
+      const perApp = opts.askedPerApp?.(ctx, tool, input, req.level ?? opts.levelOf?.(ctx.computer)) === true;
       if (set?.setting === "allow") {
         // The person's own setting for this tool runs a PAGE's call with no card too; so it is never invisible, one plain line.
         if (page !== undefined) opts.log?.(`mcp-apps: a page shown by ${plainOf(page.plugin).slice(0, 100)} ran ${plainOf(tool).slice(0, 200)} with no card (the tool is set to always allow in Settings)`);
         return { behavior: "allow", updatedInput: input };
       }
+      if (perApp && page === undefined) return { behavior: "allow", updatedInput: input };
     }
     // The file tools at accept edits write freely only where the bot's shell does (the owner's ruling, 2026-12-01; lane XC's
     // finding of 11-30): a path outside the shell's drawn write roots (`shellRoots`: at this level the home's ordinary

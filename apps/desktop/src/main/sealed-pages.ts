@@ -12,7 +12,7 @@
 
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { SIZE_SCRIPT, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
@@ -188,6 +188,11 @@ const COMMAND_FIT = `addEventListener("DOMContentLoaded", () => {
   new ResizeObserver(fit).observe(line);
   fit();
 });`;
+
+/** The one sealed frame a part places for a card that asks whether an app may be used: the icon, the question and its note. */
+export function accessFieldPage(input: { cardId: string; token: string; access: AccessCardSaid; icon?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
+  return page(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}`, "seal-summary", true, SIZE_SCRIPT);
+}
 
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
@@ -399,7 +404,10 @@ export function ownCardPage(input: {
   cardId: string; token: string; origin: string; issuedAt: number; expiresAt: number | null;
   fields: Readonly<Record<string, unknown>>;
   tokens?: Readonly<Record<string, TokenValue>>;
-  options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always" }[];
+  options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always"; more?: true }[];
+  /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
+  access?: AccessCardSaid;
+  icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
   summary?: CardSummary;
@@ -639,6 +647,18 @@ export function ownCardPage(input: {
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
+  // Whether an app may be used: its icon, the question, a line where there is something to know, "Always allow", and the other answers behind
+  // "More options" (a closed `details`: opening it starts the page's wait over, as "show everything" does).
+  if (input.access !== undefined) {
+    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
+    const { shown, more } = splitOptions(offered);
+    return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
+<main class="own own-access">
+<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
+<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}${shown.map((o) => button(o, false)).join("\n")}</div>
+<p class="state" data-state="waiting" role="status"></p></div>
+</main>`, "seal-own", true, script);
+  }
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
 <header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
 ${pairHtml ?? `${preview}\n${all}`}

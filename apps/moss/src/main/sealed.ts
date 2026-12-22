@@ -19,7 +19,7 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { CardSay, CHILDREN_OWN_CARD_ONLY, checkTicks, programCardAnswerSigningInput, type Program } from "@waifucave/moss-protocol";
+import { CardSay, CHILDREN_OWN_CARD_ONLY, checkTicks, programCardAnswerSigningInput, type Program, type AccessKind } from "@waifucave/moss-protocol";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
@@ -39,7 +39,10 @@ export interface SealedCard {
   expiresAt: number | null;
   hash: string;
   fields: Readonly<Record<string, unknown>>;
-  options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always" }[];
+  options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always"; more?: true }[];
+  /** A card that asks whether an app may be used here (protocol/src/access-card.ts), and the Settings row its icon is kept under. */
+  access?: AccessKind;
+  accessRow?: string;
   /** A plugin OK's (or a group card's) checkboxes, as the core sent them: drawn only on the app's own card page, where the person may change
    *  the ticks, and answered with exactly the ticked ids (`checkTicks`). */
   children?: readonly { id: string; label: unknown; checked: boolean }[];
@@ -150,6 +153,7 @@ export class SealedFrames {
       pluginId: c.pluginId, origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
       ...(Array.isArray(c.children) ? { children: c.children } : {}), ...sayOf(c.say),
+      ...(c.access === "app" || c.access === "foreground" ? { access: c.access } : {}), ...(typeof c.accessRow === "string" ? { accessRow: c.accessRow } : {}),
     });
   }
 
@@ -304,6 +308,13 @@ export class SealedFrames {
     if (card === undefined) return false;
     // A card with boxes is drawn only on the app's own card (a part's buttons carry no ticks): never "in place" in a part, so the own card stands.
     if ((card.children?.length ?? 0) > 0) return false;
+    // A card whose other answers are behind "More options" is in place when every answer it keeps in view shows.
+    const inView = card.options.filter((o) => o.more !== true);
+    if (inView.length > 0 && inView.length < card.options.length) {
+      const seen = new Set<string>();
+      for (const [t, ch] of this.channels) if (ch.cardId === cardId && this.visible.has(t) && !(windowId !== undefined && ch.windowId !== windowId)) seen.add(ch.element);
+      return inView.every((o) => seen.has(`button:${o.id}`));
+    }
     const approveIds = new Set(card.options.filter((o) => o.kind === "approve").map((o) => o.id));
     const denyIds = new Set(card.options.filter((o) => o.kind === "deny").map((o) => o.id));
     if (approveIds.size === 0 || denyIds.size === 0) return false;

@@ -78,6 +78,25 @@ export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
 }
 
+/** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */
+export function appCardsAt(now: number): Card[] {
+  const ask = (bot: string, row: string, title: string, over: Record<string, unknown> = {}, note?: string): Card => sealedCard({
+    id: `card_${bot}_app`, kind: "tool", access: "app", accessRow: row, computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+    fields: { title: { type: "text", text: title }, computer: { type: "text", text: "Studio" }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) },
+    options: [
+      { id: "always", kind: "approve", label: "Always allow" }, { id: "session", kind: "approve", label: "Allow until MOSS restarts", more: true },
+      { id: "once", kind: "approve", label: "Allow once", more: true }, { id: "refuse", kind: "deny", label: "Refuse", more: true },
+    ],
+    say: { ask: title, labels: { title: "Request", computer: "Environment", ...(note === undefined ? {} : { reason: "Good to know" }) }, always: "Always allow counts for all bots and agents.", said: ["computer", "title"] },
+    ...over,
+  } as Omit<Card, "hash">);
+  return [
+    ask("juniper", "opensky:com.example.notebook", "Allow Juniper to use Notebook?"),
+    ask("kite", "opensky:com.example.shell", "Allow Kite to use Shell?", {}, "This app can run commands."),
+    ask("cobalt", "opensky:foreground", "Allow Cobalt to use your mouse and keyboard?", { access: "foreground" }),
+  ];
+}
+
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
 /** Juniper's one card in the pictures of cards (`CardSet`): starting a coding agent, in the engine's words (`start`) and as an engine from
  *  before the words sent it (`start-old`), and a card of things no build has heard of (`invented`). */

@@ -42,6 +42,8 @@ public struct AppLaunch {
             case "startAgentOld": l.scenario = .startAgentOld
             case "startAgent": l.scenario = .startAgent
             case "inventedCard": l.scenario = .inventedCard
+            case "appAccess": l.scenario = .appAccess
+            case "appAccessAll": l.scenario = .appAccessAll
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
@@ -76,6 +78,7 @@ public struct AppLaunch {
         l.cycleDrawer = args.contains("-cycleDrawer")
         l.searchOpen = args.contains("-searchOpen")
         l.reconnecting = args.contains("-reconnecting")
+        l.moreOptions = args.contains("-moreOptions")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
         if let i = args.firstIndex(of: "-environmentScreen"), i + 1 < args.count { l.environmentScreen = args[i + 1] }
@@ -120,6 +123,8 @@ public struct AppLaunch {
     /// The fake's link drops once the screen is drawn and the computer doesn't answer yet: the "Reconnecting…" line stays (for
     /// its picture).
     public var reconnecting = false
+    /// A card about an app starts with its other answers shown.
+    public var moreOptions = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
@@ -452,6 +457,7 @@ public struct MossRoot: View {
         }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
+        .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)
@@ -888,6 +894,7 @@ public struct MossCodeRoot: View {
         }
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
+        .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)

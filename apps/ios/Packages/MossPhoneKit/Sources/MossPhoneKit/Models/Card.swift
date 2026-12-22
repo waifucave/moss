@@ -27,9 +27,11 @@ public struct CardOption: Hashable, Identifiable, Sendable {
     public var kind: Kind
     public var label: String
     public var rememberAlways: Bool
+    /// Behind the card's "More options".
+    public var more: Bool
 
-    public init(id: String, kind: Kind, label: String, rememberAlways: Bool = false) {
-        self.id = id; self.kind = kind; self.label = label; self.rememberAlways = rememberAlways
+    public init(id: String, kind: Kind, label: String, rememberAlways: Bool = false, more: Bool = false) {
+        self.id = id; self.kind = kind; self.label = label; self.rememberAlways = rememberAlways; self.more = more
     }
 }
 
@@ -54,6 +56,10 @@ public struct Card: Identifiable, Hashable, Sendable {
     public var children: [Child]?
     /// The card in the engine's own words (`Card.say`), when it sent them.
     public var say: Say?
+    /// The card asks whether an app ("app"), or the person's mouse and keyboard ("foreground"), may be used, and the app's row in Settings
+    /// (`AccessCard`).
+    public var access: String?
+    public var accessRow: String?
     /// Something of the card that couldn't be read at all, said in a few words; the card then can't be approved.
     public var unreadable: String?
 
@@ -120,7 +126,7 @@ public struct Card: Identifiable, Hashable, Sendable {
             guard let oid = x["id"]?.string, !oid.isEmpty else { unreadable = "One of its answers came without a name."; continue }
             let kind: CardOption.Kind
             switch x["kind"]?.string { case "approve": kind = .approve; case "deny": kind = .deny; case let k: kind = .other(k ?? "") }
-            options.append(.init(id: oid, kind: kind, label: clean(CardReadable.words(x["label"]) ?? CardReadable.humanLabel(oid)), rememberAlways: x["remember"]?.string == "always"))
+            options.append(.init(id: oid, kind: kind, label: clean(CardReadable.words(x["label"]) ?? CardReadable.humanLabel(oid)), rememberAlways: x["remember"]?.string == "always", more: x["more"] == .bool(true)))
         }
         var children: [Child] = []
         for x in o["children"]?.array ?? [] {
@@ -135,6 +141,7 @@ public struct Card: Identifiable, Hashable, Sendable {
             if case .object(let l)? = s["labels"] { for (k, v) in l { if let t = CardReadable.words(v) { labels[k] = clean(t) } } }
             card.say = Say(ask: clean(ask), labels: labels, always: CardReadable.words(s["always"]).map(clean), said: Set((s["said"]?.array ?? []).compactMap(\.string)))
         }
+        card.access = o["access"]?.string; card.accessRow = o["accessRow"]?.string
         card.unreadable = unreadable
         return card
     }

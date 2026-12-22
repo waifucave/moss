@@ -23,6 +23,8 @@ public enum CardNote: Equatable, Sendable {
 @MainActor @Observable
 public final class CardsModel {
     let privateEntries: PrivateEntries
+    /// The icons of the apps its cards ask about.
+    public let icons: AppIcons
     public private(set) var cards: [Card] = []
     public private(set) var answering: Set<String> = []
     public private(set) var notes: [String: CardNote] = [:]
@@ -50,6 +52,7 @@ public final class CardsModel {
     public init(client: EngineClient, app: PhoneApp, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 settleWait: Duration = .milliseconds(1200)) {
         privateEntries = PrivateEntries(client: client)
+        icons = AppIcons(client: client)
         self.client = client; self.app = app; self.now = now; self.settleWait = settleWait
     }
     // MARK: What counts as on screen

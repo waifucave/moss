@@ -27,6 +27,9 @@ public struct CardView: View {
     var onBoxSeen: (String, String) -> Void = { _, _ in }
     /// The bot's own colour (`CardPalette`), which its card's approvals wear as its other cards do; nil: the plain one.
     var accent: String?
+    /// The app's own icon, on a card about an app, and asking for it (`AppIcons`).
+    var icon: Data?
+    var wantIcon: () async -> Void = {}
     /// "Show everything": the fields the sentence already says, and a title it stands for.
     @State private var everything = false
     @Environment(\.nowMs) private var nowOverride
@@ -51,10 +54,26 @@ public struct CardView: View {
         self.onTick = { model.toggle($0, of: card) }
         self.onBoxSeen = { model.boxSeen($0, of: card, on: $1) }
         self.accent = accent
+        self.icon = model.icons.icon(card.computer, card.accessRow)
+        self.wantIcon = { await model.icons.want(card.computer, card.accessRow) }
     }
     private var unopened: Int { card.cutFields.subtracting(opened).count }
 
     public var body: some View {
+        Group {
+            if let about = card.about {
+                AccessCard(card: card, about: about, icon: icon, busy: busy, note: note, ready: ready, waitReason: waitReason, onSighted: onSighted, onAnswer: onAnswer, onSettle: onSettle, accent: accent)
+                    .task(id: card.id) { await wantIcon() }
+            } else { whole }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
+        // A settled card keeps its full contrast: its note says it is settled (a faded card failed the contrast audit).
+        .accessibilityElement(children: .contain)
+    }
+
+    private var whole: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 // The heading counts as seen by its first line, wholly inside what the bars leave visible: what follows
@@ -94,11 +113,6 @@ public struct CardView: View {
                 answers
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
-        // A settled card keeps its full contrast: its note says it is settled (a faded card failed the contrast audit).
-        .accessibilityElement(children: .contain)
     }
 
     /// What "Show everything" adds: the fields the sentence says already, and the title it stands for.
@@ -373,7 +387,7 @@ public struct CardsScreen: View {
 }
 
 /// The look of one card button: filled for the one primary approval of a card that has two plain approvals, outlined otherwise.
-private struct CardButtonLook: ViewModifier {
+struct CardButtonLook: ViewModifier {
     let filled: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if filled { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }

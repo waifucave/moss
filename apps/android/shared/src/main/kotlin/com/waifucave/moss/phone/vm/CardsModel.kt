@@ -28,6 +28,9 @@ class CardsModel(
     /** A monotonic clock for the wait below (milliseconds); tests pass their own. */
     private val tick: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    /** The icons of the apps its cards ask about. */
+    val icons = AppIcons(client)
+
     /** The cards in arrival order. Every change goes through [show], which arms the cards that moved. */
     var cards by mutableStateOf<List<Card>>(emptyList())
         private set
