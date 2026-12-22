@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dir, "..");
 const raw = readFileSync(join(ROOT, "moss.json"), "utf8");
 const m = JSON.parse(raw) as {
   id: string; name: string; description: string; capabilities: string[];
-  downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root: string; title: string }>;
+  downloads: Record<string, { url: string; sha256: string; size: number; unpack: string; root?: string; title: string }>;
   contributes: { ui: { spot: string; id: string; key?: string; title?: string; icon?: string; component: string; extensions?: string[] }[]; mcpServers: Record<string, { type: string; readOnly: string[]; instructions: string }> };
 };
 
