@@ -10,7 +10,8 @@
     "windows-x64"
   ],
   "botCode": [
-    "runtime"
+    "runtime",
+    "launcher"
   ],
   "contributes": {
     "mcpServers": {
@@ -18,7 +19,7 @@
         "type": "stdio",
         "command": "bun",
         "args": [
-          "${plugin}/bin/opensky.mjs",
+          "${plugin}/launcher/opensky.mjs",
           "repl",
           "--host",
           "moss"

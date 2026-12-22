@@ -229,7 +229,13 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
     for (const prog of programs(m, unit.base, (rel) => existsSync(join(src, ...rel.split("/"))), problems)) {
       const arg = prog.args[prog.at]!;
       const prefixed = arg.startsWith("${plugin}/");
-      const r = await build(prefixed ? arg.slice("${plugin}/".length) : arg, prog.side);
+      const stripped = prefixed ? arg.slice("${plugin}/".length) : arg;
+      // A program file in a `botCode` folder ships as it is, like the rest of that folder (its
+      // computed loads are that runtime's own work, as `copiedScriptProblems` already allows): the
+      // argument stays exactly as the manifest wrote it.
+      const rel = `${unit.base}${stripped}`;
+      if (botCodeFolders(units).some((f) => rel === f || rel.startsWith(`${f}/`))) continue;
+      const r = await build(stripped, prog.side);
       if (r) prog.args[prog.at] = (prefixed ? "${plugin}/" : "") + r.rel.slice(unit.base.length);
     }
     if (o.bundled === true) m.built = true;

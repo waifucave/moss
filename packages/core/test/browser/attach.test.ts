@@ -143,6 +143,30 @@ describe("the built-in browser attach", () => {
     expect(shot).toMatchObject({ ok: true, result: { width: 1280, height: 800, mimeType: "image/png" } });
   });
 
+  test("one click is one act: one gate decision, made before its press is sent; scrolling only looks", async () => {
+    const acted: { action: string; act?: string }[] = [];
+    const w = await world(async (q) => {
+      if (q.action === "act") acted.push({ action: q.action, act: q.act });
+      return q.action === "act" && q.session === "s-luna" ? "Refused: the person declined it." : undefined;
+    });
+    const made = await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" });
+    const tab = made.result.tab as string;
+    for (const [type] of [["mouseMoved"], ["mousePressed"], ["mouseReleased"]] as const) {
+      const r = await w.send({ method: "cdp", session: "s-alpha", tab, act: 7, cdpMethod: "Input.dispatchMouseEvent", params: { type, x: 1, y: 2 } });
+      expect(r.ok).toBe(true);
+    }
+    expect(acted).toEqual([{ action: "act", act: "click" }]);
+    // A wheel is looking: it never reaches the act gate, even where acts are refused.
+    const wheel = await w.send({ method: "cdp", session: "s-luna", tab: (await w.send({ method: "create", session: "s-luna", url: "https://example.com/" })).result.tab, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mouseWheel", x: 1, y: 2, deltaY: 120 } });
+    expect(wheel.ok).toBe(true);
+    // A refused act is refused at its first request: nothing of it reaches the app.
+    const lunaTab = (await w.send({ method: "list", session: "s-luna" })).result.tabs[0].id as string;
+    const before = w.app.commands.length;
+    const refused = await w.send({ method: "cdp", session: "s-luna", tab: lunaTab, act: 3, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 1, y: 2 } });
+    expect(refused.ok).toBe(false);
+    expect(w.app.commands.length).toBe(before);
+  });
+
   test("a request with no session is refused", async () => {
     const w = await world();
     const refused = await w.send({ method: "create", url: "https://example.com/" });

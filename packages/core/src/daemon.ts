@@ -144,7 +144,8 @@ import { drainPrivateWrites, privateWritesInFlight } from "./secrets/private-fil
 import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, type DaemonLinksInput } from "./ipc/device-links";
 import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
-import { botApprovalCheck, botPathsJudge, botToolRequest, browserRuleKey, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
+import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
+import { makeBrowserAttachGate } from "./approvals/browser-attach-gate";
 import { deferredCommands, type ApprovedRuns, type DeferredCommands } from "./bots/deferred-commands";
 import { APPROVED_RUN_MAX_MS, approvedRunFence, approvedRunner } from "./bots/approved-run";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
@@ -6521,30 +6522,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // still decides here. Off (or blocked) refuses every attach request; ask raises the same
           // per-site card its acting verbs raised, under the same rule key, so a kept answer carries
           // over; always lets it through. The broker's level decides the rest, as it did for the tool.
-          attachGate: async ({ session, bot, action, host }) => {
-            const setting = toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "Browser", (server, name) => toolSettings.availabilityOf(server, name));
-            if (setting?.setting === "deny") return setting.message;
-            if (action !== "act" || setting?.setting === "allow") return undefined;
-            const broker = daemonParts?.broker;
-            if (broker === undefined) return undefined;
-            const computer = computerNameFor(defaultDeviceName(hostname())) || "Computer";
-            const decision = await broker.request({
-              kind: "tool", session, ...(bot !== undefined ? { bot } : {}), origin: bot === undefined ? "user" : "bot",
-              computers: [computer], effect: "screen", toolPlugin: "moss/browser",
-              ruleKey: browserRuleKey("Browser", "moss/browser", host ?? ""),
-              fields: {
-                title: { type: "text", text: "Click and type in the browser?" },
-                what: { type: "code", code: (host === undefined ? "Browser: click and type in its browser tab" : `Browser: click and type on ${host}`).toWellFormed() },
-                computer: { type: "code", code: computer.toWellFormed() },
-              },
-            });
-            if (decision.allowed) return undefined;
-            const why = decision.by === "level" ? "this environment's level doesn't allow click and type in the browser"
-              : decision.by === "expired" ? "no one answered its card in time"
-              : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped"
-              : "the person declined it";
-            return `Refused: click and type ${host === undefined ? "in the browser tab" : `on ${host}`} was refused (${why}).`;
-          },
+          attachGate: makeBrowserAttachGate({
+            broker: () => daemonParts?.broker,
+            setting: () => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "Browser", (server, name) => toolSettings.availabilityOf(server, name)),
+            levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
+            computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
+            scratch: mossHome,
+          }),
           dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),
         },

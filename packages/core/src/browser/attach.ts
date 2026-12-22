@@ -5,6 +5,7 @@
 // tabs over it. Same service, so everything the Browser tool had comes with it: the panel's live view
 // and take-over, the phone's watching and taking over, tabs on other environments, a bot's own
 // sign-ins (its partition), and the hand-back.
+import { existsSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { checkDangerousDomain, dangerousDomainRefusal } from "../agent/tools/page-core";
 import { BrowserError } from "./policy";
@@ -19,6 +20,8 @@ export interface BrowserAttachQuery {
   bot?: string;
   action: "use" | "act" | "navigate";
   host?: string;
+  /** The act in words, for an `act` card ("click", "type", "press a key"). */
+  act?: string;
 }
 export type BrowserAttachGate = (q: BrowserAttachQuery) => Promise<string | undefined>;
 
@@ -80,10 +83,43 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
     return { caller, owner, ...(bot !== undefined ? { bot } : {}) };
   };
 
-  const gate = async (session: string, bot: string | undefined, action: BrowserAttachQuery["action"], host?: string): Promise<void> => {
+  const gate = async (session: string, bot: string | undefined, action: BrowserAttachQuery["action"], host?: string, act?: string): Promise<void> => {
     if (deps.gate === undefined) return;
-    const refusal = await deps.gate({ session, ...(bot !== undefined ? { bot } : {}), action, ...(host !== undefined ? { host } : {}) });
+    const refusal = await deps.gate({ session, ...(bot !== undefined ? { bot } : {}), action, ...(host !== undefined ? { host } : {}), ...(act !== undefined ? { act } : {}) });
     if (refusal !== undefined) throw new BrowserError("not_yours", refusal);
+  };
+
+  // One act of the model is at most one card, decided before anything of it is sent: the client tags
+  // every DevTools request of one click/type/press with the same act number, and the gate's answer
+  // for that act is kept here (a mover, a press and a release are one act, never three cards; a
+  // refusal at its first request means its press is never sent, so no button is left down).
+  const actsSeen = new Map<string, { refusal: string | undefined; at: number }>();
+  const gateAct = async (session: string, bot: string | undefined, host: string | undefined, actId: number | undefined, actWord: string): Promise<void> => {
+    if (deps.gate === undefined) return;
+    if (actId === undefined) {
+      await gate(session, bot, "act", host, actWord);
+      return;
+    }
+    const key = `${session}\0${actId}`;
+    const now = Date.now();
+    for (const [seenKey, seen] of actsSeen) {
+      if (now - seen.at > 60_000 || actsSeen.size > 512) actsSeen.delete(seenKey);
+      else break;
+    }
+    const cached = actsSeen.get(key);
+    if (cached !== undefined) {
+      if (cached.refusal !== undefined) throw new BrowserError("not_yours", cached.refusal);
+      return;
+    }
+    let refusal: string | undefined;
+    try {
+      await gate(session, bot, "act", host, actWord);
+    } catch (e) {
+      refusal = e instanceof Error ? e.message : String(e);
+      actsSeen.set(key, { refusal, at: now });
+      throw e;
+    }
+    actsSeen.set(key, { refusal, at: now });
   };
 
   const dangerous = (url: string): void => {
@@ -225,8 +261,17 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
           throw new BrowserError("method_refused", `${cdpMethod || "that call"} isn't one the built-in browser attach passes; it passes only keyboard and pointer input.`);
         }
         const view = ownView(caller, owner, tabId ?? "");
-        await gate(session, bot, "act", hostOf(view.url));
         const params = typeof req.params === "object" && req.params !== null ? req.params as Record<string, unknown> : undefined;
+        const actId = typeof req.act === "number" ? req.act : undefined;
+        // Scrolling and hovering only look (the old tool's scroll was free of cards at every level);
+        // a wheel or a bare move is never an act. Everything else input-shaped is, grouped by act.
+        const looking = cdpMethod === "Input.dispatchMouseEvent" && (params?.type === "mouseWheel" || params?.type === "mouseMoved") && actId === undefined;
+        if (!looking) {
+          const actWord = cdpMethod === "Input.insertText" ? "type"
+            : cdpMethod === "Input.dispatchKeyEvent" ? "press a key"
+            : "click";
+          await gateAct(session, bot, hostOf(view.url), actId, actWord);
+        }
         await svc().cdp(caller, tabId ?? "", cdpMethod, params);
         return { tab: facts(view) };
       }
@@ -272,8 +317,13 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
   const loop = async (): Promise<void> => {
     while (!closed) {
       let served = false;
+      let attempted = false;
       for (const candidate of deps.socketPaths) {
         if (closed) return;
+        // No plugin listening here costs a stat, not a connection attempt a second: only a socket
+        // that is there is connected to (on Windows the pipe's refusal is the only signal there is).
+        if (process.platform !== "win32" && !existsSync(candidate)) continue;
+        attempted = true;
         const target = process.platform === "win32" ? builtinPipeName(candidate) : candidate;
         const conn: Socket | undefined = await new Promise((resolve) => {
           const attempt = connect(target);
@@ -286,7 +336,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         await new Promise<void>((resolve) => conn.once("close", () => resolve()));
         break;
       }
-      if (!closed) await sleep(served ? 250 : retryMs);
+      if (!closed) await sleep(served ? 250 : attempted ? retryMs : retryMs * 5);
     }
   };
   void loop();

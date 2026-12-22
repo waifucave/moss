@@ -30,15 +30,16 @@ describe("moss.json", () => {
   test("one stdio server, run by bun, in browser-only MOSS mode, given its sockets in its data folder", () => {
     expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["opensky"]);
     const s = manifest.contributes.mcpServers.opensky;
-    expect([s.type, s.command, s.args]).toEqual(["stdio", "bun", ["${plugin}/bin/opensky.mjs", "repl", "--host", "moss"]]);
+    expect([s.type, s.command, s.args]).toEqual(["stdio", "bun", ["${plugin}/launcher/opensky.mjs", "repl", "--host", "moss"]]);
     expect(s.env).toEqual({
       OPENSKY_HOST: "moss",
       OPENSKY_BROWSER_ONLY: "1",
       OPENSKY_BROWSER_SOCKET: "${data}/browser.sock",
       OPENSKY_BUILTIN_SOCKET: "${data}/builtin.sock",
     });
-    const launcher = readFileSync(join(root, "bin", "opensky.mjs"), "utf8");
+    const launcher = readFileSync(join(root, "launcher", "opensky.mjs"), "utf8");
     expect(launcher).toContain('runtime", "src", "cli.mjs"');
+    expect(launcher).not.toContain("Bun.spawn");
     expect(runtimeFetch().include).toContain("src");
   });
 
@@ -60,7 +61,7 @@ describe("the build file and the pin", () => {
     expect(archiveCommit(decl.url).commit).toMatch(/^[0-9a-f]{40}$/);
     expect(decl.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE"], ["src/browser/playwright-launch.mjs"]]);
-    expect(manifest.botCode).toEqual(["runtime"]);
+    expect(manifest.botCode).toEqual(["runtime", "launcher"]);
   });
 
   test("runtime/ is never committed", () => {
