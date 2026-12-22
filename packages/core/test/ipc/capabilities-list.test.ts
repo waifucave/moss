@@ -183,9 +183,11 @@ describe("capabilities.list", () => {
     expect(spawn.exposure).toEqual({ code: false, dispatch: true, chat: false });
     expect(spawn.plainName).toBe("SpawnSession");
     expect(spawn.deferred).toBeUndefined();
-    // …and `Browser` starts deferred in every mode it is offered; office is code-only.
-    const browser = result.result.capabilities.find((x: any) => x.key === "browser").tools[0];
-    expect(browser).toMatchObject({ name: "mcp__moss__browser__browser", plainName: "Browser", deferred: ["code", "dispatch", "chat"] });
+    // …and `Computer` starts deferred in every mode it is offered; office is code-only.
+    const computer = result.result.capabilities.find((x: any) => x.key === "computer").tools[0];
+    expect(computer).toMatchObject({ name: "mcp__moss__computer__computer", plainName: "Computer", deferred: ["code", "dispatch"] });
+    // The Browser tool's capability is gone with the tool: it is never listed.
+    expect(result.result.capabilities.some((x: any) => x.key === "browser")).toBe(false);
     const docs = result.result.capabilities.find((x: any) => x.key === "office").tools.find((t: any) => t.name === "mcp__moss__office__docs");
     expect(docs.exposure).toEqual({ code: true, dispatch: false, chat: false });
     expect(result.result.capabilities.some((x: any) => x.key === "research")).toBe(false);
@@ -200,8 +202,8 @@ describe("capabilities.list", () => {
     await c.hello(harnessToken, "cli");
     const result = await c.request(METHODS.capabilitiesList, {});
     expect(result.error).toBeUndefined();
-    const browser = result.result.capabilities.find((x: any) => x.key === "browser").tools[0];
-    expect(browser.deferred).toEqual(["dispatch"]);
+    const computer = result.result.capabilities.find((x: any) => x.key === "computer").tools[0];
+    expect(computer.deferred).toEqual(["dispatch"]);
     // Office is code-only, so on this default nothing defers it at all — the field is absent.
     const docs = result.result.capabilities.find((x: any) => x.key === "office").tools.find((t: any) => t.name === "mcp__moss__office__docs");
     expect(docs.deferred).toBeUndefined();

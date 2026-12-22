@@ -35,7 +35,8 @@ import { appendFileSync, existsSync, readFileSync, renameSync, statSync, writeFi
 import { join } from "node:path";
 const cfgPath = process.env.FAKE_YTDLP_CFG, logPath = process.env.FAKE_YTDLP_LOG;
 const args = process.argv.slice(2);
-const live = () => JSON.parse(readFileSync(cfgPath, "utf8"));
+// The test writes the config again while this runs: a read that falls into that write sees half a file, and is made again.
+const live = () => { for (let i = 0; ; i++) { try { return JSON.parse(readFileSync(cfgPath, "utf8")); } catch (e) { if (i >= 100) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } } };
 const cfg = live();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const jarAt = args.indexOf("--cookies") >= 0 ? args[args.indexOf("--cookies") + 1] : null;
