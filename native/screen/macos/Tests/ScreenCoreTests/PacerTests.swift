@@ -128,7 +128,7 @@ final class PacerTests: XCTestCase {
         XCTAssertEqual(p.dropped, 0)
     }
 
-    func testMoreGoOutAtOnceWhileTheAcksStayQuickAndFewerWhenTheyComeLate() {
+    func testMoreGoOutAtOnceWhileTheAcksStayQuick() {
         let p = Pacer(window: 8, maxKbps: 6000)
         _ = p.onFrame(timestampUs: 0, key: true, nowMs: 0)
         _ = p.onAck(timestampUs: 0, needKeyframe: false, nowMs: 100)
@@ -143,15 +143,6 @@ final class PacerTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(p.limit, 6)
         XCTAssertEqual(p.lowered, 0)
-        let wide = p.limit
-        // The same link with a queue on it: the acks take 300 ms.
-        while t < 4000 {
-            while let f = out.first, t - f.ms >= 300 { _ = p.onAck(timestampUs: f.ts, needKeyframe: false, nowMs: t); out.removeFirst() }
-            if p.gate(nowMs: t).send { _ = p.onFrame(timestampUs: ts, key: false, nowMs: t); out.append((ts, t)); ts += 1 }
-            t += 16
-        }
-        XCTAssertLessThan(p.limit, wide)
-        XCTAssertLessThan(p.kbps, 6000)
         XCTAssertEqual(p.dropped, 0)
     }
 
@@ -198,5 +189,46 @@ final class PacerTests: XCTestCase {
             t += 100
         }
         XCTAssertGreaterThan(p.kbps, 3000)
+    }
+
+    /// A stream of `bytes` a picture at 60 a second over a link of `linkKbps` and `wayMs` there and back, for `seconds`; what came of it.
+    private func overALink(_ p: Pacer, linkKbps: Double, wayMs: Double, seconds: Double, from start: Double, ts first: Int64) -> (sent: Int, worst: Double) {
+        var out: [(ts: Int64, sent: Double, back: Double)] = []
+        var free = start, t = start, ts = first, sent = 0, worst = 0.0
+        while t < start + seconds * 1000 {
+            while let f = out.first, f.back <= t { _ = p.onAck(timestampUs: f.ts, needKeyframe: false, nowMs: f.back); if t > start + 3000 { worst = max(worst, f.back - f.sent) }; out.removeFirst() }
+            if p.gate(nowMs: t).send {
+                let bytes = p.kbps * 1000 / 8 / 60
+                p.onBytes(bytes, nowMs: t)
+                if p.onFrame(timestampUs: ts, key: ts == 0, nowMs: t).send {
+                    free = max(free, t) + Double(bytes) * 8 / linkKbps
+                    out.append((ts, t, free + wayMs)); sent += 1
+                }
+                ts += 1
+            }
+            t += 1000.0 / 60
+        }
+        return (sent, worst)
+    }
+
+    func testTheBitrateFollowsWhatTheLinkCarries() {
+        let p = Pacer(window: 8, maxKbps: 20_000, startKbps: 6000)
+        let r = overALink(p, linkKbps: 1500, wayMs: 60, seconds: 20, from: 0, ts: 0)
+        XCTAssertGreaterThan(p.kbps, 600)
+        XCTAssertLessThan(p.kbps, 2200)
+        XCTAssertGreaterThan(r.sent, 20 * 20)
+        XCTAssertLessThan(r.worst, 400)
+        XCTAssertEqual(p.dropped, 0)
+    }
+
+    func testAFarViewerOnAWideLinkKeepsTheBitrate() {
+        let p = Pacer(window: 8, maxKbps: 6000)
+        _ = overALink(p, linkKbps: 100_000, wayMs: 5, seconds: 5, from: 0, ts: 0)
+        XCTAssertEqual(p.kbps, 6000)
+        // The same stream, now a quarter of a second away.
+        let r = overALink(p, linkKbps: 100_000, wayMs: 250, seconds: 10, from: 5000, ts: 10_000)
+        XCTAssertEqual(p.kbps, 6000)
+        XCTAssertGreaterThan(p.limit, 6)
+        XCTAssertGreaterThan(r.sent, 150)
     }
 }

@@ -24,6 +24,12 @@ const key = (ts: bigint, data = [1, 2, 3]) => frame(2, 1, ts, new Uint8Array(dat
 const delta = (ts: bigint) => frame(2, 0, ts, new Uint8Array([9]));
 const ended = (reason: string, message?: string) => frame(3, 0, 0n, json({ reason, ...(message !== undefined ? { message } : {}) }));
 
+/** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
+const framesOf = (b: Uint8Array): Uint8Array[] => {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < b.length;) { const end = at + 16 + new DataView(b.buffer, b.byteOffset + at, 16).getUint32(12); out.push(b.slice(at, end)); at = end; }
+  return out;
+};
 /** An ack read back: its timestamp and whether it asked for a keyframe. */
 function readAck(b: Uint8Array): { ts: bigint; key: boolean } {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -59,7 +65,7 @@ function rig(over: Partial<ViewerOptions> = {}, decodeImage?: Decoders["decodeIm
   };
   const viewer = new ScreenViewer({
     display: { width: 1440, height: 900 }, window: 2, moveEveryMs: 0, decoders,
-    send: (b) => { sent.push(b); },
+    send: (b) => { sent.push(...framesOf(b)); },
     stop: () => { stops++; },
     draw: (p) => { drawn.push(p); },
     onState: (s) => states.push(s),
@@ -591,5 +597,25 @@ describe("the pointer", () => {
     r.viewer.feed(cursor(55, 60));
     expect(seen.at(-1)).toMatchObject({ x: 55, y: 60 });
     await r.viewer.close();
+  });
+});
+
+describe("the uplink", () => {
+  test("what gathers while a send is under way goes together in the next one, in order", async () => {
+    const sends: number[][] = [];
+    let go: () => void = () => {};
+    const r = rig({ send: (b) => { sends.push(framesOf(b).map((f) => f[1]!)); return new Promise<void>((d) => { go = d; }); } });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.decoder().output();
+    await new Promise((d) => setTimeout(d, 0));
+    r.viewer.feed(delta(2n)); r.decoder().output();
+    r.viewer.feed(delta(3n)); r.decoder().output();
+    r.viewer.down(0, 5, 5);
+    await new Promise((d) => setTimeout(d, 0));
+    expect(sends).toEqual([[4]]);
+    go();
+    await new Promise((d) => setTimeout(d, 0));
+    expect(sends).toEqual([[4], [4, 4, 6]]);
+    go();
   });
 });

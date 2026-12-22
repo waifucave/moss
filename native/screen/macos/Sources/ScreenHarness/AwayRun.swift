@@ -3,8 +3,7 @@ import CoreVideo
 import ScreenCore
 
 /// What a person who watches this Mac from elsewhere has when nobody is at it (`screen-harness away`, a runner only): the display asleep, before a
-/// watch and during one, and the screen locked, where they see the lock screen and type the account's password on it, as they would at the
-/// Mac. SCREEN_AWAY_PASSWORD is the throwaway password the job gave the runner's account; without it the last part is left out.
+/// watch and during one, and the screen locked. The pictures are printed into the log for a reader.
 enum AwayRun {
     static func row(_ k: String, _ v: Any) { Harness.row("away_\(k)", "\(v)") }
 
@@ -37,6 +36,10 @@ enum AwayRun {
 
         Watchdog.enter("away: the screen locked during the watch", seconds: 90)
         let open = look(v)
+        show(v, "open")
+        // The card out of the way: what is seen is the lock screen's own.
+        Harness.onMain { card.window.orderOut(nil) }
+        usleep(500_000)
         lockScreen()
         let locked = waitUntil(8) { LoginSession.current().locked }
         row("locked", locked)
@@ -48,6 +51,7 @@ enum AwayRun {
         v.send(["op": "keyframe"])
         usleep(1_000_000)
         let shut = look(v)
+        show(v, "locked")
         row("picture_before", open)
         row("picture_locked", shut)
         row("helper_says_locked", v.freshStats()?["locked"] as? Bool ?? false)
@@ -59,17 +63,16 @@ enum AwayRun {
         start(v)
         usleep(2_000_000)
         row("a_watch_begun_while_locked_shows", look(v))
+        show(v, "begun-locked")
 
-        if locked, let password = ProcessInfo.processInfo.environment["SCREEN_AWAY_PASSWORD"], !password.isEmpty {
-            Watchdog.enter("away: the person types the password", seconds: 60)
+        if locked {
+            // Three characters typed on it, not entered: the picture shows whether they reach its field.
             v.send(["op": "input", "kind": "keyDown", "code": 49]); v.send(["op": "input", "kind": "keyUp", "code": 49])
             usleep(1_500_000)
-            for _ in 0..<8 { v.send(["op": "input", "kind": "keyDown", "code": 51]); v.send(["op": "input", "kind": "keyUp", "code": 51]) }
-            for c in password { v.send(["op": "input", "kind": "text", "text": String(c)]); usleep(60_000) }
-            v.send(["op": "input", "kind": "keyDown", "code": 36]); v.send(["op": "input", "kind": "keyUp", "code": 36])
-            let unlocked = waitUntil(12) { !LoginSession.current().locked }
-            row("the_password_typed_from_elsewhere_unlocks", unlocked)
-            if unlocked { check("and_the_desktop_is_seen_again", pictures(v, seconds: 4) > 5) }
+            for code in [0, 11, 8] { v.send(["op": "input", "kind": "keyDown", "code": code]); v.send(["op": "input", "kind": "keyUp", "code": code]); usleep(100_000) }
+            usleep(1_000_000)
+            show(v, "typed-on-it")
+            check("still_locked", LoginSession.current().locked)
         }
         row("helper_errors", v.errors.joined(separator: " | "))
         v.send(["op": "stop"])
@@ -129,6 +132,18 @@ enum AwayRun {
     struct Look: CustomStringConvertible {
         var mean = 0.0, spread = 0.0
         var description: String { String(format: "brightness %.0f, spread %.0f", mean, spread) }
+    }
+
+    /// The last picture, printed into the job's log for a reader (the runner's own screen: nothing of a person's).
+    private static func show(_ v: Viewer, _ name: String) {
+        v.lock.lock(); let pb = v.lastPicture; v.lock.unlock()
+        guard let pb = pb, let jpeg = StillEncoder.jpeg(pb, quality: 0.5) else { return }
+        let text = Data(jpeg).base64EncodedString()
+        print("@@BEGIN \(name).jpg \(jpeg.count)")
+        var at = text.startIndex
+        while at < text.endIndex { let to = text.index(at, offsetBy: 3000, limitedBy: text.endIndex) ?? text.endIndex; print("@@D \(text[at..<to])"); at = to }
+        print("@@END \(name).jpg")
+        fflush(stdout)
     }
 
     /// How bright the last picture is, and how much it varies: an empty one varies by nothing.

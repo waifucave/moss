@@ -73,7 +73,7 @@ export interface ViewerOptions {
   stills?: boolean;
   /** The kind of computer watched (`os` on its display list). A Windows or Linux one gets the viewer's ⌘ as its Ctrl; a missing one is a Mac. */
   os?: ScreenOs;
-  /** Writes bytes on the uplink; the viewer sends one frame at a time, in order. */
+  /** Writes bytes on the uplink: whole frames, in order, one call at a time. */
   send(bytes: Uint8Array): Promise<void> | void;
   /** Ends the session (`screen.remote.stop`), once, when the view goes away. */
   stop(): Promise<void> | void;
@@ -102,6 +102,8 @@ const DELAYS_KEPT = 7;
 const REPORT_FIRST_S = 5;
 const REPORT_EVERY_S = 30;
 const LAST_REPORT_MS = 250;
+/** The most bytes of frames sent together (a door's own piece is 32 KiB). */
+const SEND_MAX = 32 * 1024;
 const BUTTONS = ["left", "middle", "right"] as const;
 export type Button = (typeof BUTTONS)[number];
 
@@ -135,6 +137,7 @@ export class ScreenViewer {
   #closed = false;
   #stopped = false;
   #chain: Promise<void> = Promise.resolve();
+  readonly #pending: Uint8Array[] = [];
   // input
   readonly #buttons = new Map<Button, { x: number; y: number }>();
   readonly #keys = new Map<string, number>();
@@ -555,8 +558,20 @@ export class ScreenViewer {
     if (input.kind === "down" || input.kind === "keyDown" || input.kind === "wheel" || input.kind === "text") this.#markPress();
   }
 
+  /** Frames go in order, one send at a time; what gathers during one goes together in the next, so a press never waits behind a row of acks. */
   #write(bytes: Uint8Array): void {
-    this.#chain = this.#chain.then(() => this.#o.send(bytes)).catch(() => undefined);
+    this.#pending.push(bytes);
+    if (this.#pending.length > 1) return;
+    this.#chain = this.#chain.then(async () => {
+      while (this.#pending.length > 0) {
+        let n = 0, size = 0;
+        while (n < this.#pending.length && (n === 0 || size + this.#pending[n]!.byteLength <= SEND_MAX)) size += this.#pending[n++]!.byteLength;
+        const all = new Uint8Array(size);
+        let at = 0;
+        for (const f of this.#pending.splice(0, n)) { all.set(f, at); at += f.byteLength; }
+        try { await this.#o.send(all); } catch { /* the session's end says why */ }
+      }
+    });
   }
 
   /** Waits for what was sent so far (tests). */

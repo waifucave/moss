@@ -8,6 +8,13 @@ import { RELAY_NOTICE } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { SCREEN_RELAY_NOTICE } from "@waifucave/moss-protocol";
 import type { RemoteDisplay, RemoteScreenPort, RemoteWatch } from "../src/shared/remote-screen";
 
+/** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
+const framesOf = (b: Uint8Array): Uint8Array[] => {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < b.length;) { const end = at + 16 + new DataView(b.buffer, b.byteOffset + at, 16).getUint32(12); out.push(b.slice(at, end)); at = end; }
+  return out;
+};
+
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -42,7 +49,7 @@ function fakePort(opts: { displays?: RemoteDisplay[]; watch?: RemoteWatch; reaso
   const port: RemoteScreenPort = {
     displays: async (c) => { calls.push(`displays ${c}`); return { ok: true, displays: opts.displays ?? [DISPLAY], ...(opts.reason !== undefined ? { reason: opts.reason } : {}) }; },
     watch: async (c, d) => { calls.push(`watch ${c} ${d}`); return opts.watch ?? { ok: true, session: "sr_1", window: 2, relayed: false, stills: false }; },
-    write: async (_s, b) => { written.push(b); },
+    write: async (_s, b) => { written.push(...framesOf(b)); },
     consumed: (_s, n) => { consumed.push(n); },
     stop: async (s) => { calls.push(`stop ${s}`); },
     onData: (fn) => { data.add(fn); return () => data.delete(fn); },

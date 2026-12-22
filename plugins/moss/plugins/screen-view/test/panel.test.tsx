@@ -7,6 +7,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { ScreenPanel } from "../client/ScreenPanel";
 
+/** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
+const framesOf = (b: Uint8Array): Uint8Array[] => {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < b.length;) { const end = at + 16 + new DataView(b.buffer, b.byteOffset + at, 16).getUint32(12); out.push(b.slice(at, end)); at = end; }
+  return out;
+};
+
 afterEach(cleanup);
 const sleep = (ms = 10) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 
@@ -35,7 +42,7 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
         cancel: async () => { ended.reader = true; push(null); },
       }),
     }),
-    intoEngine: async () => ({ getWriter: () => ({ write: async (c: Uint8Array) => { written.push(c); }, close: async () => { ended.writer = true; } }) }),
+    intoEngine: async () => ({ getWriter: () => ({ write: async (c: Uint8Array) => { written.push(...framesOf(c)); }, close: async () => { ended.writer = true; } }) }),
   };
   const core = fakeCore({
     "screen.remote.displays": () => ({ displays: [DISPLAY] }),

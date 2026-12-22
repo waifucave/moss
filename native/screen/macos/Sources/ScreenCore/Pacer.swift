@@ -23,8 +23,9 @@ public struct PacerAction {
 ///
 /// `gate` is asked before a picture is encoded: with as many out as the link takes, the picture is not encoded at all, the newest one is
 /// encoded when an ack makes room, and nothing has to be thrown away or start again from a keyframe. How many may be out (`limit`, from 2 up to
-/// the window) follows the acks: it grows while pictures are held back and the acks are as quick as they have been, and falls, with
-/// the bitrate, when they come late (pictures queue on the way or at the viewer).
+/// the window) grows while pictures are held back and the acks are as quick as they have been. When they come late, the way is let run empty and
+/// one picture sent alone: a quick ack then means pictures were queueing, and fewer go out, at the bitrate the link was seen to carry; one that is
+/// still late means a longer way, which becomes the measure.
 /// Time is passed in (milliseconds), so it can be tested.
 public final class Pacer {
     /// The bitrate a stream starts at when its ceiling is higher: it grows from there as the acks allow.
@@ -48,12 +49,24 @@ public final class Pacer {
     /// How long the quickest ack stands before a newer one replaces it.
     public var floorMs = 10_000.0
 
-    /// `bulky`: a keyframe, or a picture sent while one was still out: its ack says nothing of a queue.
-    private var unacked: [(ts: Int64, sentMs: Double, bulky: Bool)] = []
+    /// `bulky`: a keyframe, or a picture sent behind one: its ack says nothing of a queue.
+    private typealias Sent = (ts: Int64, sentMs: Double, key: Bool, bulky: Bool, bytes: Int)
+    private var unacked: [Sent] = []
+    private var nextBytes = 0
+    /// What the link carried lately, in kilobits a second: the time between two acks is what the second picture took, when it was behind the first.
+    private var carried: [(ms: Double, kbps: Double)] = []
+    private static let tellingBytes = 3000
+    private static let carriedMs = 3000.0
     private var held = false
     private var late = 0
     private var floor: (now: Double, next: Double, sinceMs: Double)? = nil
-    private var used: (sinceMs: Double, bytes: Int, kbps: Double?)? = nil
+    /// The pictures since a moment, and the mean bytes of a picture in the second before it.
+    private var used: (sinceMs: Double, bytes: Int, count: Int, mean: Double?)? = nil
+    /// Pictures acknowledged one behind the other, and since when.
+    private var run: (sinceMs: Double, bytes: Int)? = nil
+    /// The way is let run empty after late acks (which took `late`); `alone` is the picture sent on it.
+    private var drain: (late: Double, alone: Int64?)? = nil
+    private var lastDrainMs = -1e12
     private var acksSeen = false
     private var needKey = false
     private var lastAckMs = 0.0
@@ -84,6 +97,7 @@ public final class Pacer {
         var a = PacerAction()
         if !unacked.isEmpty, nowMs - lastAckMs > ackTimeoutMs {
             unacked.removeAll()
+            drain = nil
             needKey = true
             lastAckMs = nowMs
             lastTroubleMs = nowMs
@@ -91,34 +105,34 @@ public final class Pacer {
             a.requestKeyframe = true
             return a
         }
-        // Before the first ack the whole window may go out: the viewer is still opening.
-        guard unacked.count + inEncoder >= (acksSeen ? limit : window) else { return a }
+        // Before the first ack the whole window may go out: the viewer is still opening. On a way let run empty, one.
+        let most = drain != nil ? 1 : acksSeen ? limit : window
+        guard unacked.count + inEncoder >= most else { return a }
         held = true
         a.send = false
-        if acksSeen, let o = unacked.first, !o.bulky, o.sentMs > lastLowerMs, nowMs - o.sentMs > slowMs { lower(&a, by: 0.7, nowMs) }
+        // Nothing has come back for long: the link may be gone or down to little.
+        if acksSeen, inUse, let o = unacked.first, !o.bulky, o.sentMs > lastLowerMs, nowMs - o.sentMs > max(rttMs * 4, 500) { lower(&a, to: Double(kbps) * 0.7, nowMs) }
         return a
     }
 
-    private func lower(_ a: inout PacerAction, by factor: Double, _ nowMs: Double) {
-        limit = max(min(2, window), limit - 1)
+    private func lower(_ a: inout PacerAction, to target: Double, _ nowMs: Double) {
+        kbps = max(minKbps, min(kbps, Int(target)))
         lastLowerMs = nowMs
         lastTroubleMs = nowMs
-        // Pictures that take little of the bitrate are not late because of it: a smaller one would only make them worse.
-        guard inUse else { return }
-        kbps = max(minKbps, Int(Double(kbps) * factor))
         lowered += 1
         a.newKbps = kbps
     }
 
     /// The bytes of a picture about to go out: a bitrate that is not being used is not raised.
     public func onBytes(_ bytes: Int, nowMs: Double) {
-        guard let u = used else { used = (nowMs, bytes, nil); return }
-        let took = nowMs - u.sinceMs
-        if took >= 1000 { used = (nowMs, bytes, Double(u.bytes) * 8 / took) } else { used = (u.sinceMs, u.bytes + bytes, u.kbps) }
+        nextBytes = bytes
+        guard let u = used else { used = (nowMs, bytes, 1, nil); return }
+        if nowMs - u.sinceMs >= 1000 { used = (nowMs, bytes, 1, Double(u.bytes) / Double(u.count)) } else { used = (u.sinceMs, u.bytes + bytes, u.count + 1, u.mean) }
     }
 
-    /// Whether the pictures take a good part of the bitrate (always, when their bytes are not told).
-    private var inUse: Bool { used == nil || (used?.kbps ?? 0) * 2 >= Double(kbps) }
+    /// Whether the pictures are as big as the bitrate lets them be, half of it at 60 a second or more (always, when their bytes are not told):
+    /// smaller ones are not made better by a higher bitrate, nor quicker by a lower one.
+    private var inUse: Bool { used == nil || (used?.mean ?? 0) * 8 * 60 / 1000 * 2 >= Double(kbps) }
 
     public func onFrame(timestampUs: Int64, key: Bool, nowMs: Double) -> PacerAction {
         var a = PacerAction()
@@ -147,7 +161,8 @@ public final class Pacer {
             a.send = false
         } else {
             if key { needKey = false }
-            unacked.append((timestampUs, nowMs, key || unacked.contains { $0.bulky }))
+            if drain != nil, drain?.alone == nil, unacked.isEmpty { drain?.alone = timestampUs }
+            unacked.append((timestampUs, nowMs, key, key || unacked.contains { $0.key }, nextBytes))
             if !needKey, kbps < maxKbps, inUse, nowMs - lastTroubleMs > calmMs, nowMs - lastRaiseMs > 1000 {
                 kbps = min(maxKbps, kbps + max(50, kbps * 15 / 100))
                 lastRaiseMs = nowMs
@@ -162,10 +177,17 @@ public final class Pacer {
         var a = PacerAction()
         a.send = false
         acksSeen = true
+        let before = lastAckMs
         lastAckMs = nowMs
         if let i = unacked.firstIndex(where: { $0.ts == timestampUs }) {
             let sample = nowMs - unacked[i].sentMs
             rttMs = rttMs == 0 ? sample : rttMs * 0.8 + sample * 0.2
+            let bytes = unacked[...i].reduce(0) { $0 + $1.bytes }
+            carried.removeAll { nowMs - $0.ms > Pacer.carriedMs }
+            if before >= unacked[0].sentMs {
+                run = (run?.sinceMs ?? before, (run?.bytes ?? 0) + bytes)
+                if let r = run, r.bytes >= Pacer.tellingBytes, nowMs > r.sinceMs { carried.append((nowMs, Double(r.bytes) * 8 / (nowMs - r.sinceMs))); run = nil }
+            } else { run = nil }
             follow(&a, sample: sample, of: unacked[i], nowMs)
             unacked.removeFirst(i + 1)
         }
@@ -180,25 +202,41 @@ public final class Pacer {
         return a
     }
 
-    /// The limit after an ack that took `sample`.
-    private func follow(_ a: inout PacerAction, sample: Double, of f: (ts: Int64, sentMs: Double, bulky: Bool), _ nowMs: Double) {
+    /// The limit and the bitrate after an ack that took `sample`.
+    private func follow(_ a: inout PacerAction, sample: Double, of f: Sent, _ nowMs: Double) {
         defer { held = false }
+        if let d = drain {
+            guard d.alone == f.ts else { return }
+            drain = nil
+            if sample > d.late * 0.7 {
+                // Alone and still late: the way is longer.
+                floor = (sample, sample, nowMs)
+                return
+            }
+            limit = max(min(2, window), limit / 2)
+            lastTroubleMs = nowMs
+            if inUse, let link = carried.map({ $0.kbps }).max(), link * 0.85 < Double(kbps) { lower(&a, to: link * 0.85, nowMs) }
+            return
+        }
         if f.bulky { return }
         var fl = floor ?? (sample, sample, nowMs)
         if nowMs - fl.sinceMs > floorMs { fl = (fl.next, sample, nowMs) }
         fl.now = min(fl.now, sample)
         fl.next = min(fl.next, sample)
         floor = fl
-        let slow = sample - fl.now > max(queueMs, fl.now / 2)
-        late = slow ? late + 1 : 0
-        if slow {
-            // A picture alone on the way with none waiting behind it is late by itself: there is no queue of ours to shorten.
-            // One late ack is a hiccup; two in a row are a queue.
-            if late > 1, f.sentMs > lastLowerMs, held || unacked.count > 1 { lower(&a, by: 0.85, nowMs) }
-        } else if held {
-            // As many as the way there and back holds at 60 a second, and one or two for the ends: more would only wait in a row.
-            limit = min(window, limit + 1, 2 + Int(fl.now / 16.7))
+        if sample - fl.now > max(queueMs, fl.now / 2) {
+            late += 1
+            // One late ack is a hiccup, two in a row are more; one alone on the way with none waiting behind it is late by itself.
+            if late > 1, held || unacked.count > 1, nowMs - lastDrainMs > 1000 {
+                late = 0
+                lastDrainMs = nowMs
+                drain = (sample, nil)
+            }
+            return
         }
+        late = 0
+        // As many as the way there and back holds at 60 a second, and one or two for the ends: more would only wait in a row.
+        if held { limit = min(window, limit + 1, 2 + Int(fl.now / 16.7)) }
     }
 
     /// A new ceiling from the engine.
