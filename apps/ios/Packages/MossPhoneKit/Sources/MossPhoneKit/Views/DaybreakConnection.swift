@@ -177,7 +177,7 @@ struct DaybreakArrival: ViewModifier {
         .environment(\.phoneDestination, destination)
         .task {
             guard let opening else { return }
-            try? await Task.sleep(for: .seconds(opening.held == nil ? 12 : 2))
+            try? await Task.sleep(for: .seconds(opening.held == nil ? 8 : 2))
             opened = true
         }
         .task(id: Attempt(host: destination.host?.id, number: retry)) {
@@ -209,7 +209,7 @@ struct DaybreakArrival: ViewModifier {
 struct DaybreakOpening { var held: TimeInterval? }
 
 extension AppLaunch {
-    /// `daybreak-connect`: the link comes up twelve seconds in. `daybreak-connect-650`: held 650 ms into the leaving.
+    /// `daybreak-connect`: the link comes up eight seconds in. `daybreak-connect-650`: held 650 ms into the leaving.
     var daybreakOpening: DaybreakOpening? {
         #if DEBUG
         guard let settingsTab, settingsTab.hasPrefix("daybreak-connect") else { return nil }

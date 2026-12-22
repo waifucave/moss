@@ -58,11 +58,17 @@ private struct StartCardFace<Actions: View>: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20).padding(.top, 48).padding(.bottom, 12)
+            .padding(.horizontal, 20).padding(.top, 48)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .overlay(alignment: .topTrailing) { Button(role: .close, action: close).padding(14) }
+        .overlay(alignment: .topTrailing) {
+            Button(action: close) {
+                MossGlyph(.close, size: 16).foregroundStyle(Theme.subtle).frame(width: 32, height: 32).background(Theme.softButton, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Close").padding(8)
+        }
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.hidden)
         .presentationBackgroundInteraction(.enabled)

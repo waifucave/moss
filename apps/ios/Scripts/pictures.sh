@@ -144,8 +144,8 @@ for AP in light dark; do
       shoot $AP moss $MOSS "daybreak-connect-$ms" -screen home -scenario quiet -settingsTab "daybreak-connect-$ms"
       shoot $AP code $CODE "daybreak-connect-$ms" -screen home -scenario quiet -settingsTab "daybreak-connect-$ms"
     done
-    record $AP moss $MOSS daybreak-connect-film 8 -screen home -scenario quiet -settingsTab daybreak-connect
-    record $AP code $CODE daybreak-connect-film 8 -screen home -scenario quiet -settingsTab daybreak-connect
+    record $AP moss $MOSS daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
+    record $AP code $CODE daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
   fi
   for part in choices links session photos map; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
