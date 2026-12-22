@@ -1,0 +1,118 @@
+// Settings' one way to the engine for what the pages draw from the settings list and its neighbours: the same calls in both apps,
+// over each app's own gate (MOSS Code: apps/desktop/src/main/ui/tree-calls.ts; MOSS: apps/moss/src/main/settings-calls.ts), which
+// takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
+import { S } from "./strings";
+import type { PluginState, SettingsPlugin } from "./types";
+
+export type SettingsCall = (method: string, params: unknown) => Promise<unknown>;
+
+/** One entry of the engine's settings list, as this caller reads it (protocol `SettingsEntry`). */
+export interface ListedSetting {
+  id: string;
+  section: string;
+  title: string;
+  help?: string;
+  apps?: string[];
+  kind: string;
+  choices?: { value: string | number | boolean; title: string; confirm?: true }[];
+  choicesFrom?: string;
+  min?: number;
+  max?: number;
+  value?: unknown;
+  set?: boolean;
+  belongs?: unknown;
+  change: string;
+  hereLine?: string;
+}
+export interface ListedEnvironment { computer: string; device?: string; self: boolean; online?: boolean; older?: true; entries: ListedSetting[] }
+export type SettingInput = string | number | boolean | null;
+export interface SavedSecretRow { name: string; purpose: string; lastUsedHere: number | null }
+
+/** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
+export interface SettingsDoor {
+  environments: readonly ListedEnvironment[];
+  set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
+  choices(computer: string, list: string): Promise<{ value: string; title: string }[]>;
+  /** A plugin's field that decides what the plugin runs or reaches: the engine asks on its card. */
+  setField(pluginId: string, key: string, value: SettingInput): Promise<string | undefined>;
+  /** Opens the app's own key dialog for a plugin's secret field; none: the field is typed in the page. */
+  openKey?(pluginId: string, key: string): Promise<unknown>;
+  mutes(): Promise<string[]>;
+  setMuted(pluginId: string, muted: boolean): Promise<void>;
+  removePlugin(pluginId: string): Promise<string | undefined>;
+  renameDevice(id: string, name: string): Promise<string | undefined>;
+  reads(): Promise<string[]>;
+  denyRead(place: string): Promise<string[]>;
+  allowRead(rule: string): Promise<string[]>;
+  secrets?: {
+    list(): Promise<SavedSecretRow[]>;
+    save(name: string, purpose: string, value: string): Promise<SavedSecretRow[]>;
+    remove(name: string): Promise<SavedSecretRow[]>;
+  };
+}
+
+/** `changed`: reads the list again and settles once it is in, so a control never flashes its old value. */
+export function settingsDoor(call: SettingsCall, o: { environments: readonly ListedEnvironment[]; changed(): Promise<void>; openKey?: SettingsDoor["openKey"]; secrets?: boolean }): SettingsDoor {
+  const change = async (method: string, params: unknown): Promise<string | undefined> => {
+    const r = (await call(method, params)) as { applied?: boolean } | undefined;
+    await o.changed();
+    return r?.applied === false ? S.cardNote : undefined;
+  };
+  const rules = (r: unknown): string[] => (r as { rules: string[] }).rules;
+  const secrets = (r: unknown): SavedSecretRow[] => (r as { secrets: SavedSecretRow[] }).secrets;
+  return {
+    environments: o.environments,
+    set: (computer, id, value) => change("settings.set", { computer, id, value }),
+    choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: { value: unknown; title: string }[] }).choices.map((c) => ({ value: String(c.value), title: c.title })),
+    setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
+    ...(o.openKey ? { openKey: o.openKey } : {}),
+    mutes: async () => ((await call("notify.mutes", {})) as { muted: string[] }).muted,
+    setMuted: async (pluginId, muted) => { await call("notify.setMuted", { pluginId, muted }); },
+    removePlugin: (id) => change("plugin.remove", { id }),
+    renameDevice: (id, name) => change("device.rename", { id, name }),
+    reads: async () => rules(await call("reads.list", {})),
+    denyRead: async (rule) => rules(await call("reads.deny", { rule })),
+    allowRead: async (rule) => rules(await call("reads.remove", { rule })),
+    ...(o.secrets ? { secrets: {
+      list: async () => secrets(await call("secret.saved", {})),
+      save: async (name, purpose, value) => secrets(await call("secret.save", { name, purpose, value })),
+      remove: async (name) => secrets(await call("secret.remove", { name })),
+    } } : {}),
+  };
+}
+
+/** What a plugin's row needs of `plugin.list` (protocol `PluginSummary`). */
+export interface ListedPlugin {
+  id: string;
+  name: string | { en: string };
+  state: PluginState;
+  enabled: boolean;
+  source: "bundled" | "index" | "npm" | "local" | "wrapped" | "dev";
+  reason?: string | undefined;
+  labels?: string[] | undefined;
+}
+
+const SOURCES: Record<ListedPlugin["source"], string> = {
+  bundled: "Bundled",
+  index: "From the plugin index",
+  npm: "From npm",
+  local: "From a folder",
+  wrapped: "Wrapped by MOSS",
+  dev: "A development folder",
+};
+
+/** The registry's reason for MOSS's own plugin this build can't run yet (the protocol's `NOT_AVAILABLE_YET`; the
+ *  Plugins page's own copy matches it, and a test pins both). */
+export const NOT_AVAILABLE_YET = "not available in this build yet";
+
+/** One plugin as its row draws it. */
+export function pluginRow(p: ListedPlugin): SettingsPlugin {
+  return {
+    id: p.id, name: typeof p.name === "string" ? p.name : p.name.en, source: SOURCES[p.source], state: p.state, enabled: p.enabled,
+    ...(p.reason ? { reason: p.reason } : {}),
+    ...(p.state === "off" && p.reason === NOT_AVAILABLE_YET ? { notYet: true as const } : {}),
+    ...(p.source === "bundled" ? { bundled: true as const } : {}),
+    // A plugin that brings a provider's models and nothing else: there are many, and they fold together.
+    ...(p.labels?.length === 1 && p.labels[0] === "Model" ? { provider: true as const } : {}),
+  };
+}

@@ -105,6 +105,7 @@ val PICTURES = listOf(
     code("54-reply-files", FakeLaunch.of(Screen.session, openID = "c1")),
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
     Picture("code-53-script-open", true, FakeLaunch.of(Screen.session, openID = "c1").still(), press = "Script"),
+    Picture("code-67-tool-sets", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still(), waitFor = "Browser"),
     moss("63-stored-seed", FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost, openID = "alpha")),
     moss("61-first-conversation", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("50-first-session", FakeLaunch.of(scenario = Scenario.multiHost)),
@@ -399,6 +400,19 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                 fake.setConversation(session, listOf(ChatMessage("$session#14", if (picture.code) MessageRole.agent else MessageRole.bot, "Here are the weekly totals.", com.waifucave.moss.phone.client.SampleData.now,
                                     files = listOf(ChatReplyFile(1, "Weekly totals.jpg", true, "ok", preview = preview),
                                         ChatReplyFile(2, "Weekly report.pdf", false, "ok", 42000L)))))
+                            }
+                            if (picture.name == "code-67-tool-sets") {
+                                val sample = listOf("attach_environment", "Read", "Edit", "Browser", "WebSearch", "Agent", "TaskList")
+                                fake.setConversation("c1", sample.flatMapIndexed { i, name ->
+                                    val id = "tool-$i"
+                                    val seq = i * 2 + 1
+                                    listOf(
+                                        ChatMessage("c1#$seq", MessageRole.note, "", 1000L + seq,
+                                            action = ToolAction(id, null, name, null)),
+                                        ChatMessage("c1#${seq + 1}", MessageRole.note, "", 1001L + seq,
+                                            action = ToolAction(id, null, null, false)),
+                                    )
+                                })
                             }
                             if ("-script-" in picture.name) {
                                 fun call(seq: Int, id: String, name: String?, parent: String? = null) =

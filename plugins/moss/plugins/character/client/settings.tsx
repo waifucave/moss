@@ -1,7 +1,7 @@
 // The avatar plugin's Settings section (`settings.section`): the figures the installed packs offer (and the person's own
 // models it keeps), one picked at a time, and whether it also shows on the screen. Each is this plugin's own setting,
 // changed by the person's press here (`settings.set`).
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useId, useState } from "react";
 import { ownModelsOf, useFigure, useSetting } from "./choice";
 import { S } from "./strings";
@@ -33,10 +33,7 @@ export function FigureSettings() {
   };
   return (
     <section className="cl-figure-settings" aria-labelledby={labelId}>
-      <div className="cl-figure-settings__text">
-        <span className="cl-figure-settings__label" id={labelId}>{S.avatar}</span>
-        <span className="cl-figure-settings__detail">{S.settingsDetail}</span>
-      </div>
+      <h3 className="cl-settings__subhead" id={labelId}>{S.pick}<HelpMark text={S.settingsDetail} /></h3>
       {choices.length === 0 ? <p className="cl-figure-settings__empty">{S.none}</p> : (
         <ul className="cl-figure-settings__figures" role="radiogroup" aria-label={S.pick}>
           {choices.map((c) => {
@@ -55,33 +52,37 @@ export function FigureSettings() {
         </ul>
       )}
       <div className="cl-figure-settings__own">
-        <span className="cl-figure-settings__label">{S.yours}</span>
-        <span className="cl-figure-settings__detail">{S.yoursDetail}</span>
+        <h3 className="cl-settings__subhead">{S.yours}<HelpMark text={S.yoursDetail} /></h3>
         {own.length > 0 && (
           <ul className="cl-figure-settings__own-list">
             {own.map((m) => (
               <li key={m.file}>
                 <span className="cl-figure-settings__name">{m.name}</span>
-                <button type="button" className="cl-figure-settings__remove" data-own={m.file} onClick={() => void remove(m.file)}>{S.remove(m.name)}</button>
+                <button type="button" className="cl-settings__button" data-own={m.file} onClick={() => void remove(m.file)}>{S.remove(m.name)}</button>
               </li>
             ))}
           </ul>
         )}
         <div className="cl-figure-settings__add">
-          <button type="button" data-add="folder" onClick={() => void add("folder")}>{S.addFolder}</button>
-          <button type="button" data-add="file" onClick={() => void add("file")}>{S.addFile}</button>
+          <button type="button" className="cl-settings__button" data-add="folder" onClick={() => void add("folder")}>{S.addFolder}</button>
+          <button type="button" className="cl-settings__button" data-add="file" onClick={() => void add("file")}>{S.addFile}</button>
         </div>
         {said !== undefined && <p className="cl-figure-settings__said" role="status">{said}</p>}
       </div>
-      <label className="cl-figure-settings__switch">
-        <input type="checkbox" checked={onScreen} onChange={(e) => set("onScreen", e.currentTarget.checked)} />
-        <span>{S.onScreen}</span>
-      </label>
-      <span className="cl-figure-settings__detail">{S.onScreenDetail}</span>
-      <label className="cl-figure-settings__switch">
-        <input type="checkbox" checked={followBots} onChange={(e) => set("followBots", e.currentTarget.checked)} />
-        <span>{S.followBots}</span>
-      </label>
+      <Switch label={S.onScreen} help={S.onScreenDetail} on={onScreen} onSet={(on) => set("onScreen", on)} />
+      <Switch label={S.followBots} on={followBots} onSet={(on) => set("followBots", on)} />
     </section>
+  );
+}
+
+/** A switch as Settings' own rows draw it. */
+function Switch({ label, help, on, onSet }: { label: string; help?: string; on: boolean; onSet: (on: boolean) => void }) {
+  return (
+    <div className="cl-settings__row" role="group" aria-label={label}>
+      <div className="cl-settings__text"><span className="cl-settings__label">{label}{help !== undefined && <HelpMark text={help} />}</span></div>
+      <div className="cl-settings__control">
+        <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-settings__switch" onClick={() => onSet(!on)}><span className="cl-settings__knob" /></button>
+      </div>
+    </div>
   );
 }

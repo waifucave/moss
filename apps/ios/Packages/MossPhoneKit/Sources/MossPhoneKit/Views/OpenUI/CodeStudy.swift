@@ -17,7 +17,7 @@ struct CWQuiz: View {
                 Text(verbatim: "\(index + 1). " + question.prompt).font(.headline)
                 ForEach(question.choices.indices, id: \.self) { i in
                     Button { picked = i } label: {
-                        Label(question.choices[i], systemImage: i == picked ? "checkmark.circle.fill" : "circle")
+                        Label { Text(question.choices[i]) } icon: { MossGlyph(i == picked ? .checkCircle : .circle, size: 20) }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(graded)
                 }
@@ -81,7 +81,7 @@ struct CWFlow: View {
                 let next = step.next ?? steps.dropFirst(i + 1).prefix(1).map(\.title)
                 if i > 0 { Divider() }
                 Button { picked = i } label: {
-                    Label(step.title, systemImage: i == picked ? "circle.inset.filled" : "circle").font(.headline)
+                    Label { Text(step.title) } icon: { MossGlyph(i == picked ? .record : .circle, size: 20) }.font(.headline)
                 }
                 if picked == i { Text(verbatim: step.detail) }
                 if next.isEmpty { Text("End").font(.caption) }

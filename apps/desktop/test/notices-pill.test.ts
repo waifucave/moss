@@ -2,6 +2,7 @@
 // while some are unseen, a short list that marks them seen, dismiss for one and for all; every sentence is text. The page's
 // calls reach the engine's `notices.*` methods through the root's checked list. Under happy-dom: nothing is drawn on a screen.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { iconArt } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import { afterAll, describe, expect, test } from "bun:test";
 import { pageCall, PAGE_CALLS, type PageClient, type PageDeps } from "../src/main/core-pages";
 import { CORE_STRINGS_EN } from "../src/main/ui/core-strings";
@@ -50,6 +51,11 @@ describe("the notices pill", () => {
     const original = r.host.querySelector("[data-notices-row]");
     expect(r.host.querySelector("[data-notices-count]")?.textContent).toBe("2");
     expect(r.host.querySelector("[data-notices-row] svg")).not.toBeNull();
+    const bell = r.host.querySelector('[data-notices-row] svg[data-moss-icon="bell"]')!;
+    expect(bell.getAttribute("aria-hidden")).toBe("true");
+    expect(bell.getAttribute("viewBox")).toBe(iconArt("bell").viewBox);
+    expect(bell.querySelector("path")?.getAttribute("d")).toBe(iconArt("bell").path);
+    expect(bell.querySelector("path")?.getAttribute("stroke-width")).toBe(String(iconArt("bell").strokeWidth));
     expect(r.host.querySelector("[data-notices-row]")?.getAttribute("aria-label")).toBe("notices.row (2)");
     expect(r.host.querySelector("[data-notices-list]")).toBeNull();
     (r.host.querySelector("[data-notices-row]") as HTMLButtonElement).click();

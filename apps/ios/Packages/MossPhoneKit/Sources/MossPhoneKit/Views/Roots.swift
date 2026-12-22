@@ -31,6 +31,7 @@ public struct AppLaunch {
             case "privateEntry": l.scenario = .privateEntry
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn
+            case "toolActivity": l.scenario = .toolActivity
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
             case "unreachable": l.scenario = .unreachable
@@ -316,7 +317,7 @@ public struct MossRoot: View {
                                 DaybreakConnecting(failed: true, retry: { await bots.load() })
                             } else {
                                 ContentUnavailableView {
-                                    Label("No bots yet", systemImage: "face.smiling")
+                                    Label("No bots yet", moss: .smile)
                                 } actions: {
                                     Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
                                 }
@@ -704,7 +705,7 @@ public struct MossCodeRoot: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("New project", systemImage: "person.2.badge.plus") { showNewProject = true }
+                                Button("New project", moss: .peopleAdd) { showNewProject = true }
                                     .accessibilityIdentifier("new-project")
                             }
                         }

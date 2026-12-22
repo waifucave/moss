@@ -7,12 +7,17 @@
       "0001-web-host-theme-message.patch": "e8d1256d09a754e102104288e2bff8b1c1207c15c90b4486be7e10282c525a5d",
       "0002-theme-name.patch": "d6abb260c1bd7200621b966291e088550df2a7c97e2790024e122ad5474f4cd2",
       "0003-embedded-chrome.patch": "b9d26bd4b15410b16dd5cfb1c10594f222f964df871a101510d7ce4a193252e8",
-      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384"
+      "0004-moss-control-names.patch": "ecf58c67c3127719028c2b480c2b59b80ba7ea2f1c1f5dd5dbcf0d5544b03a3e",
+      "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384",
+      "0005-vector-control-names.patch": "657696300a621cbf4ef458636ddec224c7fffe78f051c4731c7d14cce7e668dd",
+      "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
       "0002-theme-name.patch",
-      "0003-embedded-chrome.patch"
+      "0003-embedded-chrome.patch",
+      "0004-moss-control-names.patch",
+      "0006-moss-disclosures.patch"
     ],
     "revisions": {
       "figcraft": "d45308b704a4c60e3538c38294b911ba6fa514f0",
@@ -43,7 +48,8 @@
         "0001-host-theme-and-canvas-chrome.patch": "da050f522592fbac4ca20695a46e91e428b2843e859e3d0082c46735632a3413",
         "0002-names-out.patch": "deb40d4a5af2eb9f75f1180aa180505cf0392c0428c564567f7841450349533b",
         "0003-moss-command-bar.patch": "3c6abd53c4aee3d001385bf27041e88e17fe8d22a3d993a0c827ce857112d0f0",
-        "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624"
+        "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624",
+        "0005-moss-icons.patch": "180c3f35f4a0b106bdb9c192e5d93cb1ae3decf5868ece97798348690813d451"
       },
       "assets": {
         "repo": "google/fonts",
@@ -85,7 +91,8 @@
         "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779",
         "0002-host-and-chrome.patch": "2327c36d4a2ea1cd41bd7ae3bff8177d6a38401ecfa7ced5c2c4d3e0e23c2914",
         "0003-command-help.patch": "839a01f6fce4f7a2c020fd0eb5d0bd55126987b67ade903ed8030f8c47f6c3ba",
-        "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1"
+        "0004-text-ink-tests.patch": "9b6865d49f63d29e56ac90b5dcb9d22794ecb7ba1aa695c252e32069390556e1",
+        "0005-moss-icons.patch": "0a89afeb425fa0950c33beed3cd7743df3a0fc1c02e2949caf4bc475bb218cb6"
       },
       "craftFonts": true
     },
@@ -96,7 +103,9 @@
       "libsRev": "22334cf00f062aa4a34d8a4a26257e4397f46cb7",
       "eguiRev": "6efc317490d9aaac118cd7a2bc9471b0a2eca96d",
       "libsPatches": [
-        "0002-theme-name.patch"
+        "0002-theme-name.patch",
+        "0005-vector-control-names.patch",
+        "0006-moss-disclosures.patch"
       ],
       "patches": {
         "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
@@ -148,7 +157,8 @@
         "0009-theme-on-receipt.patch": "ce2ff3c974ac5a4640f9c93827257be245b3683fb44bc2e7d9e146a37f2755d3",
         "0010-no-welcome-in-panel.patch": "12eed1fb163b552bfc2e86970eeff8b34d048bb889850927aa793f157ad12adf",
         "0011-light-surround.patch": "e62442dbc45619899de33c499c5fd87820460c5b0bee2780c04699264db41639",
-        "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069"
+        "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069",
+        "0014-moss-icons.patch": "d7abd59a1da98bb99e141bb0b691f0ca9ce1981b8cce5b0fd86aa6c9eb8a4a5f"
       },
       "craftFonts": true
     }

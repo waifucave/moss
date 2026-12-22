@@ -39,6 +39,13 @@ The archives are named `moss-editor-server-<platform>-<arch>-web` by the fork; M
 
 This plugin's own code is Apache-2.0 (the repository's LICENSE).
 
+## Icons
+
+The workbench and the file tree use the MOSS drawings. `scripts/release/editor-icons.ts` adds a declarative
+theme to the staged server alongside the tab title extension. It builds the font from the same stroke paths as
+the desktop and phone controls. It adds no extension code. A person's own product or file icon theme wins
+independently, including a choice to turn file icons off.
+
 ## Files
 
 | File | What it is |

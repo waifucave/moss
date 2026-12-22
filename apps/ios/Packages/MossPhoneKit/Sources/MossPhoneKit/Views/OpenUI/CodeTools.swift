@@ -61,7 +61,7 @@ struct CWChecklist: View {
                 ProgressView(value: Double(count), total: Double(steps.count)) { Text("\(count) of \(steps.count)").font(.caption) }
                 ForEach(steps.indices, id: \.self) { i in
                     Button { changes[i] = !checked(i) } label: {
-                        Label(steps[i], systemImage: checked(i) ? "checkmark.circle.fill" : "circle")
+                        Label { Text(steps[i]) } icon: { MossGlyph(checked(i) ? .checkCircle : .circle, size: 20) }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityValue(checked(i) ? "Done" : "Incomplete")
                 }
@@ -200,7 +200,7 @@ struct CodeResults: View {
         return VStack(alignment: .leading, spacing: 6) {
             if mode == "grid" {
                 Button { selected = i } label: {
-                    Label(entry.title, systemImage: selected == i ? "checkmark.circle.fill" : "circle")
+                    Label { Text(entry.title) } icon: { MossGlyph(selected == i ? .checkCircle : .circle, size: 20) }
                 }.buttonStyle(.bordered)
             } else { Text(verbatim: entry.title).font(.subheadline.bold()) }
             Text(verbatim: entry.summary)

@@ -5,53 +5,17 @@
 // site's favicon — and rides the plume away. A value advanced by `tick`, never by a render loop, so its
 // whole behaviour is testable; kept in normalised terms and laid out only when drawn, at any size.
 
+import type { ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
+export { toolIcon as toolGlyph } from "@waifucave/moss-plugin-sdk/ui";
+
 export interface PlumeThrow {
   /** Stable across renders: each is thrown once. */
   id: string;
   kind: { tool: ToolGlyph } | { site: string };
 }
 
-export type ToolGlyph = "terminal" | "doc" | "pencil" | "search" | "globe" | "people" | "checklist" | "box" | "sparkle";
-
-/** A tool's glyph on its disc, from the tool's name (the Swift reference's `workingToolSymbol`). */
-export function toolGlyph(rawName: string): ToolGlyph {
-  const name = rawName.toLowerCase();
-  if (name.startsWith("mcp__")) {
-    const [, , tool] = name.split("__");
-    if (tool === "webfetch" || tool === "browser") return "globe";
-    if (tool === "websearch") return "search";
-    return "box";
-  }
-  switch (name) {
-    case "bash":
-    case "powershell":
-      return "terminal";
-    case "read":
-    case "ls":
-      return "doc";
-    case "write":
-    case "edit":
-    case "multiedit":
-      return "pencil";
-    case "glob":
-    case "grep":
-    case "websearch":
-    case "glossary":
-      return "search";
-    case "webfetch":
-    case "browser":
-      return "globe";
-    case "agent":
-    case "sendmessage":
-    case "listagents":
-      return "people";
-    case "todowrite":
-    case "routine":
-      return "checklist";
-    default:
-      return "sparkle";
-  }
-}
+// Keep accepting the names already published in the pill's PlumeThrow API.
+export type ToolGlyph = ToolIconName | "doc" | "pencil" | "search" | "globe" | "people" | "box" | "sparkle";
 
 /** mulberry32: a tiny seeded generator, so a plume is reproducible from its seed. */
 export function mulberry32(seed: number): () => number {

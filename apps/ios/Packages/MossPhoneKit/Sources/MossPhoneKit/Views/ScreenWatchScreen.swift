@@ -165,7 +165,7 @@ public struct ScreenWatchScreen: View {
                         .accessibilityIdentifier("screen-direct-touch")
                     Spacer()
                     Button { typing.toggle() } label: {
-                        Label(typing ? "Hide keyboard" : "Keyboard", systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard")
+                        Label(typing ? "Hide keyboard" : "Keyboard", moss: typing ? .hideKeyboard : .keyboard)
                     }
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                     .accessibilityIdentifier("screen-keyboard")
@@ -173,12 +173,22 @@ public struct ScreenWatchScreen: View {
                 if typing {
                     HStack(spacing: 6) {
                         ForEach(ScreenKeys.Soft.allCases, id: \.self) { k in
-                            Button(k.label) { model.press(k) }
-                                .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .accessibilityLabel(k.accessibilityName)
+                            Button { model.press(k) } label: {
+                                switch k {
+                                case .escape, .tab: Text(k.label)
+                                case .left: MossGlyph(.arrowLeft, size: 18)
+                                case .up: MossGlyph(.arrowUp, size: 18)
+                                case .down: MossGlyph(.arrowDown, size: 18)
+                                case .right: MossGlyph(.arrowRight, size: 18)
+                                }
+                            }
+                            .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .accessibilityLabel(k.accessibilityName)
                         }
                     }
+                    // Hardware arrows always point in their physical directions.
+                    .environment(\.layoutDirection, .leftToRight)
                 }
                 Text(model.directTouch ? "Touch where you want to click. Drag with two fingers to scroll." : "Drag to move the pointer, tap to click, tap with two fingers to right-click, drag with two fingers to scroll. Hold, then drag, to drag.")
                     .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)

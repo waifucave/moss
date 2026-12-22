@@ -345,7 +345,7 @@ describe("demand-driven shared face ticker", () => {
     calmTicker.dispose();
   });
 
-  for (const fps of [12, 30]) test(`list, header and card share one ${fps} fps clock and react on the next frame`, () => {
+  for (const fps of [12, 24, 30]) test(`list, header and card share one ${fps} fps clock and react on the next frame`, () => {
     const ticker = createFaceTicker(currentClock, fps);
     const faces = [44, 56, 32].map((size) => makeFakeCanvas(size));
     const handles = faces.map((c) => ticker.mount(c.el, "Juniper", { mood: "thinking" }));

@@ -42,6 +42,14 @@ on:
         type: choice
         options: [toolbar, themed]
         default: toolbar
+      canvas_previews:
+        description: "Also compile the seven canvas previews with the MOSS icons in CI (Linux only)"
+        type: boolean
+        default: false
+      web_builds:
+        description: "Same-commit web builds for the five bundled editors, e.g. vectorcraft=123,gridcraft=456. Empty uses the release pins."
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -123,7 +131,14 @@ jobs:
           MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
-      - name: MOSS editor builds for Sheets and Design
+      - name: Select same-commit editor builds for the pictures
+        if: inputs.web_builds != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PICTURE_BUILDS: ${{ inputs.web_builds }}
+        run: bun scripts/craft/picture-builds.ts
+
+      - name: MOSS editor builds for Office and Creative
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative
@@ -156,6 +171,11 @@ jobs:
           if [ -f "$out/index.md" ]; then cat "$out/index.md"; cat "$out/index.md" >> "$GITHUB_STEP_SUMMARY"; else echo "::error::no index.md: the run ended before it wrote one"; code=1; fi
           [ -f "$out/result.json" ] || { echo "::error::no result.json"; code=1; }
           exit "$code"
+
+      - name: MOSS controls for the editor packages
+        if: inputs.web_builds != ''
+        shell: bash
+        run: bun scripts/craft/panel-icons.ts "$RUNNER_TEMP/craft-pictures/controls"
 
       - name: Design release review folder
         if: runner.os == 'Linux' && inputs.editors == 'design'
@@ -268,3 +288,73 @@ jobs:
           path: ${{ runner.temp }}/craft-pictures-logs
           retention-days: 7
           if-no-files-found: warn
+
+  # These jobs run the web builds in their MOSS clients. The bundled editors use
+  # the same patches as craft-build, with a paint observer for the pictures.
+  preview:
+    name: source canvas · ${{ matrix.editor }}
+    if: inputs.canvas_previews && inputs.os == 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        editor: [wordcraft, deckcraft, vectorcraft, pdfcraft, lightcraft, filmcraft, effectcraft]
+    env:
+      PANEL_ID: ${{ matrix.editor }}
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        # The runner has the Chromium libraries. The editor builds bring their own fonts.
+        run: node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # as in craft-build
+        with:
+          toolchain: 1.99.1
+          targets: wasm32-unknown-unknown
+      - name: Connect the UI kit at the pinned editor's painting entry point
+        run: bun scripts/craft/panel-preview.ts "$PANEL_ID"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: canvas-${{ matrix.editor }}-${{ hashFiles('vendor/craft/panel-icons.json', 'vendor/craft/pins.json') }}
+          workspaces: .craft-work/${{ matrix.editor }} -> target
+      - name: Compile the web canvas
+        working-directory: .craft-work/${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          case "$PANEL_ID" in
+            lightcraft|filmcraft|effectcraft)
+              cargo install wasm-bindgen-cli --version "=$WASM_BINDGEN_VERSION" --locked
+              cargo xtask web
+              if [ "$PANEL_ID" = lightcraft ]; then dist=target/web-site; else dist=target/web/dist; fi
+              ;;
+            *)
+              cargo install trunk --locked --version 0.21.14
+              (cd "apps/$PANEL_ID-web" && trunk build --release)
+              dist=dist/web
+              ;;
+          esac
+          echo "CANVAS_DIST=$PWD/$dist" >> "$GITHUB_ENV"
+      - name: Pair the editor modules with the client and a sample document
+        run: HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$PANEL_ID" "$RUNNER_TEMP/client" "$CANVAS_DIST"
+      - name: Open a sample, verify an icon painted and print both appearances
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
+        run: HOME="$(mktemp -d)" node scripts/craft/panel-shots.mjs "$RUNNER_TEMP/client" "$CANVAS_DIST"

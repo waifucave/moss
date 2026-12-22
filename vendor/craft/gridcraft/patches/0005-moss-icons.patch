@@ -1,0 +1,19 @@
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -306,8 +306,14 @@
+     paint_with(p, rect, icon, c, &Palette::of(&Tokens::light()));
+ }
+-
++
++mod moss_icons;
++
+ /// Draws `icon` into `rect` (square-ish), in colour `c`, with palette `pal`.
+ fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
++    // The host's theme also selects the MOSS controls in the formula bar, sheet and ribbon.
++    if crate::theme::host_theme().is_some() {
++        return moss_icons::paint(p, rect, icon, c);
++    }
+     let side = rect.width().min(rect.height());
+     let r = Rect::from_center_size(rect.center(), vec2(side, side));
+     let g = G { p, r, s: side / 16.0 };

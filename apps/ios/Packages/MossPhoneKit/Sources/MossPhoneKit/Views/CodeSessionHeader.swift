@@ -27,7 +27,7 @@ struct CodeSessionHeader: View {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
         HStack(spacing: 12) {
-            RoundButton(symbol: "chevron.backward", label: "Sessions", action: session.open)
+            RoundButton(icon: .sidebar, label: "Sessions", action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title ?? "Session").font(.subheadline.weight(.semibold))
@@ -51,29 +51,29 @@ struct CodeSessionHeader: View {
             }
             Menu {
                 Section {
-                    Button("New thread", systemImage: "square.and.pencil", action: session.create)
+                    Button("New thread", moss: .edit, action: session.create)
                 }
                 Section(row.title ?? "Session") {
-                    Button(row.pinned == true ? "Unpin" : "Pin", systemImage: row.pinned == true ? "pin.slash" : "pin") {
+                    Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {
                         change(.pinned(row.pinned != true))
                     }
-                    Button("Rename", systemImage: "pencil") {
+                    Button("Rename", moss: .pencil) {
                         title = row.title ?? ""
                         renaming = true
                     }
-                    Button("Copy session ID", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.id }
+                    Button("Copy session ID", moss: .copy) { UIPasteboard.general.string = row.id }
                     if row.isProjectLead {
-                        Button("Finish project", systemImage: "checkmark.circle") { finish = true }
+                        Button("Finish project", moss: .checkCircle) { finish = true }
                             .disabled(finishing)
                     }
-                    Button("Archive", systemImage: "archivebox", role: .destructive) { change(.archived(true)) }
+                    Button("Archive", moss: .archive, role: .destructive) { change(.archived(true)) }
                 }
                 Section {
-                    Button("Changes", systemImage: "arrow.triangle.branch") { panel = .changes }
-                    Button("Files", systemImage: "folder") { panel = .files }
+                    Button("Changes", moss: .branch) { panel = .changes }
+                    Button("Files", moss: .folder) { panel = .files }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.body.bold()).frame(width: 44, height: 44)
+                MossGlyph(.more, size: 22).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
@@ -117,10 +117,10 @@ struct CodeAnswerActions: View {
         // targets 44 pt high even though the visible symbols are much smaller.
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
-                Image(systemName: "doc.on.doc").frame(width: 44, height: 44)
+                MossGlyph(.copy, size: 21).frame(width: 44, height: 44)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                MossGlyph(.share, size: 21).frame(width: 44, height: 44)
             }.accessibilityLabel("Share answer")
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

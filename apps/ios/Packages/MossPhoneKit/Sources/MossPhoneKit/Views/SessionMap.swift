@@ -77,12 +77,12 @@ struct SessionMap: View {
         }
         .background(Color(uiColor: .systemBackground))
         .overlay {
-            if sessions.loaded && blocks.isEmpty { ContentUnavailableView(sessions.errorText ?? "No sessions", systemImage: "square.grid.2x2") }
+            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(sessions.errorText ?? "No sessions", moss: .grid, size: 48) } }
         }
         .navigationTitle("Canvas").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Fit all", systemImage: "arrow.up.left.and.arrow.down.right") { fit += 1 }
+                Button("Fit all", moss: .expand) { fit += 1 }
             }
         }
         .task {

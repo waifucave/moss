@@ -14,17 +14,17 @@ struct CodeAttachmentMenu: View {
     var body: some View {
         Menu {
             if offers.pictures {
-                if cameraAvailable { Button("Camera", systemImage: "camera", action: camera) }
-                Button("Photos", systemImage: "photo", action: photos)
+                if cameraAvailable { Button("Camera", moss: .camera, action: camera) }
+                Button("Photos", moss: .image, action: photos)
             }
             if offers.files {
                 Button(action: files) {
-                    Label("Files", systemImage: "paperclip")
+                    Label("Files", moss: .paperclip)
                     if let days = offers.fileKeptDays { Text("Kept \(days) days") }
                 }
             }
             if !offers.commands.isEmpty {
-                Menu("Plugins", systemImage: "puzzlepiece") {
+                Menu("Plugins", moss: .plugin) {
                     ForEach(offers.commands) { item in
                         Button(item.title) { command(item) }
                     }
@@ -33,7 +33,7 @@ struct CodeAttachmentMenu: View {
             if !offers.modes.isEmpty {
                 Section {
                     ForEach(offers.modes, id: \.self) { mode in
-                        Button(mode.name, systemImage: mode.selected ? "checkmark.circle.fill" : "circle") {
+                        Button(mode.name, moss: mode.selected ? .checkCircle : .circle) {
                             choose(mode)
                         }
                         .accessibilityValue(mode.selected ? "Selected" : "")
@@ -41,7 +41,7 @@ struct CodeAttachmentMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "plus").font(.title3.weight(.medium))
+            MossGlyph(.plus, size: 23)
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .frame(width: 44, height: 44).contentShape(.circle)
         }

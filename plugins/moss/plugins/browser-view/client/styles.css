@@ -239,14 +239,18 @@
 /* The device menu: a line of the flow under the bar while it is open (the live view covers anything over the frame). */
 .cl-browser__device {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--moss-space-xs);
   padding: 0 var(--moss-space-s) var(--moss-space-s);
 }
 
 .cl-browser__device-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
   height: 28px;
-  padding: 0 var(--moss-space-m);
+  padding: 0 var(--moss-space-s);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;

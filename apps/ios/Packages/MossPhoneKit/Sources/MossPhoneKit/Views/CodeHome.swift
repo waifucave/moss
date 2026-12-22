@@ -80,7 +80,7 @@ struct CodeHome: View {
             HStack(spacing: 8) {
                 if compact {
                     Button { folderPicker = true } label: {
-                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+                        MossGlyph(.plus, size: 23).frame(width: 44, height: 44)
                     }.accessibilityLabel("Choose a folder")
                 }
                 let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
@@ -89,7 +89,8 @@ struct CodeHome: View {
                     .lineLimit(1...(focused ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
                 if compact && model.firstMessage.isEmpty {
-                    Image(systemName: "mic").font(.title3).frame(width: 44, height: 44).accessibilityHidden(true)
+                    MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .title3)
+                        .dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).accessibilityHidden(true)
                 }
                 if !model.firstMessage.isEmpty {
                     Button {
@@ -99,7 +100,7 @@ struct CodeHome: View {
                             await finish(id)
                         }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.largeTitle).frame(width: 44, height: 44)
+                        MossGlyph(.upCircle, size: 36).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Start and send")
                     .disabled(!model.canStart || model.pendingID != nil || model.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -121,9 +122,9 @@ struct CodeHome: View {
         }
     }
 
-    private func chip(_ title: String, _ symbol: String) -> some View {
+    private func chip(_ title: String, _ symbol: MossIcon) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol)
+            MossGlyph(symbol, size: 16, relativeTo: .footnote)
             Text(title).fadesWhenLong(wrapLines: 1, alwaysFade: true)
         }
             .font(.subheadline)
@@ -136,14 +137,14 @@ struct CodeHome: View {
     private var choices: some View {
         HStack(spacing: 6) {
                 Button { focused = false; folderPicker = true } label: {
-                    chip(model.folder.split(separator: "/").last.map(String.init) ?? "Folder", "folder")
+                    chip(model.folder.split(separator: "/").last.map(String.init) ?? "Folder", .folder)
                 }.accessibilityLabel("Folder, " + model.folder)
                 Menu {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
-                } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", "cpu") }
+                } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", .chip) }
                 Menu {
                     ForEach(names, id: \.self) { name in Button(name) { model.environment = name } }
-                } label: { chip(model.environment ?? host.name, "desktopcomputer") }
+                } label: { chip(model.environment ?? host.name, .monitor) }
                 Menu {
                     Button("Use computer settings") { model.permission = nil }
                     ForEach(PermissionLevel.allCases) { level in
@@ -152,7 +153,7 @@ struct CodeHome: View {
                         }
                     }
                 } label: {
-                    Image(systemName: model.permission?.symbol ?? "shield")
+                    MossGlyph(model.permission?.symbol ?? .shieldPlain)
                         .frame(width: 40, height: 36).background(Color.primary.opacity(0.08), in: Capsule())
                 }
                 .accessibilityLabel(model.permission?.title ?? "Approval level")
@@ -174,7 +175,7 @@ struct CodeHome: View {
                             model.pickedFolder = path
                             model.typedFolder = ""
                             folderPicker = false
-                        } label: { Label(path, systemImage: "folder").fadesWhenLong(wrapLines: 2) }
+                        } label: { Label(path, moss: .folder).fadesWhenLong(wrapLines: 2) }
                     }
                 }.padding(22)
             }

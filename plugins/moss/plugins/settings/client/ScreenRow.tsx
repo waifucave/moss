@@ -2,6 +2,7 @@
 // to MOSS Screen, the small program that shares the screen; the engine reads them (`screen.permissions`, which never raises a prompt)
 // and asks macOS for them only when the person presses Allow… (`screen.ask`). Nothing is asked by this row opening. The sentences are
 // this row's; an engine without the calls, or no core to ask, draws nothing.
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useId, useState } from "react";
 import { S } from "./strings";
 
@@ -74,8 +75,7 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
-        <span className="cl-settings__label" id={id}>{S.screen}</span>
-        <span className="cl-settings__detail">{grants.os === undefined ? S.screenDetail : S.screenDetailPlain}</span>
+        <span className="cl-settings__label" id={id}>{S.screen}<HelpMark text={grants.os === undefined ? S.screenDetail : S.screenDetailPlain} /></span>
         <span className="cl-settings__detail" data-screen-state>{checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)}</span>
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>

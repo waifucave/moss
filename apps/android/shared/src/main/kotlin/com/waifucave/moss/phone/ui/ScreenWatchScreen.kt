@@ -19,9 +19,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,6 +49,7 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.waifucave.moss.phone.client.EngineClient
@@ -159,7 +160,7 @@ private fun ScreenWords(words: String, onRetry: () -> Unit) {
 private fun ScreenHeader(title: String, onBack: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
+        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) }
         Text(title, style = MossType.title, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
     }
 }
@@ -317,13 +318,26 @@ private fun ScreenControls(model: ScreenWatchModel, typing: Boolean, setTyping: 
                 }
             }
             if (typing) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (k in ScreenKeys.Soft.entries) {
-                        OutlinedButton(
-                            onClick = { model.press(k) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = k.accessibilityName },
-                            contentPadding = PaddingValues(horizontal = 4.dp),
-                        ) { Text(k.label, color = c.text) }
+                // Hardware arrows always point in their physical directions.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (k in ScreenKeys.Soft.entries) {
+                            val symbol = when (k) {
+                                ScreenKeys.Soft.escape, ScreenKeys.Soft.tab -> null
+                                ScreenKeys.Soft.left -> MossIcon.ArrowLeft
+                                ScreenKeys.Soft.up -> MossIcon.ArrowUp
+                                ScreenKeys.Soft.down -> MossIcon.ArrowDown
+                                ScreenKeys.Soft.right -> MossIcon.ArrowRight
+                            }
+                            OutlinedButton(
+                                onClick = { model.press(k) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = k.accessibilityName },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) {
+                                if (symbol == null) Text(k.label, color = c.text)
+                                else Icon(symbol.vector, null, modifier = Modifier.size(18.dp), tint = c.text)
+                            }
+                        }
                     }
                 }
             }

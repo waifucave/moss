@@ -2068,8 +2068,10 @@ function makePair(): Pair {
     }
     if (type === "settings_changed" && program === "code") {
       const change = SettingsChangedEvent.safeParse(params);
-      if (change.success && change.data.ids.includes("computers.mode")) refreshSettingsPart();
+      if (change.success) refreshSettingsPart();
     }
+    // What Settings shows beside the list: the plugins, their tools' values and the look.
+    if (program === "code" && (type === "plugin_changed" || type === "plugin_removed" || type === "tool_settings_changed" || type === "ui_settings_changed")) refreshSettingsPart();
     if (type === "ui_settings_changed") {
       const parsed = UiSettingsChangedEvent.safeParse(params);
       if (parsed.success) {

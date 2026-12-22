@@ -309,12 +309,13 @@ describe("the plume on a canvas", () => {
 });
 
 describe("glyphs", () => {
-  test("every glyph is drawable path data in a 16 box", () => {
+  test("every glyph draws in the shared 24-unit view box", () => {
     for (const [name, shapes] of Object.entries(GLYPHS)) {
       expect(shapes.length, name).toBeGreaterThan(0);
       for (const shape of shapes) expect(shape.d, name).toMatch(/^M/);
     }
     const { container } = render(<Glyph name="hand" />);
-    expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 16 16");
+    expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(container.querySelector("path")?.getAttribute("d")).toBe(GLYPHS.hand[0]!.d);
   });
 });

@@ -66,8 +66,16 @@ test("search, filter and details preserve a separate selection and checklist", (
 
 test("numeric sorting keeps missing values separate from zero", () => {
   draw('DataTable(["Price"], [[100],[null],[9],[0]])');
-  fireEvent.click(screen.getByText("Price"));
+  const price = screen.getByRole("button", { name: "Price" });
+  expect(price.querySelector("[data-moss-icon]")).toBeNull();
+  fireEvent.click(price);
   expect(screen.getAllByRole("cell").map(e => e.textContent)).toEqual(["0", "9", "100", "Unavailable"]);
+  expect(price.closest("th")?.getAttribute("aria-sort")).toBe("ascending");
+  expect(price.querySelector("[data-moss-icon]")?.getAttribute("data-moss-icon")).toBe("arrow-up");
+  fireEvent.click(price);
+  expect(screen.getAllByRole("cell").map(e => e.textContent)).toEqual(["100", "9", "0", "Unavailable"]);
+  expect(price.closest("th")?.getAttribute("aria-sort")).toBe("descending");
+  expect(price.querySelector("[data-moss-icon]")?.getAttribute("data-moss-icon")).toBe("arrow-down");
 });
 
 test("graph expressions intersect, leave a gap at zero and show invalid rows", () => {
@@ -106,7 +114,9 @@ test("a hint preserves the answer and review does not send a turn", () => {
   fireEvent.click(screen.getByText("Show answer"));
   fireEvent.click(screen.getByText("Got it"));
   expect(screen.getByText("Review complete")).toBeTruthy();
-  fireEvent.click(screen.getByText("→ Finish"));
+  const next = screen.getByRole("button", { name: "Go to Finish" });
+  expect(next.querySelector("[data-moss-icon]")?.getAttribute("data-moss-icon")).toBe("arrow-right");
+  fireEvent.click(next);
   expect(screen.getByText("Complete")).toBeTruthy();
   expect(send).not.toHaveBeenCalled();
 });

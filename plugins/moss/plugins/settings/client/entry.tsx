@@ -13,6 +13,7 @@ import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@wai
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
+import { type ListedEnvironment, pluginRow, settingsDoor } from "./door";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
@@ -85,18 +86,7 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
   return out;
 }
 
-/** The registry's reason for MOSS's own plugin this build can't run yet (the protocol's `NOT_AVAILABLE_YET`; the
- *  Plugins page's own copy matches it, and a test pins both). */
-export const NOT_AVAILABLE_YET = "not available in this build yet";
-
-const SOURCES: Record<PluginSummary["source"], string> = {
-  bundled: "Bundled",
-  index: "From the plugin index",
-  npm: "From npm",
-  local: "From a folder",
-  wrapped: "Wrapped by MOSS",
-  dev: "A development folder",
-};
+export { NOT_AVAILABLE_YET } from "./door";
 
 /** The languages Settings offers: English, built in, and every installed pack's. */
 const LANGUAGE_NAMES: Record<string, { native: string; name: string }> = {
@@ -327,13 +317,28 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const [attachRev, setAttachRev] = useState(0);
   const [toolType, setToolType] = useState<typeof attach>();
   const [waitingForList, setWaitingForList] = useState(true);
-  useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
+  // A setting changed (here, on another device, or by MOSS in a conversation): everything the pages show is read again.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = core?.on("moss.settings.invalidate", () => {
+      setAttachRev((n) => n + 1);
+      // The rest (the theme, the plugins, the notifier's switches, the tools) once a burst has settled.
+      clearTimeout(timer);
+      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); }, 300);
+    });
+    return () => { clearTimeout(timer); off?.(); };
+  }, [core]);
+  const [environments, setEnvironments] = useState<ListedEnvironment[] | undefined>(undefined);
+  // The door's changes settle once the list that holds them is in.
+  const listRead = useRef<(() => void)[]>([]);
   useEffect(() => {
     if (core === undefined) return;
     let live = true;
-    void (core.call as (m: string, p: unknown) => Promise<{ botsRun?: { heldBy?: { kind: string; computer?: string } | null; paused: boolean }; computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
+    void (core.call as (m: string, p: unknown) => Promise<{ botsRun?: { heldBy?: { kind: string; computer?: string } | null; paused: boolean }; computers?: (Omit<ListedEnvironment, "entries"> & { entries?: ListedEnvironment["entries"] })[] }>)("settings.list", {})
+      .finally(() => { for (const done of listRead.current.splice(0)) done(); })
       .then((r) => {
         if (!live) return;
+        setEnvironments((r.computers ?? []).map((c) => ({ ...c, entries: c.entries ?? [] })));
         const mine = (r.computers ?? []).find((c) => c.self);
         setWaitingForList(false);
         setPhoneAlerts(mine && { computer: mine.computer, rows: mine.entries?.flatMap(e =>
@@ -356,6 +361,16 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       }, () => { if (live) setWaitingForList(false); });
     return () => { live = false; };
   }, [core, attachRev]);
+  const door = useMemo(() => {
+    if (core === undefined) return undefined;
+    const call = core.call as (m: string, p: unknown) => Promise<unknown>;
+    return settingsDoor(call, {
+      // Listed from the first paint, before the list answers: the section list never moves under a press.
+      environments: environments ?? [],
+      changed: () => new Promise<void>((done) => { listRead.current.push(done); setAttachRev((n) => n + 1); }),
+      openKey: (id, key) => call("ui.secret", { id, key }),
+    });
+  }, [core, environments]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
@@ -430,18 +445,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     language: { id: loaded?.language ?? "en-US", name: languageOf(loaded?.language ?? "en-US").native },
     notifications: own.notifications ?? DEFAULT_NOTIFICATIONS,
     phoneAlerts: phoneAlerts?.rows,
-    plugins: (loaded?.plugins ?? []).map((p) => ({
-      id: p.id,
-      name: plain(p.name),
-      source: SOURCES[p.source],
-      state: p.state,
-      enabled: p.enabled,
-      ...(p.reason ? { reason: p.reason } : {}),
-      ...(p.state === "off" && p.reason === NOT_AVAILABLE_YET ? { notYet: true as const } : {}),
-    })),
+    plugins: (loaded?.plugins ?? []).map(pluginRow),
     themes: loaded?.themes ?? [],
     theme: loaded?.globalTheme ?? loaded?.themes[0]?.id ?? "",
-    levels: computers.map((c) => ({ computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: c.level })),
+    // A level is the settings list's own entry: read, changed and offered as the list says (off or older: said, not offered).
+    levels: computers.map((c) => {
+      const entry = environments?.find((e) => e.computer === c.name)?.entries.find((e) => e.id === "computer.level");
+      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: typeof entry?.value === "string" ? entry.value : c.level, ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
+    }),
     levelOptions: [
       { id: "read-only", label: "Read only" },
       { id: "ask", label: "Ask before every action" },
@@ -523,6 +534,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}
+      {...(door ? { door } : {})}
       section={section}
       onSection={(s) => {
         setLogs(undefined);
@@ -550,11 +562,15 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         ? {
             onOpenPluginLogs: (id: string) =>
               void core.call("plugin.logs", { id, lines: 200 }).then((r) => setLogs({ name: values.plugins.find((p) => p.id === id)?.name ?? id, lines: r.lines })),
-            // A computer's level is not offered here yet (backlog); pairing, removing a device and making a computer the main
+            // A level goes through the settings list (`settings.set`): main asks its own question before Fully automatic. Pairing, removing a device and making a computer the main
             // one are (`devices.manage`), each ending in the engine's own sealed card (lane XC 5c: after a main computer
             // restarts with its peer off, this is how the person takes the bots back).
             onMakeMain: (id: string) => {
               void pairCall("main.set", { device: id }).then(() => refreshDevices(), () => setFailure(S.choiceFailed(S.section.devices)));
+            },
+            onRequestLevel: (computer: string, level: string) => {
+              setFailure(undefined);
+              void pairCall("settings.set", { computer, id: "computer.level", value: level }).then(() => setAttachRev((n) => n + 1), () => setFailure(S.choiceFailed(S.section.levels)));
             },
             onPairBegin: () => {
               void pairCall("device.pair.begin", {}).then(
@@ -635,7 +651,6 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           }
         : {})}
       {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
-      relayPlugins={(loaded?.plugins ?? []).filter((p) => p.id !== "moss" && p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: { plugins: toolsRaw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: bots.find((b) => b.id === r.bot)?.name ?? botNameOf(r.bot) })) })) })) } } : {})}

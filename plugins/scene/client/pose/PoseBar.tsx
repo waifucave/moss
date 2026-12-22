@@ -1,6 +1,7 @@
 // The Pose bar of the 3D panel: pins for the hands, feet, head and hips, Balance, Settle, Reset, and Rig for an unrigged mesh. With
 // the 3D view it also puts the target handles on the figure (handles.ts): each move of a handle solves locally (the objects change,
 // the scene doesn't), and letting go writes the pose to the scene once (`setPose`), within the plugin store's pace.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Object3D } from "three";
 import type { ApplyResult } from "../../shared/contract";
@@ -105,7 +106,7 @@ export function PoseBar({ ctx }: { ctx: PoseCtx }) {
               <button type="button" title={P.rigTitle} disabled={busy} onClick={() => {
                 setBusy(true);
                 void ctx.rig().finally(() => setBusy(false));
-              }}>{busy ? P.rigging : P.rig}</button>
+              }}><MossIcon name="rig" />{busy ? P.rigging : P.rig}</button>
               <span className="moss-scene__hint-inline">{P.canRig}</span>
             </>
           ) : <span className="moss-scene__hint-inline">{P.nothing(why ?? "")}</span>}
@@ -135,13 +136,13 @@ export function PoseBar({ ctx }: { ctx: PoseCtx }) {
         <span role="group" aria-label={P.pins} className="moss-scene__modes">
           {roles.map((e) => (
             <button key={e} type="button" aria-pressed={pins[e] === true} onClick={() => setPins((p) => ({ ...p, [e]: !(p[e] === true) }))}>
-              {P.pin(P.effectors[e])}
+              <MossIcon name={pins[e] ? "pin" : "unpin"} size={14} />{P.pin(P.effectors[e])}
             </button>
           ))}
         </span>
-        <button type="button" title={P.balanceTitle} aria-pressed={balance} onClick={() => setBalance((b) => !b)}>{P.balance}</button>
-        <button type="button" title={P.settleTitle} onClick={() => void settle()}>{P.settle}</button>
-        <button type="button" title={P.resetTitle} onClick={() => void reset()}>{P.reset}</button>
+        <button type="button" title={P.balanceTitle} aria-pressed={balance} onClick={() => setBalance((b) => !b)}><MossIcon name="balance" />{P.balance}</button>
+        <button type="button" title={P.settleTitle} onClick={() => void settle()}><MossIcon name="settle" />{P.settle}</button>
+        <button type="button" title={P.resetTitle} onClick={() => void reset()}><MossIcon name="restore" />{P.reset}</button>
         {view !== undefined ? <span className="moss-scene__hint-inline">{P.hint}</span> : null}
       </div>
     </section>

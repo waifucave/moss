@@ -2,6 +2,7 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
+import { iconInk } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -220,7 +221,7 @@ const SHOW_OPEN_QUESTION = `(async () => {
 })()`;
 
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
-function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
+function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolIcon?: string): string {
   return `(async () => {
     const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
       const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
@@ -234,13 +235,44 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking"): stri
     const line = faces[1].closest('[data-status-line]');
     if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
       throw new Error("Expected one animated indicator and its spoken status");
+    const expected = ${JSON.stringify(toolIcon ?? "")};
+    let activeLoop;
+    let initialTime;
+    if (expected) {
+      const svg = line.querySelector("[data-moss-icon]");
+      if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
+        throw new Error("Missing tool icon " + expected);
+      const box = svg.getBoundingClientRect();
+      const paths = [...svg.querySelectorAll("path")];
+      const output = [...svg.querySelectorAll("line")];
+      if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : expected === "terminal" ? 3 : 2) ||
+          output.length !== (expected === "terminal" ? 3 : 0) ||
+          [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== ${iconInk.strokeWidth} ||
+            getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
+        throw new Error("A status glyph changed size or pen in the MOSS window: " + expected);
+      if (expected !== "attach") {
+        const part = svg.querySelector("[data-tool-motion]");
+        const loop = part?.getAnimations()[0];
+        const tracks = part?.getAnimations({ subtree: true }) ?? [];
+        if (!loop || tracks.length !== (expected === "terminal" ? 7 : 1) ||
+            tracks.some(a => a.playState !== "running" || a.effect.getTiming().duration !== (expected === "terminal" ? 1667 : 1920)))
+          throw new Error("Missing running tool motion for " + expected + " " +
+          JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
+        activeLoop = loop;
+        initialTime = loop.currentTime;
+      }
+    }
     const first = faces.map((c) => c.toDataURL());
     const moved = [false, false];
     for (let frame = 0; frame < 5; frame++) {
       await new Promise((resolve) => setTimeout(resolve, 130));
       faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
     }
-    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still: " + JSON.stringify({ moved, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
+    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still: " + JSON.stringify({
+      moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
+    }));
+    if (activeLoop && !(activeLoop.currentTime > initialTime)) throw new Error("The running tool stood still for " + expected);
   })()`;
 }
 
@@ -540,6 +572,16 @@ const MENU_LIST_CHECK = `(async () => {
   check(true);
 })()`;
 
+/** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
+const SETTINGS_PRESS = (selector: string): string => `(async () => {
+  for (let i = 0; i < 80; i++) {
+    const b = document.querySelector(${JSON.stringify(selector)});
+    if (b && !b.disabled) { b.click(); await new Promise((r) => setTimeout(r, 300)); b.scrollIntoView({ block: "start" }); b.blur(); return; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("nothing to press at ${selector.replace(/["`\\]/g, "'")}");
+})()`;
+
 export const SCENES: readonly Scene[] = [
   { name: "menu-bar", go: { menu: "fern" } },
   { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
@@ -592,13 +634,26 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
-  { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector('[data-item="links.relay"]'); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // Settings as MOSS Code's dialog, one scene per tab, and a bot's own panel and menu (MOSS_RENDER_SCENES=settings-tab-).
   { name: "settings-tab-account", go: { page: "settings", section: "account", strip: false } },
   { name: "settings-tab-keys", go: { page: "settings", section: "keys", strip: false } },
   { name: "settings-tab-keys-add", go: { page: "settings", section: "keys", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const b = document.querySelector("[data-keys-add-open]"); if (!b) throw new Error("no Add a provider on Keys and sign-ins"); b.click(); })()` },
   { name: "settings-tab-devices", go: { page: "settings", section: "devices", strip: false } },
   { name: "settings-tab-devices-attach", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-item='computers.mode']"); if (!c) throw new Error("no how-agents-reach row on the Devices page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-tab-devices-environment", go: { page: "settings", section: "devices", strip: false }, run: SETTINGS_PRESS("[aria-label=\"Laptop's settings\"]") },
+  { name: "settings-tab-keys-secret", go: { page: "settings", section: "keys", strip: false }, run: SETTINGS_PRESS("[data-item=secrets] .cl-settings__button--wide") },
+  { name: "settings-tab-models", go: { page: "settings", section: "models", strip: false } },
+  { name: "settings-tab-models-open", go: { page: "settings", section: "models", strip: false }, run: SETTINGS_PRESS("[data-item='model.default'] [data-pick-open]") },
+  { name: "settings-tab-menu-bar", go: { page: "settings", section: "menu-bar", strip: false } },
+  { name: "settings-tab-voice", go: { page: "settings", section: "voice", strip: false } },
+  { name: "settings-tab-plugins", go: { page: "settings", section: "plugins", strip: false } },
+  { name: "settings-tab-plugins-one", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='moss/web']") },
+  { name: "settings-tab-plugins-added", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='weather-notes']") },
+  { name: "settings-tab-tools", go: { page: "settings", section: "tools", strip: false } },
+  { name: "settings-tab-tools-open", go: { page: "settings", section: "tools", strip: false }, run: SETTINGS_PRESS(".cl-settings__fold") },
+  { name: "settings-tab-privacy", go: { page: "settings", section: "privacy", strip: false } },
+  { name: "settings-tab-notifications-bots", go: { page: "settings", section: "notifications", strip: false }, run: SETTINGS_PRESS(".cl-settings__fold-row") },
   { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
   { name: "settings-tab-notifications", go: { page: "settings", section: "notifications", strip: false } },
   { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },
@@ -646,8 +701,22 @@ export const SCENES: readonly Scene[] = [
   { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
 
+/** One of `n` runs that share the scenes between them (`MOSS_RENDER_PART`, "2/3"): neighbours stay together and in order,
+ *  since some scenes follow the one before. Every scene is in exactly one part. */
+export function partOf<T>(scenes: readonly T[], part: string | undefined): readonly T[] {
+  if (part === undefined || part === "") return scenes;
+  const [i, n] = part.split("/").map(Number);
+  if (!Number.isInteger(i) || !Number.isInteger(n) || i! < 1 || n! < 1 || i! > n!) throw new Error(`no such part of the scenes: ${part}`);
+  return scenes.slice(Math.floor((scenes.length * (i! - 1)) / n!), Math.floor((scenes.length * i!) / n!));
+}
+
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "tool-icons") return [
+    { name: "tool-icons-attach", go: { bot: "fern", panel: false, strip: false, calm: false }, run: turnMotion("Fern", "working", "attach") },
+    { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
+    { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
+  ];
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
@@ -778,6 +847,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
     if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
+    // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
+    await win.webContents.executeJavaScript(`(() => {
+      const t = document.querySelector("[data-composer] textarea");
+      if (!t || !t.value) return;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "");
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`).catch(() => undefined);
     win.webContents.reload();
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
@@ -819,7 +895,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       nativeTheme.themeSource = theme;
       for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
-        const scenes = scenesFor(only).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
+        const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
           if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);

@@ -56,7 +56,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "settings.list": async () => {
       if (extra.holdList) await extra.holdList;
       return { computers: [{ computer: "Studio", self: true, entries: [
-        { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
+        { id: "plugin:moss/shell.appearance.shard", title: "Shard", change: "yes", value: "session-5" },
+        { id: "computer.level", title: "Studio's level", kind: "choice", change: "confirm", value: "ask-risky" },
         ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
         ...(extra.holdList ? [{ id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] }] : []),
       ] }], botsRun: extra.botsRun };
@@ -345,13 +346,14 @@ describe("settings on the runtime", () => {
     expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
   });
 
-  test("an environment's level is not offered; Make main is, and opening the page calls neither", async () => {
+  test("an environment's level is changed through the settings list, and one the list doesn't offer is only said; opening the page calls nothing", async () => {
     const lv = await mount({ section: "levels" });
-    // Said, not drawn as a choice that can't be pressed; the question mark says where a level is changed.
-    expect(screen.queryAllByRole("radiogroup")).toEqual([]);
-    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before risky actions");
-    fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
-    expect(screen.getByRole("tooltip").textContent).toContain("Change a level in MOSS, under Approval level.");
+    // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
+    expect(screen.queryByRole("radiogroup", { name: "Laptop's level" })).toBeNull();
+    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before every action");
+    expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
+    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
     expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
@@ -611,7 +613,7 @@ describe("settings on the runtime", () => {
     expect(core.calls.some((c) => c.method === "device.pair.confirm")).toBe(false);
   });
 
-  test("Devices: each row says what the device is and when it was last seen; the relay is read, chosen and saved at once; a relay plugin is listed and not offered", async () => {
+  test("Devices: each row says what the device is and when it was last seen; the relay is read, and a choice is kept at the press", async () => {
     const { core } = await mount({ section: "devices" });
     const row = (name: string) => screen.getByText(name).closest("[data-item]") as HTMLElement;
     expect(row("Studio").textContent).toContain("Environment");
@@ -623,19 +625,19 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     // The engine's choice, read when the page opens.
     expect(core.calls.some((c) => c.method === "device.relay.get")).toBe(true);
-    const n0 = document.querySelector('[data-relay="n0"]') as HTMLElement;
-    expect(n0.getAttribute("aria-checked")).toBe("true");
-    // A server of one's own takes an https address only; Save sends the choice and the engine applies it.
-    fireEvent.click(document.querySelector('[data-relay="custom"]') as HTMLElement);
+    const relay = (name: string) => within(screen.getByRole("radiogroup", { name: "Relay" })).getByRole("radio", { name });
+    expect(relay("Public (n0)").getAttribute("aria-checked")).toBe("true");
+    // A server of one's own takes an https address only, and is kept once it has one.
+    fireEvent.click(relay("Your own"));
     fireEvent.change(screen.getByRole("textbox", { name: "Relay server's address" }), { target: { value: "http://relay.example.test" } });
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(core.calls.some((c) => c.method === "device.relay.set")).toBe(false);
     fireEvent.change(screen.getByRole("textbox", { name: "Relay server's address" }), { target: { value: "https://relay.example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.relay.set").map((c) => c.params)).toEqual([{ mode: "custom", url: "https://relay.example.test" }]);
-    expect(screen.getByText("Saved. The links use it now.")).toBeTruthy();
-    fireEvent.click(document.querySelector('[data-relay="off"]') as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    fireEvent.click(relay("None"));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.relay.set").map((c) => c.params)).toEqual([{ mode: "custom", url: "https://relay.example.test" }, { mode: "off" }]);
   });
@@ -644,12 +646,12 @@ describe("settings on the runtime", () => {
     const { core } = await mount({ section: "devices" });
     await act(() => settle());
     relaySetFails = true;
-    fireEvent.click(document.querySelector('[data-relay="off"]') as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const relay = (name: string) => within(screen.getByRole("radiogroup", { name: "Relay" })).getByRole("radio", { name });
+    fireEvent.click(relay("None"));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.relay.set").length).toBe(1);
     expect(screen.getByText("Relay wasn't changed. Try again.")).toBeTruthy();
-    expect((document.querySelector('[data-relay="n0"]') as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(relay("Public (n0)").getAttribute("aria-checked")).toBe("true");
   });
 
   test("opened at an item (lane E's useOpen): the row is brought into view and marked, until the user moves on", async () => {
@@ -863,6 +865,7 @@ describe("Keys and sign-ins on the runtime", () => {
     expect(listed()).toEqual(first);
     expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Tools");
     expect(document.querySelector("[data-page-failed]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Computer use's tools, one by one" }));
     const group = document.querySelector('section[data-item="moss/computer-use"] [role=radiogroup][aria-label$="computer may do"]');
     expect(group?.querySelector("button[data-value=allow]")).toBeTruthy();
     expect(screen.getByText("screenshot")).toBeTruthy();

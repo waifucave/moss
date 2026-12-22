@@ -13,16 +13,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -138,7 +130,7 @@ fun SettingsScreen(
                 modifier = Modifier.softTop(),
                 title = { NameText(bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
-                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
+                    RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
@@ -274,7 +266,7 @@ fun SettingsScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     ) {
                                                         FadingText(title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
-                                                        if (isCurrent) Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.size(18.dp))
+                                                        if (isCurrent) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
                                                     }
                                                 },
                                                 onClick = {
@@ -537,7 +529,7 @@ private fun HostRow(
         )
         if (host.isActive) {
             Icon(
-                Icons.Filled.Check,
+                MossIcon.Check.vector,
                 contentDescription = "Active",
                 tint = c.text,
                 modifier = Modifier.padding(horizontal = 4.dp).size(20.dp),
@@ -549,7 +541,7 @@ private fun HostRow(
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
-                Icons.Outlined.DeleteOutline,
+                MossIcon.Trash.vector,
                 contentDescription = "Remove ${host.name}",
                 tint = c.secondary,
                 modifier = Modifier.size(20.dp),
@@ -636,7 +628,7 @@ private fun SettingEntryRow(
                                 )
                                 if (editable) {
                                     Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        MossIcon.ChevronRight.vector,
                                         contentDescription = null,
                                         tint = c.secondary,
                                         modifier = Modifier.size(18.dp),
@@ -672,7 +664,7 @@ private fun SettingEntryRow(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     FadingText(choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
-                                                    if (isCurrent) Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.size(18.dp))
+                                                    if (isCurrent) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
                                                 }
                                             },
                                             onClick = {
@@ -876,7 +868,7 @@ internal fun MaterialSwatches(bot: Bot, choices: List<SettingChoice>, current: S
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 BotFace(bot.name, face, size = 38.dp)
-                                if (active) Icon(Icons.Filled.Check, null, tint = c.text,
+                                if (active) Icon(MossIcon.Check.vector, null, tint = c.text,
                                     modifier = Modifier.align(Alignment.TopEnd).size(16.dp))
                             }
                             FadingText(choice.title, MossType.footnote, c.text, maxLines = 2, textAlign = TextAlign.Center)
@@ -931,7 +923,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
-                    Icons.AutoMirrored.Outlined.HelpOutline,
+                    MossIcon.Help.vector,
                     contentDescription = "About ${entry.title}",
                     tint = c.secondary,
                     modifier = Modifier.size(16.dp),
@@ -1010,7 +1002,7 @@ private fun FadingMenuTrigger(
             modifier = Modifier.widthIn(max = 200.dp),
         )
         Icon(
-            Icons.Outlined.UnfoldMore,
+            MossIcon.ChevronsVertical.vector,
             contentDescription = null,
             tint = c.secondary,
             modifier = Modifier.size(16.dp),
@@ -1047,7 +1039,7 @@ private fun SettingsChoicePickerScreen(
                 modifier = Modifier.softTop(),
                 title = { FadingText(currentEntry.title, MossType.title, c.text, maxLines = 1) },
                 navigationIcon = {
-                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+                    RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack)
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
@@ -1113,7 +1105,7 @@ private fun SettingsChoicePickerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FadingText(choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
-                                if (isSelected) Icon(Icons.Filled.Check, null, tint = c.text, modifier = Modifier.size(20.dp))
+                                if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1206,17 +1198,23 @@ private fun SettingsEntry.tabName() = if (section.startsWith("bot:"))
 private fun TabLink(id: String, title: String, detail: String, open: () -> Unit) {
     val c = MossTheme.colors
     val icon = when (id.substringBefore(':')) {
-        "" -> Icons.Outlined.PhoneAndroid
-        "account" -> Icons.Outlined.Person
-        "keys" -> Icons.Outlined.Key
-        "devices" -> Icons.Outlined.Devices
-        "appearance" -> Icons.Outlined.Palette
-        "notifications" -> Icons.Outlined.Notifications
-        "plugins", "plugin" -> Icons.Outlined.Extension
-        "tools" -> Icons.Outlined.Build
-        "levels" -> Icons.Outlined.VerifiedUser
-        "bot" -> Icons.Outlined.SentimentSatisfied
-        else -> Icons.Outlined.Settings
+        "" -> MossIcon.Phone.vector
+        "account" -> MossIcon.Account.vector
+        "keys" -> MossIcon.Key.vector
+        "devices" -> MossIcon.Devices.vector
+        "appearance" -> MossIcon.Palette.vector
+        "notifications" -> MossIcon.Bell.vector
+        "plugins", "plugin" -> when (id) {
+            "plugin:moss/character" -> MossIcon.Character.vector
+            "plugin:moss/voice" -> MossIcon.Microphone.vector
+            "plugin:moss/usage" -> MossIcon.Chart.vector
+            "plugin:moss/delegation" -> MossIcon.Link.vector
+            else -> MossIcon.Plugin.vector
+        }
+        "tools" -> MossIcon.Tools.vector
+        "levels" -> MossIcon.Shield.vector
+        "bot" -> MossIcon.Smile.vector
+        else -> MossIcon.Gear.vector
     }
     Row(Modifier.fillMaxWidth().testTag("settings-tab-$id").clickable(role = Role.Button, onClick = open).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1225,7 +1223,7 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
             NameText(title, MossType.body, c.text)
             NameText(detail, MossType.line, c.secondary)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary)
+        Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
     }
 }
 
@@ -1245,7 +1243,7 @@ private fun PhoneHelp(label: String, message: String) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(end = 16.dp), horizontalArrangement = Arrangement.End) {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.AutoMirrored.Outlined.HelpOutline, "About $label", tint = MossTheme.colors.secondary)
+            Icon(MossIcon.Help.vector, "About $label", tint = MossTheme.colors.secondary)
         }
     }
     if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(label) }, text = { Text(message) },

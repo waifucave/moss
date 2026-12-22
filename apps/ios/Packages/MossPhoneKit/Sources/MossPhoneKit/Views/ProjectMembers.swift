@@ -43,7 +43,7 @@ struct ProjectMembers: View {
             }
         } else if let lead = sessions.sessions.first(where: { $0.id == project.id && $0.isProjectLead && $0.archived != true }) {
             Button { controls.openSession(lead) } label: {
-                Label(project.name, systemImage: "person.3").font(.subheadline.weight(.medium))
+                Label(project.name, moss: .people).font(.subheadline.weight(.medium))
                     .fadesWhenLong(alwaysFade: true).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityLabel("Back to " + project.name)
         }

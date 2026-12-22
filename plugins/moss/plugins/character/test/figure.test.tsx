@@ -206,7 +206,7 @@ describe("its Settings section", () => {
     expect(buttons.map((b) => [b.dataset.figure, b.getAttribute("aria-checked"), b.disabled])).toEqual([["pack:moss/alpha-figure#alpha", "true", false], ["pack:acme#fox", "false", true]]);
     await act(async () => { buttons[0]!.click(); await settle(2); });
     expect(m.api.stored.get("figure")).toBe("pack:moss/alpha-figure#alpha");
-    const box = document.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    const box = document.querySelector<HTMLButtonElement>("[role=switch][aria-label='Show it on the screen']")!;
     await act(async () => { box.click(); await settle(2); });
     expect(m.api.stored.get("onScreen")).toBe(true);
   });

@@ -58,7 +58,7 @@ struct BotRoutines: View {
                                 }
                                 .accessibilityElement(children: .combine)
                                 Spacer(minLength: 0)
-                                Menu("Ask \(bot.name)", systemImage: "bubble.left") {
+                                Menu("Ask \(bot.name)", moss: .chat) {
                                     Button("Ask \(bot.name) to run it now") { ask(routine, pause: false) }
                                     if routine.state == "active" {
                                         Button("Ask \(bot.name) to pause it") { ask(routine, pause: true) }
@@ -80,10 +80,10 @@ struct BotRoutines: View {
             .overlay {
                 if failed {
                     ContentUnavailableView {
-                        Label("Couldn’t load routines", systemImage: "calendar")
+                        Label("Couldn’t load routines", moss: .calendar)
                     } actions: { Button("Try again") { Task { await load() } } }
                 } else if routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
-                else if routines?.isEmpty == true { ContentUnavailableView("No routines", systemImage: "calendar") }
+                else if routines?.isEmpty == true { ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } }
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .navigationTitle("Routines")

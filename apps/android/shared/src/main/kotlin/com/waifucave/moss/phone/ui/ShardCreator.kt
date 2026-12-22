@@ -7,8 +7,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -84,17 +82,17 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
                     Box {
                         TextButton(onClick = { menu = true }, modifier = Modifier.testTag("shard-mood")) {
                             Text(mood.name)
-                            Icon(Icons.Filled.ArrowDropDown, "Mood")
+                            Icon(MossIcon.ChevronDown.vector, "Mood")
                         }
                         DropdownMenu(menu, { menu = false }) {
                             ShardMood.entries.forEach { state ->
                                 DropdownMenuItem({ Text(state.name) }, { menu = false; mood = state },
-                                    trailingIcon = { if (mood == state) Icon(Icons.Filled.Check, null) })
+                                    trailingIcon = { if (mood == state) Icon(MossIcon.Check.vector, null) })
                             }
                         }
                     }
                     OutlinedButton(enabled = enabled, onClick = { choose(ShardDesign(UUID.randomUUID().toString())) },
-                        modifier = Modifier.testTag("shard-shuffle")) { Icon(Icons.Filled.Shuffle, null); Spacer(Modifier.width(6.dp)); Text("Shuffle") }
+                        modifier = Modifier.testTag("shard-shuffle")) { Icon(MossIcon.Shuffle.vector, null); Spacer(Modifier.width(6.dp)); Text("Shuffle") }
                 }
                 when {
                     !model.loadedSettings || saving -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -148,7 +146,7 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
                                 .selectable(active, enabled, Role.RadioButton) { draft = draft.copy(seam = value) }
                                 .semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(34.dp).background(hex(value), CircleShape))
-                                if (active) Icon(Icons.Filled.Check, null, tint = androidx.compose.ui.graphics.Color.Black)
+                                if (active) Icon(MossIcon.Check.vector, null, tint = androidx.compose.ui.graphics.Color.Black)
                             }
                         }
                     }

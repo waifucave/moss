@@ -3,11 +3,11 @@ import SwiftUI
 enum CodeSessionOrder: String, CaseIterable {
     case priority = "Priority", project = "By folder", time = "By time"
 
-    var symbol: String {
+    var symbol: MossIcon {
         switch self {
-        case .priority: "bell"
-        case .project: "folder"
-        case .time: "clock"
+        case .priority: .bell
+        case .project: .folder
+        case .time: .clock
         }
     }
 
@@ -37,12 +37,12 @@ struct CodeSessionOrderMenu: View {
         Section {
             Picker("Order", selection: $order) {
                 ForEach(CodeSessionOrder.allCases, id: \.self) { choice in
-                    Label(choice.rawValue, systemImage: choice.symbol).tag(choice)
+                    Label(choice.rawValue, moss: choice.symbol).tag(choice)
                 }
             }.pickerStyle(.inline)
         }
         Section {
-            Toggle(isOn: $newestFirst) { Label("Newest first", systemImage: "arrow.up.arrow.down") }
+            Toggle(isOn: $newestFirst) { Label("Newest first", moss: .sort) }
         }
     }
 }

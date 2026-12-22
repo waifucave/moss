@@ -5,20 +5,25 @@
 // No bot is in Settings: a bot's own settings are its panel (../bots/BotPanel.tsx).
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
 import type { MenuPreferences } from "../../shared/view";
 import { PairDevice } from "./PairDevice";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
-import { AttachRow, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
-import type { ExtraSection, KeyRow, SettingsValues } from "../../../../../plugins/moss/plugins/settings/client/types";
+import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
+import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
+import { EntryRows, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
+import { isOn } from "../../../../../plugins/moss/plugins/settings/client/places";
+import { Row, Toggle } from "../../../../../plugins/moss/plugins/settings/client/rows";
+import type { ExtraSection, KeyRow, OneAtATimeView, RelayChoice, SettingsValues, ToolsView } from "../../../../../plugins/moss/plugins/settings/client/types";
 import type { AccountControls } from "../../../../../plugins/moss/plugins/settings/client/account";
 import { NOTIFICATION_KEYS } from "../../shared/view";
-import type { BotRow, NotificationKey, NotificationSwitches, PairingRow, RelayRow, SettingsView, Theme } from "../../shared/view";
+import type { BotRow, NotificationKey, NotificationSwitches, PairingRow, SettingsView, Theme } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
-import { Card, Pending, Waiting } from "./card";
+import { Pending, Waiting } from "./card";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
@@ -29,8 +34,8 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
   { value: "automatic", label: "Fully automatic" },
 ];
 
-/** The sections MOSS shows, in MOSS Code's order: MOSS has no theme, notification, plugin or tool settings of its own here. */
-export const MOSS_SECTIONS = ["account", "keys", "devices", "appearance", "notifications", "levels"] as const;
+/** The sections MOSS shows, in MOSS Code's order. */
+export const MOSS_SECTIONS = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"] as const;
 
 /** Where an old link into MOSS's Settings lands now (its section and the row to mark): the old one-page ids (`data-settings`), MOSS
  *  Code's section ids, and a bot's old page, which is its panel. */
@@ -41,15 +46,11 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
+  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", models: "models", model: "models", plugins: "plugins", tools: "tools", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
-const ArchiveIcon = () => (
-  <svg className="cl-settings-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="2" y="3" width="12" height="3" rx="0.8" /><path d="M3 6v6.2c0 .5.4.8.8.8h8.4c.4 0 .8-.3.8-.8V6M6.5 8.5h3" />
-  </svg>
-);
+const ArchiveIcon = iconComponent("archive", 16, "cl-settings-icon");
 
 export interface SettingsPageProps {
   bots: BotRow[];
@@ -66,6 +67,8 @@ export interface SettingsPageProps {
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
   devicesRev?: number;
+  /** Moves when any setting changed, wherever it was changed: the pages read theirs again. */
+  settingsRev?: number;
   botsRun?: import("../../shared/view").BotsRunRow | undefined;
   /** How long a sign-in nobody finishes is waited for (the engine's 10 minutes; a test's shorter one). */
   accountWaitMs?: number;
@@ -75,7 +78,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} {...(props.aside !== undefined ? { aside: props.aside } : {})} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -112,6 +115,23 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   // Read again when a device came, went or was added by a pairing (the engine's `device_changed`).
   useEffect(load, [props.devicesRev]);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const listed = useListed(props.settingsRev ?? 0, props.devicesRev ?? 0, section, props.bots);
+  const { door, call } = listed;
+  const act = (method: string, params: unknown, then: () => void, failed: string): void => {
+    setFailure(undefined);
+    void call?.(method, params).then(then, () => { setFailure(failed); then(); });
+  };
+  // A plugin's switch: one press at a time, and the line beside it when it wasn't kept.
+  const [saves, setSaves] = useState<{ busy: ReadonlySet<string>; failed: ReadonlySet<string> }>({ busy: new Set(), failed: new Set() });
+  const switchPlugin = (path: string, id: string, enabled: boolean): void => {
+    if (call === undefined || saves.busy.has(path)) return;
+    setSaves({ busy: new Set([path]), failed: new Set() });
+    void call("plugin.setEnabled", { id, enabled }).then(() => listed.reload()).then(() => setSaves({ busy: new Set(), failed: new Set() }), () => setSaves({ busy: new Set(), failed: new Set([path]) }));
+  };
+  const [relay, setRelay] = useState<RelayChoice | undefined>(undefined);
+  const readRelay = (): void => { void bridge().relay().then((r) => { if (!("waiting" in r)) setRelay({ mode: r.mode, ...(r.url !== undefined ? { url: r.url } : {}) }); }, () => undefined); };
+  // Only its own page shows it.
+  useEffect(() => { if (section === "devices") readRelay(); }, [props.settingsRev, section === "devices"]);
   const account = useAccount(s?.account, load, props.accountWaitMs);
   const signIns = s === undefined || s.signIns === "waiting" ? undefined : s.signIns;
   const keys: KeyRow[] | undefined = signIns?.map((r) => {
@@ -130,6 +150,14 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const [theme, setTheme] = useState<Theme | undefined>(undefined);
   // The initial read can land after the person's first pick. Never undo that newer choice.
   useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme((picked) => picked ?? r.theme); }, () => undefined); }, []);
+  // Changed from elsewhere while Settings is open: what the engine holds now.
+  const seen = useRef(props.settingsRev);
+  useEffect(() => {
+    if (seen.current === props.settingsRev) return;
+    seen.current = props.settingsRev;
+    void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined);
+    void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined);
+  }, [props.settingsRev]);
   const pickTheme = (next: Theme): void => {
     const was = theme;
     setTheme(next);
@@ -154,20 +182,30 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure("The setting wasn't saved."); });
   };
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
+  const own = ownEnvironment(door);
+  const phoneAlerts = own?.entries.flatMap((e) => (e.id.startsWith("push.") && isOn(e.id, "moss", "notifications") && e.change === "yes" && typeof e.value === "boolean" ? [{ id: e.id, title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: e.value }] : []));
+  const mode = ownEntry(door, "computers.mode");
+  const attach = mode?.choices !== undefined ? { title: mode.title, ...(mode.help !== undefined ? { help: mode.help } : {}), value: String(mode.value ?? ""), choices: mode.choices.map((c) => ({ value: String(c.value), title: c.title })), change: mode.change } : undefined;
+  const watchable = props.onWatchScreen === undefined ? [] : computers.filter((c) => c.self !== true);
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
-    devices: [],
+    devices: s === undefined || s.devices === "waiting" ? [] : s.devices.map((d) => ({
+      id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
+      ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
+    })),
+    plugins: listed.plugins,
+    ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}` : `Bots running on ${props.botsRun.name ?? "another environment"}` } : {}),
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
     ...(notices !== undefined ? { notifications: notices } : {}),
-    phoneAlerts: s?.phoneAlerts,
+    phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
   useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
-    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} botsRun={props.botsRun} pairing={props.pairing} onChanged={load} watch={props.onWatchScreen} /> },
-    { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
+    { id: "voice", title: "Voice", render: () => <Voice listed={listed} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "archived", title: "Archived bots", help: "Bringing one back brings its conversation, memory and routines with it.", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
   return (
@@ -176,6 +214,27 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
       hideRows={["main", "themePlugin", "textSize"]}
+      {...(door !== undefined ? { door } : {})}
+      saves={saves}
+      {...(listed.tools !== undefined ? { tools: listed.tools } : {})}
+      {...(call !== undefined ? {
+        onSetTool: (server, tool, permission) => act("tool.setPermission", { server, ...(tool !== undefined ? { tool } : {}), permission }, listed.reload, "The tool wasn't changed. Try again."),
+        onSetAvailability: (server, tool, availability) => act("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }, listed.reload, "The tool wasn't changed. Try again."),
+        onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, bot }, listed.reload, "The rule wasn't taken back. Try again."),
+        onMakeMain: (device) => act("main.set", { device }, load, "The main environment wasn't changed. Try again."),
+        ...(listed.oneAtATime !== undefined ? { oneAtATime: listed.oneAtATime, onPickActive: (point, entry) => act("point.active.set", { point, entry }, listed.reload, "The choice wasn't kept. Try again.") } : {}),
+      } satisfies Partial<Parameters<typeof SettingsModal>[0]> : {})}
+      onRemoveDevice={(id) => { setFailure(undefined); void bridge().removeDevice(id).then((ok) => { if (!ok) setFailure("The engine didn't take it."); }); }}
+      {...(relay !== undefined ? { relay } : {})}
+      onSetRelay={(choice) => { setFailure(undefined); void bridge().setRelay(choice).then((r) => { if (r.ok) setRelay({ mode: r.relay.mode, ...(r.relay.url !== undefined ? { url: r.relay.url } : {}) }); else { setFailure(r.why); readRelay(); } }); }}
+      {...(attach !== undefined ? { attach } : {})}
+      onSetAttach={(v) => void bridge().setAttachMode?.(v).then((ok) => { void listed.reload(); if (!ok) setFailure("The setting wasn't saved."); }, () => setFailure("The setting wasn't saved."))}
+      pairSlot={<PairDevice pairing={props.pairing} />}
+      devicesSlot={<><ScreenCard />{watchable.map((c) => (
+        <Row key={c.name} label={`${c.name}'s screen`}>
+          <button type="button" className="cl-settings__button" data-watch-screen disabled={!!c.screenUnavailable} onClick={() => props.onWatchScreen?.(c.name)}>{c.screenUnavailable ?? "Watch"}</button>
+        </Row>
+      ))}</>}
       section={section}
       onSection={(x) => { setSection(x); setItem(undefined); setFailure(undefined); }}
       {...(item !== undefined ? { item } : {})}
@@ -184,13 +243,15 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onChange={(path, v) => {
         if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); }
         if (path === "appearance.appIcon" && typeof v === "string") { setFailure(undefined); pickAppIcon(v); }
-        if (path.startsWith("push.") && typeof v === "boolean" && s?.phoneAlerts?.some(e => e.id === path)) {
+        if (path.startsWith("push.") && typeof v === "boolean" && phoneAlerts?.some(e => e.id === path)) {
           setFailure(undefined);
           void bridge().setNotification(path as `push.${string}`, v).then(r => {
             if (!r.ok) setFailure(r.why);
-            load();
+            void listed.reload();
           }, () => setFailure("The setting wasn't saved."));
         }
+        const plugin = /^plugins\.(.+)\.enabled$/.exec(path)?.[1];
+        if (plugin !== undefined && typeof v === "boolean") switchPlugin(path, plugin, v);
         const key = path.startsWith("notifications.") ? path.slice("notifications.".length) : "";
         if ((NOTIFICATION_KEYS as readonly string[]).includes(key) && typeof v === "boolean") { setFailure(undefined); flip(key as NotificationKey, v); }
       }}
@@ -304,92 +365,67 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   );
 }
 
-const KIND_WORDS: Record<string, string> = { desktop: "Environment", laptop: "Environment", phone: "Phone", tablet: "Tablet", cloud: "Cloud environment", browser: "Browser" };
+const VOICE = "moss/voice";
+const VOICE_PATH = `plugins.${VOICE}.enabled`;
 
-/** MOSS's Devices tab: its own content as it was (the devices, Pair a device, Relay, Screen viewing) until the pairing lane's
- *  changes are in; then it becomes the shared Devices page. */
-function Devices(props: { botsRun: SettingsPageProps["botsRun"]; watch: SettingsPageProps["onWatchScreen"]; s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
-  const s = props.s;
-  const [deviceNote, setDeviceNote] = useState<string | undefined>(undefined);
+/** The bots' voice: the voice plugin's switch, and whether replies are spoken (each bot's own voice is in its panel). */
+function Voice({ listed, onSwitch }: { listed: Listed; onSwitch: (on: boolean) => void }) {
+  const plugin = listed.plugins.find((p) => p.id === VOICE);
+  if (listed.door === undefined || plugin === undefined) return <Pending />;
   return (
-    <div className="ma2-tab" data-settings-tab="devices">
-      {props.botsRun && <p className="muted small" role="status">{props.botsRun.state === "paused"
-        ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}`
-        : `Bots running on ${props.botsRun.name ?? "another environment"}`}</p>}
-      {s?.attach !== undefined && s.attach !== "waiting" ? (
-        <AttachRow
-          entry={s.attach}
-          path="computers.mode"
-          onPick={(v) => void bridge().setAttachMode?.(v).then((ok) => { if (ok) props.onChanged(); else setDeviceNote("The setting wasn't saved."); }, () => setDeviceNote("The setting wasn't saved."))}
-        />
-      ) : null}
-      <Card title="Devices" id="devices">
-        {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this environment.</p> : (
-          <ul className="kv">
-            {s.devices.map((d) => (
-              <li key={d.id} data-device={d.id}>
-                <span>{d.name}{d.here === true ? " (this environment)" : ""}</span>
-                <span className="muted" data-device-seen>{[KIND_WORDS[d.kind] ?? d.kind, ...(d.apps ?? []).map((app) => app === "moss" ? "MOSS" : "MOSS Code"), seenWords(d)].join(" · ")}</span>
-                {d.here === true ? null : <button type="button" className="text-button" aria-label={`Remove ${d.name}`} onClick={() => void bridge().removeDevice(d.id).then(() => setDeviceNote("Look for the card to confirm removing it."))}>Remove</button>}
-              </li>
-            ))}
-          </ul>
-        )}
-        {deviceNote !== undefined ? <p className="add__note" role="status">{deviceNote}</p> : null}
-        {s === undefined || s.devices === "waiting" ? null : <PairDevice pairing={props.pairing} />}
-      </Card>
-      <Card title="Relay" id="relay" help="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
-        <RelayChoice />
-      </Card>
-      <ScreenCard />
-      {props.watch && s && s.computers !== "waiting" ? s.computers.filter(c => !c.self).map(c => (
-        <button key={c.name} type="button" className="text-button" disabled={!!c.screenUnavailable} onClick={() => props.watch?.(c.name)}>
-          {c.screenUnavailable ? `${c.name} — ${c.screenUnavailable}` : `Watch ${c.name}’s screen`}
-        </button>
-      )) : null}
-    </div>
+    <>
+      <Row label="Voice" help="Each bot's own voice is in its settings."><Toggle label="Voice" on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
+      {ownEntry(listed.door, `plugin:${VOICE}.speakReplies`) !== undefined ? <EntryRows door={listed.door} app="moss" page="voice" /> : null}
+    </>
   );
 }
 
-function seenWords(d: { here?: boolean; online?: boolean; lastSeen?: number }): string {
-  if (d.here === true || d.online === true) return "online now";
-  return d.lastSeen === undefined ? "not seen yet" : `last seen ${new Date(d.lastSeen).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
+interface Listed {
+  call: SettingsCall | undefined;
+  door: ReturnType<typeof settingsDoor> | undefined;
+  plugins: SettingsValues["plugins"];
+  tools: ToolsView | undefined;
+  oneAtATime: OneAtATimeView[] | undefined;
+  /** Reads everything again; settles once the settings list is in. */
+  reload: () => Promise<void>;
 }
 
-/** Which relay the links use (spec §8.3): n0's public relays (the default), a server of the person's own, or none. Saved by the
- *  engine at once. A relay plugin that is installed is listed and not offered: the links take none yet. */
-export function RelayChoice() {
-  const [saved, setSaved] = useState<RelayRow | undefined>(undefined);
-  const [mode, setMode] = useState<RelayRow["mode"]>("n0");
-  const [url, setUrl] = useState("");
-  const [note, setNote] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    void bridge().relay().then((r) => { if ("waiting" in r) { setNote("The engine didn't answer yet."); return; } setSaved(r); setMode(r.mode); setUrl(r.url ?? ""); });
+/** What the pages draw from the engine through main's one gate (main/settings-calls.ts): the settings list, the plugins, and the
+ *  tools while their page is open. Read again whenever a setting changed, here or anywhere else. */
+function useListed(settingsRev: number, devicesRev: number, section: string, bots: readonly BotRow[]): Listed {
+  const call = useMemo<SettingsCall | undefined>(() => {
+    const b = bridge();
+    return b.settingsCall === undefined ? undefined : async (method, params) => {
+      const r = await b.settingsCall!(method, params);
+      if (!r.ok) throw new Error("not taken");
+      return r.value;
+    };
   }, []);
-  const changed = saved !== undefined && (saved.mode !== mode || (mode === "custom" && (saved.url ?? "") !== url.trim()));
-  const valid = mode !== "custom" || /^https:\/\/[^\s/@]+/i.test(url.trim());
-  const save = async (): Promise<void> => {
-    const r = await bridge().setRelay({ mode, ...(mode === "custom" ? { url: url.trim() } : {}) });
-    if (r.ok) { setSaved({ ...r.relay, ...(saved?.plugins !== undefined ? { plugins: saved.plugins } : {}) }); setUrl(r.relay.url ?? ""); setNote("Saved. The links use it now."); } else { setNote(r.why); if (saved !== undefined) { setMode(saved.mode); setUrl(saved.url ?? ""); } }
-  };
-  const option = (value: RelayRow["mode"], title: string, detail?: string) => (
-    <label className="ma2-relay__option" data-relay={value}>
-      <input type="radio" name="relay" value={value} disabled={saved === undefined} checked={mode === value} onChange={() => { setNote(undefined); setMode(value); }} />
-      <span><strong>{title}</strong>{detail !== undefined ? <> <span className="muted small">{detail}</span></> : null}</span>
-    </label>
-  );
-  return (
-    <div className="ma2-relay" data-relay-settings>
-      {option("n0", "n0's public relays", "On by default. Run by n0, free to use.")}
-      {option("custom", "A server of your own")}
-      {mode === "custom" ? <input className="field" type="url" placeholder="https://relay.example.com" aria-label="Relay server's address" value={url} onChange={(e) => { setNote(undefined); setUrl(e.target.value); }} data-relay-url /> : null}
-      {option("off", "No relay", "Devices that can't reach each other directly won't connect at all.")}
-      <div className="ma2-pair__row">
-        <button type="button" className="text-button" data-relay-save disabled={!changed || !valid || (mode === "custom" && url.trim() === "")} onClick={() => void save()}>Save</button>
-      </div>
-      {note !== undefined ? <p className="add__note" role="status" data-relay-note>{note}</p> : null}
-    </div>
-  );
+  const [environments, setEnvironments] = useState<ListedEnvironment[]>([]);
+  const [plugins, setPlugins] = useState<SettingsValues["plugins"]>([]);
+  const [raw, setRaw] = useState<{ plugins: ToolsView["plugins"] } | undefined>(undefined);
+  const [points, setPoints] = useState<OneAtATimeView[] | undefined>(undefined);
+  const at = useRef(section);
+  at.current = section;
+  // The newest read of each kind wins; a slower older one is let go.
+  const turn = useRef(0);
+  const readTools = useCallback(async (): Promise<void> => {
+    if (at.current === "tools") setRaw((await call?.("tool.permissions", {})) as typeof raw);
+  }, [call]);
+  const reload = useCallback(async (): Promise<void> => {
+    if (call === undefined) return;
+    const mine = ++turn.current;
+    void call("plugin.list", {}).then((r) => { if (mine === turn.current) setPlugins((r as { plugins: Parameters<typeof pluginRow>[0][] }).plugins.map(pluginRow)); }, () => undefined);
+    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en }))); }, () => undefined);
+    void readTools().catch(() => undefined);
+    await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); }, () => undefined);
+  }, [call, readTools]);
+  useEffect(() => { void reload(); }, [reload, settingsRev, devicesRev]);
+  useEffect(() => { void readTools().catch(() => undefined); }, [readTools, section]);
+  const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, { environments, changed: reload, secrets: true })), [call, environments, reload]);
+  const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
+  const tools = raw && { plugins: raw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: nameOf(r.bot) })) })) })) };
+  return { call, door, plugins, tools, oneAtATime: points, reload };
 }
 
 /** One of a plugin's sign-ins. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
@@ -477,19 +513,14 @@ function Archived() {
   useEffect(load, []);
   if (bots === undefined) return <Pending />;
   return (
-    <Card title="Archived bots" id="archived" help="Bots you archived. Bringing one back brings its conversation, memory and routines with it.">
-      {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="muted">None.</p> : (
-        <ul className="kv">
-          {bots.map((b) => (
-            <li key={b.id} data-archived-bot={b.id}>
-              <span>{b.name}</span>
-              <button type="button" className="text-button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : "The engine didn't bring the bot back."); load(); })}>Bring back</button>
-              <button type="button" className="text-button text-button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
-    </Card>
+    <>
+      {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">None.</p> : bots.map((b) => (
+        <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
+          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : "The engine didn't bring the bot back."); load(); })}>Bring back</button>
+          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete</button>
+        </Row></div>
+      ))}
+      {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
+    </>
   );
 }

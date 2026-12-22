@@ -1,3 +1,4 @@
+import { MossIcon } from "../icons";
 import { useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { SessionIdentity } from "../SessionIdentity";
 import { COLORS, MOODS, SHAPES, SessionShard, ShardProvider, shardBot, type ShardDesign, type ShardMood } from "./index";
@@ -52,15 +53,15 @@ function Places({ dark, mood }: { dark: boolean; mood: ShardMood }) {
   } as CSSProperties}>
     <strong style={{ fontSize: 17 }}>{dark ? "Dark" : "Light"}</strong>
     {place("Session header", 32, <span><b>Garden</b><br /><small>Built-in · Studio</small></span>)}
-    {place("Session list", 20, <><b>Sessions</b><span style={{ marginLeft: "auto" }}>＋</span></>)}
+    {place("Session list", 20, <><b>Sessions</b><MossIcon name="plus" style={{ marginLeft: "auto" }} /></>)}
     <Example title="Garden" agent="Built-in" environment="Studio" state="Working" />
     <Example title="Field notes" agent="Local" environment="Laptop" state="Ready" />
     <Example title="First light" agent="Built-in" environment="Studio" state="Waiting" />
     {place("Canvas", 20, <b>Workspace</b>)}
     <Example title="Garden" agent="Built-in" environment="Studio" state="Working" block />
-    {place("Menu bar · 18 px", 18, <span style={{ marginLeft: "auto" }}>◒　9:41</span>)}
-    {place("Phone header", 26, <><b>Garden</b><span style={{ marginLeft: "auto" }}>＋</span></>)}
-    {place("Phone tabs", 22, <span style={{ ...row, flex: 1, justifyContent: "space-around" }}><span>▤</span><span>＋</span><span>⚙</span></span>)}
+    {place("Menu bar · 18 px", 18, <span style={{ marginLeft: "auto" }}><MossIcon name="moon" size={14} />　9:41</span>)}
+    {place("Phone header", 26, <><b>Garden</b><MossIcon name="plus" style={{ marginLeft: "auto" }} /></>)}
+    {place("Phone tabs", 22, <span style={{ ...row, flex: 1, justifyContent: "space-around" }}><MossIcon name="list" /><MossIcon name="plus" /><MossIcon name="gear" /></span>)}
     {place("App switcher", 40, <b>MOSS Code</b>)}
   </div>;
 }

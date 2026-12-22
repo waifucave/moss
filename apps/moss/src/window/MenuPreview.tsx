@@ -1,8 +1,10 @@
 // The runner's offscreen page has no WindowServer material. Blur the test pattern in
 // Chromium to inspect foreground contrast. Nothing here is loaded by the tray.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useLayoutEffect, useRef } from "react";
 import { botPixels, defaultGaze, gazes } from "../main/bot-item";
-import { chevronPixels, markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
+import { chevronPixels } from "../../../desktop/src/main/icons";
+import { markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
 import { sessionButton, watchSessionList } from "../../../desktop/src/core/menu-row";
 import { codeShard, recentCode } from "../../../desktop/src/code-menu";
 import { botSVG } from "@waifucave/moss-plugin-sdk/ui/shards";
@@ -110,7 +112,7 @@ function CodePreview() {
   }, []);
   return <div className="menu-bar-panel" style={{ "--tint": design.seam } as React.CSSProperties}>
     <link rel="stylesheet" href="code-menu.css" />
-    <button className="menu-full icon-button" aria-label="New session"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg></button>
+    <button className="menu-full icon-button" aria-label="New session"><MossIcon name="plus" size={17} /></button>
     <div className="menu-face"><img alt="Waiting for you" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(botSVG(design, { size: 36, piece: dark ? "#fff" : "#111" }))} /></div>
     <span className="menu-name">MOSS Code</span>
     <div id="running" ref={ref} />

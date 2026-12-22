@@ -299,7 +299,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   useEffect(() => {
     if (core === undefined || archived || api.host === undefined) return;
     let live = true;
-    void (core.call as (m: string, p: unknown) => Promise<{ auth?: { secret?: string; state: string }[] }>)("plugin.auth.list", { id: "moss/conversation" }).then((r) => {
+    void (core.call as (m: string, p: unknown) => Promise<{ auth?: { secret?: string; state: string }[] }>)("plugin.auth.list", { id: api.plugin.id }).then((r) => {
       if (!live) return;
       const feeds: Partial<Record<Feed, LiveLookup>> = {};
       for (const a of r.auth ?? []) {

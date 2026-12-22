@@ -3,7 +3,7 @@
 // name, the last line of its activity, the time and an unread dot), and at the bottom the Plugins page and the person's
 // account (MOSS's Settings). Every word a bot wrote is drawn as text, never as markup.
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { Face, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
@@ -59,11 +59,11 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
     <UltraThinMaterial as="nav" surface="sidebar" className="list" data-col="list" aria-label="Bots">
       <div className="list__top">
         <label className="search">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.6 10.6 14 14" /></svg>
+          <MossIcon name="search" size={15} />
           <input type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search bots" />
         </label>
         <button type="button" className="icon-button" aria-label="New bot" title="New bot" onClick={() => { setMaterial("flat"); setNaming(true); setWhy(undefined); }}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          <MossIcon name="plus" size={17} />
         </button>
       </div>
       {props.view.botsRun !== undefined ? (
@@ -110,13 +110,13 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
       <div className="list__bottom">
         {props.view.notices !== undefined ? <Notices notices={props.view.notices} /> : null}
         <button type="button" className={`nav-item${"page" in props.page && props.page.page === "plugins" ? " is-on" : ""}`} onClick={() => props.onPage({ page: "plugins" })}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="9" width="4.5" height="4.5" rx="1.2" /></svg>
+          <MossIcon name="grid" size={17} />
           Plugins
         </button>
         <button type="button" className={`nav-item account${"page" in props.page && props.page.page === "settings" ? " is-on" : ""}`} onClick={() => props.onPage({ page: "settings" })}>
           <span className="account__dot" aria-hidden="true">Y</span>
           <span className="account__name">You</span>
-          <svg className="account__gear" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+          <MossIcon name="gear" className="account__gear" size={17} />
         </button>
       </div>
     </UltraThinMaterial>

@@ -4,7 +4,7 @@
 // One bar for the compact and the typing pill, so the field survives the first keystroke.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui";
+import { FaceCanvas, iconArt, type Mood } from "@waifucave/moss-plugin-sdk/ui";
 import { accessoriesVisible, type CircleRole, type Presentation } from "../model/metrics";
 import type { PillFacePins } from "../model/targets";
 import { t } from "../strings";
@@ -207,10 +207,12 @@ export function Bar(props: BarProps): ReactElement {
 
 /** The stop on its way: an arc turning, by SVG's own animation (no stylesheet keyframes). */
 function Spinner(): ReactElement {
+  const spinner = iconArt("spinner");
+  const center = spinner.grid / 2;
   return (
-    <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true" focusable="false" data-glyph="spinner">
-      <path d="M8 2.2a5.8 5.8 0 1 1-5.8 5.8" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-        <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="0.9s" repeatCount="indefinite" />
+    <svg viewBox={spinner.viewBox} width="1em" height="1em" aria-hidden="true" focusable="false" data-glyph="spinner">
+      <path d={spinner.path} fill="none" stroke="currentColor" strokeWidth={spinner.strokeWidth} strokeLinecap="round">
+        <animateTransform attributeName="transform" type="rotate" from={`0 ${center} ${center}`} to={`360 ${center} ${center}`} dur="0.9s" repeatCount="indefinite" />
       </path>
     </svg>
   );

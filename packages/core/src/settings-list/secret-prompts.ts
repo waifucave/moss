@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { SETTINGS_LIST_METHODS as methods, type SecretPrompt } from "@waifucave/moss-protocol";
+import { z } from "zod";
+import { SETTINGS_LIST_METHODS as methods, type SavedSecret, type SecretPrompt } from "@waifucave/moss-protocol";
 import { handler, requireUser, type MethodContext } from "../rpc/handler";
 import { requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { ContractError } from "../contracts/common";
@@ -8,6 +9,8 @@ import { isConversationKey } from "../sync/key-items";
 
 export const ref = (name: string) => ({ owner: { kind: "core" as const }, name: "chat-secret:" + name });
 export const used = (name: string) => ({ owner: { kind: "device" as const }, name: "chat-used:" + name });
+
+export const SavedSecretValue = z.object({ value: z.string().min(1).max(8192), purpose: z.string().max(500) });
 
 interface Entry {
   prompt: SecretPrompt;
@@ -39,13 +42,53 @@ export class SecretPrompts {
     });
   }
 
-  methods(phoneMay: PhoneMay) {
+  /** The secrets saved for the bots: names, purposes and last use here, never a value. */
+  async saved(): Promise<SavedSecret[]> {
+    const rows: SavedSecret[] = [];
+    for (const m of await this.store.list({ kind: "core" })) {
+      if (!isConversationKey(m.ref.name)) continue;
+      const name = m.ref.name.slice(ref("").name.length);
+      const kept = await this.store.get(m.ref);
+      if (kept === null) continue;
+      const last = await this.store.get(used(name));
+      rows.push({ name, purpose: SavedSecretValue.parse(JSON.parse(kept.value.reveal())).purpose, lastUsedHere: last ? Number(last.value.reveal()) : null });
+    }
+    return rows;
+  }
+
+  async keep(name: string, purpose: string, value: string): Promise<void> {
+    await this.store.set(ref(name), JSON.stringify({ value, purpose }));
+    await this.store.delete(used(name));
+  }
+
+  async remove(name: string): Promise<void> {
+    await this.store.delete(ref(name));
+    await this.store.delete(used(name));
+  }
+
+  methods(phoneMay: PhoneMay, changed: () => void = () => {}) {
     const guard = (ctx: MethodContext) => {
       const user = requireUser(ctx, "enter a secret");
       if (user.client !== "app" && user.client !== "ios" && user.client !== "android") throw new ContractError("refused", "Use the entry card.");
       requirePairedPhone(user, phoneMay, "enter a secret");
     };
+    // The person's own list in Settings: from an app's window, never a phone (the methods' role).
+    const own = async <T>(ctx: MethodContext, run: () => Promise<T>): Promise<T> => {
+      if (requireUser(ctx, "manage saved secrets").client !== "app") throw new ContractError("refused", "Open Settings in MOSS.");
+      try { return await run(); } catch { throw new ContractError("failed", "The saved secrets couldn't be read or changed."); }
+    };
     return {
+      [methods.secretSaved.name]: handler(methods.secretSaved, (_, ctx) => own(ctx, async () => ({ secrets: await this.saved() }))),
+      [methods.secretSave.name]: handler(methods.secretSave, ({ name, purpose, value }, ctx) => own(ctx, async () => {
+        await this.keep(name, purpose, value);
+        changed();
+        return { secrets: await this.saved() };
+      })),
+      [methods.secretRemove.name]: handler(methods.secretRemove, ({ name }, ctx) => own(ctx, async () => {
+        await this.remove(name);
+        changed();
+        return { secrets: await this.saved() };
+      })),
       [methods.secretPending.name]: handler(methods.secretPending, (_, ctx) => {
         guard(ctx);
         return { prompts: Array.from(this.pending.values(), e => e.prompt) };
@@ -59,9 +102,9 @@ export class SecretPrompts {
         try {
           if (value !== null && e.granted()) {
             const { name, purpose } = e.prompt;
-            await this.store.set(ref(name), JSON.stringify({ value, purpose }));
+            await this.keep(name, purpose, value);
             saved = true;
-            await this.store.delete(used(name));
+            changed();
           }
         } catch { /* No storage error, including its cause, crosses the RPC boundary. */ }
         finally { e.finish(saved); this.changed(); }

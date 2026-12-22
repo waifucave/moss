@@ -35,6 +35,20 @@ describe("the editor's look", () => {
     expect(l.settings["editor.fontFamily"]).toBe("ui-monospace, Menlo, monospace");
   });
 
+  test("the two built-in icon themes are independent defaults in either appearance", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const { settings } = lookOf({ appearance: scheme });
+      expect(settings["workbench.productIconTheme"]).toBe("moss-controls");
+      expect(settings["workbench.iconTheme"]).toBe("moss-files");
+      for (const key of ["workbench.productIconTheme", "workbench.iconTheme"]) {
+        const machine = machineSettings(settings, { [key]: null }, { [key]: "moss-old" });
+        expect(Object.hasOwn(machine, key)).toBe(false);
+        const other = key === "workbench.iconTheme" ? "workbench.productIconTheme" : "workbench.iconTheme";
+        expect(machine[other]).toBe(settings[other]);
+      }
+    }
+  });
+
   test("a token that is missing or not a hex colour leaves its key out, and no colour of the map is blue", () => {
     const c = lookOf({ "color.canvas": "rgb(0,0,0)", "color.surface": "#FFFFFF" }).settings["workbench.colorCustomizations"] as Record<string, string>;
     expect(c["sideBar.background"]).toBeUndefined();

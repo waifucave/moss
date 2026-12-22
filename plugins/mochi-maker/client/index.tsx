@@ -1,8 +1,8 @@
 // The Mochi Maker panel: the editor in a frame of its own, on the person's files (`MossDesktop`), and the answers to the
 // host half's tool requests for this panel's session. `MochiPanel` fills the `panel` spot keyed `mochi-maker`, in coding
 // sessions (`when.session`).
-import { openChannel, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState } from "react";
+import { openChannel, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { answerRequests } from "./answer";
 import { CHANNEL_NAME, channelAdapter, type ChannelLike, type HostEvents } from "./channel";
 import { bootEditor, domFrameHost, type BootedEditor, type EditorEntry } from "./editor-frame";
@@ -11,6 +11,7 @@ import type { PanelChannel } from "./channel";
 import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
 import { runPanelTool, type MochiLike } from "./run-tool";
+import { editorLook, mountControls } from "./controls";
 
 export interface MochiPanelProps { session?: string }
 
@@ -26,6 +27,14 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 export function MochiPanel({ props }: { props: MochiPanelProps }) {
   const api = usePluginApi();
+  const tokens = useTokens();
+  const [page, setPage] = useState<Document>();
+  useLayoutEffect(() => {
+    if (page) editorLook(page, tokens);
+  }, [page, tokens]);
+  useLayoutEffect(() => {
+    if (page) return mountControls(page);
+  }, [page]);
   const holder = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [busy, setBusy] = useState(false);
@@ -34,6 +43,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
   useHoldAwake(busy || dirty);
 
   useEffect(() => {
+    setPage(undefined);
     let booted: BootedEditor | undefined;
     let stopAnswering: (() => void) | undefined;
     let stopped = false;
@@ -63,6 +73,8 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 10 * 60_000 });
         if (stopped || holder.current === null) return;
         booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => api.downloads.import("editor", path, { frame: frame as HTMLIFrameElement }));
+        if (stopped) { booted.stop(); return; }
+        setPage(holder.current?.querySelector("iframe")?.contentDocument ?? undefined);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
           if (stopped) return;
           if (waited >= BOOT_MS) throw new Error("The editor did not start.");

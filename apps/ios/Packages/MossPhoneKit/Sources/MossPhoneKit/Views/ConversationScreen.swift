@@ -143,9 +143,14 @@ public struct ConversationScreen: View {
                     }
                     if busy {
                         HStack {
-                            ThinkingDots()
-                                .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
-                                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+                            HStack(spacing: 7) {
+                                if pending.isEmpty, !model.reconnecting, let icon = model.activeTool {
+                                    LiveToolGlyph(icon: icon)
+                                }
+                                ThinkingDots()
+                            }
+                            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
+                            .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                             Spacer()
                         }
                         .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
@@ -289,7 +294,7 @@ public struct ConversationScreen: View {
                         VStack(spacing: 6) {
                             if let e = model.errorText {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
+                                    MossGlyph(.alert, size: 19).accessibilityHidden(true).foregroundStyle(Theme.subtle)
                                     Text(e).font(.footnote).foregroundStyle(Theme.subtle)
                                     Spacer(minLength: 0)
                                     if model.failedSend != nil {
@@ -442,11 +447,11 @@ struct JumpToEnd: View {
             Group {
                 switch kind {
                 case .arrow:
-                    Image(systemName: "arrow.down").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+                    MossGlyph(.arrowDown, size: 21).frame(width: 44, height: 44)
                 case .thinking:
                     ThinkingDots().padding(.horizontal, 18).frame(height: 44)
                 case .answer:
-                    HStack(spacing: 6) { Text("Answer"); Image(systemName: "arrow.down") }
+                    HStack(spacing: 6) { Text("Answer"); MossGlyph(.arrowDown, size: 21) }
                         .font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(height: 44)
                 }
             }
@@ -639,7 +644,7 @@ struct MessageRow: View {
             VStack(alignment: .trailing, spacing: ChatRhythm.sameSpeaker) {
                 if let id = message.answersQuestion {
                     // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
-                    Label((answered[id] ?? message.answersQuestionText).map { "Answer to: \($0)" } ?? "Answer to a question", systemImage: "arrowshape.turn.up.left")
+                    Label((answered[id] ?? message.answersQuestionText).map { "Answer to: \($0)" } ?? "Answer to a question", moss: .reply)
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let quote = parts.quote { QuoteStrip(text: quote) }
@@ -715,7 +720,7 @@ struct FileCard: View {
     let file: ChatFile
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: AttachmentSymbol.forName(file.name))
+            MossGlyph(AttachmentSymbol.forName(file.name))
                 .font(.title2).foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -725,7 +730,7 @@ struct FileCard: View {
                 Text(file.detail).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(.secondary).accessibilityHidden(true)
+            MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary).accessibilityHidden(true)
         }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -766,10 +771,10 @@ struct ReplyFilesRow: View {
                 } else {
                     Button { onOpen?(f) } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: f.picture ? "photo" : "doc").foregroundStyle(.secondary)
+                            MossGlyph(f.picture ? .image : .file).foregroundStyle(.secondary)
                             Text(detail(f)).font(.subheadline).fadesWhenLong(wrapLines: 1)
                             Spacer(minLength: 8)
-                            Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
+                            MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -867,11 +872,11 @@ struct AskedQuestionRow: View {
             Group {
                 if let s = question.state.status {
                     VStack(alignment: .leading, spacing: 2) {
-                        Label(s.title, systemImage: s.symbol).font(.footnote.weight(.semibold))
+                        Label(s.title, moss: s.symbol).font(.footnote.weight(.semibold))
                         // The plugin's id, small and as plain text.
                         if let d = s.detail { Text(verbatim: d).font(.caption2).lineLimit(1).truncationMode(.middle) }
                     }
-                } else { Label("Waiting for your answer below", systemImage: "questionmark.bubble").font(.footnote) }
+                } else { Label("Waiting for your answer below", moss: .question).font(.footnote) }
             }
             .foregroundStyle(Theme.subtle)
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)

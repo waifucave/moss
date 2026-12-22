@@ -89,7 +89,7 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
   }
 }
 .moss-notices__pill { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer; }
-.moss-notices__pill svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.moss-notices__pill svg { width: 17px; height: 17px; }
 .moss-notices__pill:hover { border-color: currentColor; }
 .moss-notices__count { position: absolute; right: -3px; top: -4px; min-width: 10px; padding: 0 3px; border-radius: 9px; background: var(--moss-color-text, CanvasText); color: var(--moss-color-canvas, Canvas); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 16px; }
@@ -101,7 +101,7 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-notices__item:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }
 .moss-notices__text { margin: 0; overflow-wrap: anywhere; }
 .moss-notices__meta { margin: 2px 0 0; color: var(--moss-color-text-muted, GrayText); font-size: 12px; overflow-wrap: anywhere; }
-.moss-notices__x { position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }
+.moss-notices__x { display: grid; place-items: center; position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }
 .moss-notices__x:hover { color: var(--moss-color-text, CanvasText); background: color-mix(in srgb, CanvasText 8%, transparent); }
 
 /* MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; macOS keeps its own overlay bars): the one rule of

@@ -232,6 +232,10 @@ describe("the download card", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
+    for (const [label, icon] of [["Open…", "folder-open"], ["Save", "save"], ["Save as…", "save-as"]] as const) {
+      const control = screen.getByRole("button", { name: label });
+      expect(control.querySelector("[data-moss-icon]")?.getAttribute("data-moss-icon")).toBe(icon);
+    }
     expect(screen.getByText("Untitled presentation")).toBeTruthy();
     expect(document.querySelector("[data-office-panel=deckcraft]")?.getAttribute("data-office-state")).toBe("ready");
   });

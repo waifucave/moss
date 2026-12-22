@@ -8,8 +8,7 @@
 // Right opens a folder (or steps into it), Left closes it (or steps out to its folder), Home and End
 // go to the ends. A listing that loops back on itself (a link to a folder above) draws each folder
 // once. Names and the file's lines show hidden characters (bidi controls, zero-width ones) as marks.
-import { Spot, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { ChevronDown, ChevronRight, File, Folder, Search } from "lucide-react";
+import { MossIcon, Spot, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { useDropWhole } from "./drop-whole";
 import { visiblePaths } from "./filter";
@@ -17,10 +16,9 @@ import { hasHidden, ShowHidden } from "./hidden";
 import { S } from "./strings";
 import type { FileEntry, FilesPanelProps, FilesTitleProps, OpenEntry } from "./types";
 
-// Lucide's icons (ISC, `LICENSES/lucide-react.txt`), at Lucide's 2 stroke. Decorative.
 const Icon = ({ kind, open }: { kind: "dir" | "file"; open?: boolean }) => {
-  const Glyph = kind === "dir" ? (open ? ChevronDown : ChevronRight) : File;
-  return <Glyph className="cl-files-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />;
+  if (kind === "file") return <MossIcon name="file" className="cl-files-icon" size={14} />;
+  return <MossIcon name={open ? "chevron-down" : "chevron-right"} className="cl-files-icon" size={14} />;
 };
 
 /** The last part of a path, either separator. */
@@ -33,7 +31,7 @@ export function FilesTitle({ root, computer }: FilesTitleProps) {
   useDropWhole(row, ".cl-files-title__name", `${root}|${computer}`);
   return (
     <div className="cl-files-title" ref={row} title={`${root} · ${S.on(computer)}`} aria-label={S.title(folderName(root), computer)}>
-      <Folder className="cl-files-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+      <MossIcon name="folder" className="cl-files-icon" size={14} />
       <span className="cl-files-title__name">
         <ShowHidden text={folderName(root)} />
       </span>
@@ -278,7 +276,7 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
           </TextFile>
         ) : (
           <div className="cl-files__empty">
-            <Folder className="cl-files-icon" size={18} strokeWidth={1.75} aria-hidden="true" focusable="false" />
+            <MossIcon name="folder" className="cl-files-icon" size={18} />
             <p className="cl-files__empty-title">{S.emptyTitle}</p>
             <p className="cl-files__empty-text">{S.emptyText}</p>
           </div>
@@ -286,7 +284,7 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
       </div>
       <div className="cl-files__side">
         <label className="cl-files__filter">
-          <Search className="cl-files-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+          <MossIcon name="search" className="cl-files-icon" size={14} />
           <input
             className="cl-files__filter-input"
             type="search"

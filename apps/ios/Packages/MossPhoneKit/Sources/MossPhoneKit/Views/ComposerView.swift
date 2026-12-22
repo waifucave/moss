@@ -33,6 +33,9 @@ enum ComposerMetrics {
     static let fieldCapCategory: UIContentSizeCategory = .accessibilityLarge
     /// The slot an icon sits in, and the send and stop slot.
     static let iconSlot: CGFloat = 36
+    static let microphoneSize: CGFloat = 24
+    static let attachmentSize: CGFloat = 24
+    static let actionSize: CGFloat = 21
     static let primarySlot: CGFloat = 44
     static let side: CGFloat = 22
     static let chatSide: CGFloat = 24
@@ -311,15 +314,19 @@ struct ComposerView: View {
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
 
-    private func composerIcon(_ symbol: String, font: Font, slot: CGFloat = ComposerMetrics.iconSlot) -> some View {
-        Image(systemName: symbol).font(font).imageScale(.large).foregroundStyle(.primary)
+    private func attachmentIcon(slot: CGFloat) -> some View {
+        MossGlyph(.plus, size: ComposerMetrics.attachmentSize, relativeTo: .callout).foregroundStyle(.primary)
             .dynamicTypeSize(...ComposerMetrics.iconCap)
             .frame(width: slot, height: slot).contentShape(.circle)
     }
 
-    /// A bare 36 pt decorative glyph slot (the microphone): hidden from VoiceOver so it never presents as a dead control.
-    private func mockIcon(_ symbol: String, font: Font) -> some View {
-        composerIcon(symbol, font: font).accessibilityHidden(true)
+    /// Decorative on both rows. The coding composer uses a wider slot.
+    private func microphone(slot: CGFloat) -> some View {
+        MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .callout)
+            .foregroundStyle(.primary)
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: slot, height: slot)
+            .accessibilityHidden(true)
     }
 
     /// The plus. `slot` is its touch target: the bots' pill keeps its 36 pt slot, a coding session's second row a full 44.
@@ -338,7 +345,7 @@ struct ComposerView: View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { isPickerPresented.toggle() }
         } label: {
-            composerIcon("plus", font: Font.callout.weight(.medium), slot: slot).opacity(isPickerPresented ? 0 : 1)
+            attachmentIcon(slot: slot).opacity(isPickerPresented ? 0 : 1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add to message")
@@ -364,12 +371,12 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             switch page {
             case .rows:
-                if offers.pictures, cameraAvailable { action("Camera", "camera") { close(); showCamera = true } }
-                if offers.pictures { action("Photos", "photo") { close(); showPhotos = true } }
-                if offers.files { action("Files", "paperclip", value: offers.fileKeptDays.map { "Kept \($0) days" }) { close(); showFiles = true } }
-                if !offers.commands.isEmpty { action("Plugins", "puzzlepiece", chevron: true) { go(.plugins) } }
+                if offers.pictures, cameraAvailable { action("Camera", .camera) { close(); showCamera = true } }
+                if offers.pictures { action("Photos", .image) { close(); showPhotos = true } }
+                if offers.files { action("Files", .paperclip, value: offers.fileKeptDays.map { "Kept \($0) days" }) { close(); showFiles = true } }
+                if !offers.commands.isEmpty { action("Plugins", .plugin, chevron: true) { go(.plugins) } }
                 ForEach(offers.modes, id: \.self) { mode in
-                    action(mode.name, "switch.2", selected: mode.selected) {
+                    action(mode.name, .controls, selected: mode.selected) {
                         close()
                         Task { await model.setMode(mode) }
                     }
@@ -377,7 +384,7 @@ struct ComposerView: View {
             case .plugins:
                 back("Plugins")
                 ForEach(offers.commands) { command in
-                    action(command.title, "puzzlepiece") { Task { await model.run(command) }; close() }
+                    action(command.title, .plugin) { Task { await model.run(command) }; close() }
                 }
             }
         }
@@ -389,7 +396,7 @@ struct ComposerView: View {
     private func back(_ title: String) -> some View {
         Button { go(.rows) } label: {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                MossGlyph(.chevronLeft, size: 17)
                 Text(title).font(.body)
                 Spacer()
             }
@@ -399,15 +406,15 @@ struct ComposerView: View {
         .accessibilityLabel("Back from \(title)")
     }
 
-    private func action(_ title: String, _ symbol: String, value: String? = nil, selected: Bool = false, chevron: Bool = false, _ run: @escaping () -> Void) -> some View {
+    private func action(_ title: String, _ symbol: MossIcon, value: String? = nil, selected: Bool = false, chevron: Bool = false, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 16) {
                 Circle().fill(.primary.opacity(0.10)).frame(width: 44, height: 44)
-                    .overlay(Image(systemName: symbol).font(Font.body.weight(.semibold)).foregroundStyle(Color.primary))
+                    .overlay(MossGlyph(symbol, size: 21).foregroundStyle(Color.primary))
                 Text(title).font(.body).fadesWhenLong().foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
-                if selected { Image(systemName: "checkmark").font(Font.body.weight(.semibold)).foregroundStyle(Color.primary) }
-                else if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+                if selected { MossGlyph(.check, size: 18).foregroundStyle(Color.primary) }
+                else if chevron { MossGlyph(.chevronRight, size: 15).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: offers.modes.isEmpty ? 68 : 52, alignment: .leading)
@@ -423,10 +430,7 @@ struct ComposerView: View {
     private var codingTrailing: some View {
         HStack(spacing: 0) {
             if !isStreaming {
-                Image(systemName: "mic").font(Font.callout.weight(.medium)).imageScale(.large).foregroundStyle(.primary)
-                    .dynamicTypeSize(...ComposerMetrics.iconCap)
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
+                microphone(slot: 44)
             }
             if isStreaming || hasContent { primarySlot }
         }
@@ -434,7 +438,7 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if text.isEmpty && !isStreaming { mockIcon("mic", font: Font.callout.weight(.medium)) }
+            if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
     }
@@ -446,7 +450,7 @@ struct ComposerView: View {
             Button { Task { await model.stop() } } label: {
                 darkCircle {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
-                    else { Image(systemName: "stop.fill").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
+                    else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
                 }
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
@@ -455,7 +459,7 @@ struct ComposerView: View {
             .accessibilityLabel("Stop")
         } else if !text.isEmpty || (twoRow && hasContent) {
             Button(action: send) {
-                darkCircle { Image(systemName: "arrow.up").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
+                darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
                     .dynamicTypeSize(...ComposerMetrics.iconCap)
                     .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
@@ -495,8 +499,7 @@ struct ComposerView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         Button { model.unstage(image) } label: {
-                            Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
-                                .foregroundStyle(Color(uiColor: .systemBackground), Theme.inverse).font(.title3)
+                            MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
                         }
                         .buttonStyle(.plain).offset(x: 6, y: -6)
                         .accessibilityLabel("Remove picture")
@@ -511,13 +514,13 @@ struct ComposerView: View {
 
     private func fileChip(_ file: StagedFile) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: AttachmentSymbol.forName(file.name)).font(.body).foregroundStyle(Theme.subtle).accessibilityHidden(true)
+            MossGlyph(AttachmentSymbol.forName(file.name)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 1)
                 Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary)
             }
             Button { model.unstageFile(file) } label: {
-                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(Color(uiColor: .systemBackground), Theme.inverse).font(.title3)
+                MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
                     .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityLabel("Remove \(file.name)")
@@ -612,7 +615,7 @@ struct QuestionComposerView: View {
             .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
             if !question.answerableHere {
                 // Two of its questions read the same: one answer would stand for both, so it is answered on the computer.
-                Label("Answer on another environment. Two questions read the same.", systemImage: "desktopcomputer")
+                Label("Answer on another environment. Two questions read the same.", moss: .monitor)
                     .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             } else if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
@@ -685,7 +688,7 @@ struct QuestionComposerView: View {
                                 }
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
+                            MossGlyph(.check, size: 18).foregroundStyle(Theme.accent)
                                 .opacity(on ? 1 : 0).frame(width: 32).accessibilityHidden(true)
                         }
                         .padding(.vertical, 10).frame(minHeight: 44).contentShape(.rect)

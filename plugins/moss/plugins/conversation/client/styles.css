@@ -1669,9 +1669,7 @@
 
 /* Tool runs. */
 
-/* A run reads as one quiet line, the way the rest of the window is quiet: the summary in muted text
-   with the chevron after it, and a status mark only when the run needs a look (still going, held,
-   failed, cut off). A click opens the calls below it. */
+/* One quiet line per run. A running terminal or pointer carries its own status. */
 .cl-conv-tools {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-body);
@@ -1679,11 +1677,6 @@
 
 .cl-conv-tools[data-status="succeeded"] .cl-conv-tools__summary > .cl-conv-status {
   display: none;
-}
-
-/* With no status mark before the line, what sits under it lines up with the line itself. */
-.cl-conv-tools[data-status="succeeded"] .cl-conv-tools__diffs {
-  margin-left: 0;
 }
 
 .cl-conv-tools__summary {
@@ -1706,9 +1699,16 @@
   color: var(--moss-color-text);
 }
 
-/* What a theme can show of a run as a card: its kind's icon, one call's hint and its result in a few words. The stock
-   look is the one line, so they stay hidden here. */
-.cl-conv-tools__icon,
+.cl-conv-tools__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* A theme can add the hint and result to a run. */
 .cl-conv-tools__detail,
 .cl-conv-tools__meta {
   display: none;
@@ -1721,6 +1721,11 @@
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
+}
+
+/* Keep clipped words faded next to the chevron even if the scroll animation is inactive. */
+.cl-conv-tools__sentence[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
 }
 
 /* No room for the run's words and its computer: "on <computer>" gives way whole (drop-whole.ts), then the words fade. */
@@ -1778,6 +1783,11 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.cl-conv-call__icon {
+  display: inline-flex;
+  flex: none;
 }
 
 .cl-conv-call__name {
@@ -2866,6 +2876,8 @@ span.cl-conv-user__open {
 }
 .cl-code-row > .cl-conv-ui__input { flex: 1 1 9em; min-width: 0; }
 .cl-code-row > * { max-width: 100%; }
+.cl-code-direction { display: inline-block; vertical-align: middle; }
+.cl-code-row:dir(rtl) .cl-code-direction { transform: scaleX(-1); }
 .cl-code-group small, .cl-code-group summary { color: var(--moss-color-text-secondary); }
 .cl-code-group summary, .cl-code-segments label { cursor: pointer; }
 .cl-code-group pre { white-space: pre-wrap; overflow-wrap: anywhere; }

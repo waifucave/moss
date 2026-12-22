@@ -2,6 +2,7 @@
 // lists what didn't fit, About and the rest of GridCraft's own command list, and what fits is decided by the width there is.
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { iconArt } from "@waifucave/moss-plugin-sdk/ui";
 import { runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fitting, moreMenu, runsBare, SheetsToolbar, sizeText, toolbarIds, type EditorCommand } from "../client/toolbar";
 import type { CellFormat } from "../client/editor";
@@ -96,12 +97,23 @@ describe("Sheets' MOSS toolbar", () => {
     expect(sizeText(11.04)).toBe("11");
   });
 
-  test("More's dots are filled at the bar icons' weight, not stroked specks", () => {
+  test("More has three solid dots, each two pens across", () => {
     bar();
-    const dots = screen.getByRole("button", { name: "More" }).querySelectorAll("circle");
-    expect(dots.length).toBe(3);
-    for (const d of dots) expect(Number(d.getAttribute("r"))).toBeGreaterThanOrEqual(1.75);
-    expect(screen.getByRole("button", { name: "More" }).querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+    const path = screen.getByRole("button", { name: "More" }).querySelector('svg[data-moss-icon="more"] path')!;
+    const ink = iconArt("more");
+    expect(path.getAttribute("d")).toBe(ink.path);
+    expect(path.getAttribute("stroke")).toBe("currentColor");
+    const half = Number(path.getAttribute("stroke-width")) / 2;
+    const dots = ink.path.split("M").filter(Boolean);
+    expect(dots).toHaveLength(3);
+    for (const dot of dots) {
+      const radii = [...dot.matchAll(/A([\d.]+) ([\d.]+)/g)].map(m => Number(m[1]));
+      expect(radii).toHaveLength(2);
+      for (const r of radii) {
+        expect(r).toBeLessThanOrEqual(half); // the stroke reaches the centre
+        expect(r + half).toBeGreaterThanOrEqual(2 * half); // two pens across, the widest a solid dot can be
+      }
+    }
   });
 
   test("what fits is decided by the width there is: the controls that fit stay, in order; the rest go into More", () => {
