@@ -1,0 +1,360 @@
+diff --git a/crates/ui-egui/src/brand.rs b/crates/ui-egui/src/brand.rs
+deleted file mode 100644
+index af86c22..0000000
+--- a/crates/ui-egui/src/brand.rs
++++ /dev/null
+@@ -1,33 +0,0 @@
+-//! The ArtCraft wordmark (first-party trademark, used with permission; see `docs/brand/` and
+-//! AGENTS.md `## This repository`, attribution), decoded once and kept as a texture.
+-
+-const LOGO_LIGHT_INK: &[u8] = include_bytes!("../../../docs/brand/artcraft-logo-white.png");
+-const LOGO_DARK_INK: &[u8] = include_bytes!("../../../docs/brand/artcraft-logo.png");
+-
+-/// The wordmark for a dark (`dark = true`) or light UI: light ink on dark themes. Its aspect
+-/// ratio is width / height of the returned texture.
+-pub fn wordmark(ctx: &egui::Context, dark: bool) -> Option<egui::TextureHandle> {
+-    let id = egui::Id::unique(("artcraft-wordmark", dark));
+-    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+-        return Some(t);
+-    }
+-    let bytes = if dark { LOGO_LIGHT_INK } else { LOGO_DARK_INK };
+-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+-    // Large enough to stay sharp at 2x for the sizes we draw (≤ 320 pt wide).
+-    let img = img.resize(1024, 1024, image::imageops::FilterType::Lanczos3).to_rgba8();
+-    let color = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+-    let tex = ctx.load_texture("artcraft-wordmark", color, egui::TextureOptions::LINEAR);
+-    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+-    Some(tex)
+-}
+-
+-/// Draw the wordmark `height` points tall with its left edge at `left_center` (vertically centred).
+-/// Returns the drawn rect.
+-pub fn paint_wordmark(ui: &egui::Ui, left_center: egui::Pos2, height: f32, dark: bool) -> Option<egui::Rect> {
+-    let tex = wordmark(ui.ctx(), dark)?;
+-    let [w, h] = tex.size();
+-    let width = height * w as f32 / h.max(1) as f32;
+-    let r = egui::Rect::from_min_size(egui::pos2(left_center.x, left_center.y - height / 2.0), egui::vec2(width, height));
+-    ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+-    Some(r)
+-}
+diff --git a/crates/ui-egui/src/header.rs b/crates/ui-egui/src/header.rs
+index f9d732f..91b9c88 100644
+--- a/crates/ui-egui/src/header.rs
++++ b/crates/ui-egui/src/header.rs
+@@ -15,7 +15,7 @@ pub const HEIGHT: f32 = 38.0;
+ 
+ /// Draws the header bar in `rect` and handles its clicks: Home, the mode tabs, the workspace name
+ /// and its menu (the workspaces, then Reset to Saved Layout, Save Changes to this Workspace, Save as
+-/// New Workspace… and Edit Workspaces…), Discord and the quick actions.
++/// New Workspace… and Edit Workspaces…) and the quick actions.
+ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     let t = app.tokens;
+     let p = ui.painter().clone();
+@@ -126,20 +126,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     let wresp = ui.interact(wr, egui::Id::unique("hdr-ws-name"), Sense::click());
+     app.auto.add("header.workspaceName", wr, &ws);
+     p.galley_with_override_text_color(pos2(wr.min.x + 4.0, rect.center().y - wg.size().y / 2.0), wg, if wresp.hovered() { t.text } else { t.text_dim });
+-    // Community: a labelled Discord button, always one click away.
+     {
+-        let label = "Discord";
+-        let g = p.layout_no_wrap(label.to_string(), Tokens::ui(12.0), Color32::WHITE);
+-        let w = g.size().x + 34.0;
+-        let r = Rect::from_min_size(pos2(wr.min.x - w - 14.0, rect.center().y - 12.0), vec2(w, 24.0));
+-        let resp = ui.interact(r, egui::Id::unique("hdr-discord"), Sense::click()).on_hover_text(tl!("Join the ArtCraft Discord (discord.gg/artcraft)"));
+-        app.auto.add("header.discord", r, "Join the ArtCraft Discord");
+-        ui.painter().rect_filled(r, 12.0, if resp.hovered() { t.accent_hover } else { t.accent });
+-        icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 14.0, r.center().y), vec2(14.0, 14.0)), Icon::Chat, Color32::WHITE);
+-        ui.painter().galley(pos2(r.min.x + 25.0, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
+         // Localized menus and user titles can be wider than English. Use the actual gap.
+         let left = left_end + 12.0;
+-        let right = r.min.x - 12.0;
++        let right = wr.min.x - 14.0;
+         if right > left + 40.0 {
+             let mut job = egui::text::LayoutJob::simple_singleline(title, Tokens::ui(14.0), t.tab_text_active);
+             job.wrap.max_width = right - left;
+@@ -153,10 +143,6 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+                 t.tab_text_active,
+             );
+         }
+-
+-        if resp.clicked() {
+-            crate::links::open(app, ui.ctx(), crate::links::DISCORD);
+-        }
+     }
+     let popup_id = egui::Id::unique("workspaces-popup");
+     if ws_resp.clicked() || wresp.clicked() {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index e6424ba..43b08bd 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -39,7 +39,6 @@ macro_rules! tlf {
+ }
+ 
+ pub mod automation;
+-pub mod brand;
+ pub mod calc;
+ pub mod capture;
+ mod cjk;
+diff --git a/crates/ui-egui/src/links.rs b/crates/ui-egui/src/links.rs
+index efab6f6..5d43747 100644
+--- a/crates/ui-egui/src/links.rs
++++ b/crates/ui-egui/src/links.rs
+@@ -1,27 +1,15 @@
+-//! Community and project links (Help menu, About dialog, header Discord button, Home screen).
+-//!
+-//! FilmCraft is part of the ArtCraft family: the community lives on the ArtCraft Discord, every
+-//! app has a page on the ArtCraft website and a public GitHub repository.
++//! Project links (Help menu, About dialog, Home screen).
+ 
+ /// The app's short name, used in the website and repository URLs.
+ pub const APP: &str = "filmcraft";
+ 
+-/// The ArtCraft community Discord.
+-pub const DISCORD: &str = "https://discord.gg/artcraft";
+-/// The ArtCraft website.
+-pub const WEBSITE: &str = "https://getartcraft.com";
+-/// FilmCraft's page on the ArtCraft website.
+-pub const APP_PAGE: &str = "https://getartcraft.com/apps/filmcraft";
+ /// FilmCraft's source repository.
+ pub const GITHUB: &str = "https://github.com/storytold/filmcraft";
+ /// New issue on FilmCraft's repository.
+ pub const ISSUES: &str = "https://github.com/storytold/filmcraft/issues";
+ 
+ /// (command id, label, url) for every link, in menu order.
+-pub const ALL: [(&str, &str, &str); 5] = [
+-    ("help.discord", "Join the ArtCraft Discord…", DISCORD),
+-    ("help.website", "ArtCraft Website", WEBSITE),
+-    ("help.appPage", "FilmCraft on getartcraft.com", APP_PAGE),
++pub const ALL: [(&str, &str, &str); 2] = [
+     ("help.github", "FilmCraft on GitHub", GITHUB),
+     ("help.reportIssue", "Report an Issue…", ISSUES),
+ ];
+@@ -126,17 +114,16 @@ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn urls_follow_the_artcraft_scheme() {
+-        assert_eq!(APP_PAGE, format!("{WEBSITE}/apps/{APP}"));
++    fn urls_follow_the_repository() {
+         assert_eq!(GITHUB, format!("https://github.com/storytold/{APP}"));
+         assert!(ALL.iter().all(|(id, _, u)| id.starts_with("help.") && u.starts_with("https://")));
+-        assert_eq!(url_for("help.discord"), Some(DISCORD));
++        assert_eq!(url_for("help.github"), Some(GITHUB));
+         assert_eq!(url_for("help.nope"), None);
+     }
+ 
+     #[test]
+     fn links_open_through_the_host_hook() {
+-        // #642: on the desktop every link (Help menu, About, Discord button, Import screen) must
++        // #642: on the desktop every link (Help menu, About, Import screen) must
+         // reach the host's browser opener; `ctx.open_url` alone is a no-op natively.
+         use std::cell::RefCell;
+         use std::rc::Rc;
+@@ -153,8 +140,8 @@ mod tests {
+             assert_eq!(r["url"], url, "{id}");
+             assert_eq!(opened.borrow().last().map(String::as_str), Some(url), "{id}");
+         }
+-        open(&mut app, &ctx, DISCORD);
+-        assert_eq!(opened.borrow().last().map(String::as_str), Some(DISCORD));
++        open(&mut app, &ctx, GITHUB);
++        assert_eq!(opened.borrow().last().map(String::as_str), Some(GITHUB));
+         assert_eq!(opened.borrow().len(), ALL.len() + 1);
+ 
+         // A failing opener falls back to `ctx.open_url` instead of losing the click.
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index a365fb6..5e4b7d8 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -160,9 +160,6 @@ pub const UI_COMMANDS: &[UiCommand] = &[
+     uic!("mode.import", "Import", [], None),
+     uic!("mode.edit", "Edit", [], None),
+     uic!("mode.export", "Export", ["File", "Export"], Some("Cmd+M")),
+-    uic!("help.discord", "Join the ArtCraft Discord…", ["Help"], None),
+-    uic!("help.website", "ArtCraft Website", ["Help"], None),
+-    uic!("help.appPage", "FilmCraft on getartcraft.com", ["Help"], None),
+     uic!("help.github", "FilmCraft on GitHub", ["Help"], None),
+     uic!("help.reportIssue", "Report an Issue…", ["Help"], None),
+     uic!("help.revealLogFiles", "Reveal Log Files…", ["Help"], None),
+diff --git a/crates/ui-egui/src/panels/dialogs.rs b/crates/ui-egui/src/panels/dialogs.rs
+index 57aeec7..8a8ee76 100644
+--- a/crates/ui-egui/src/panels/dialogs.rs
++++ b/crates/ui-egui/src/panels/dialogs.rs
+@@ -426,7 +426,7 @@ fn delete_tracks(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
+     keep
+ }
+ 
+-/// Help ▸ About FilmCraft, in three tabs: About (version and the ArtCraft community links),
++/// Help ▸ About FilmCraft, in three tabs: About (version and project links),
+ /// Contributors and Models (the credits compiled in from `contributors/contributors.json`, see
+ /// `crate::credits` and docs/contributors.md).
+ ///
+@@ -461,57 +461,42 @@ fn about(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+     }
+ }
+ 
+-/// About ▸ About: version, licence and the ArtCraft community links. Joining the Discord is the
+-/// first, accented button.
++/// About ▸ About: version, licence and project links.
+ ///
+-/// Automation ids: `about.discord`, `about.website`, `about.appPage`, `about.github`,
+-/// `about.reportIssue`.
++/// Automation ids: `about.github`, `about.reportIssue`.
+ fn about_tab(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+     use crate::icons::{self, Icon};
+     use crate::links;
+     let t = app.tokens;
+     ui.set_width(380.0);
+-    // ArtCraft wordmark (first-party trademark, docs/brand/).
+-    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+-    crate::brand::paint_wordmark(ui, egui::pos2(r.min.x, r.center().y), 20.0, app.ui.dark);
+     ui.add_space(6.0);
+     ui.heading(crate::os_window::name());
+     ui.label(tlf!("Version {version}", version = crate::os_window::display_version()));
+-    ui.label(tl!("A clean-room, pure-Rust non-linear video editor. Part of the ArtCraft family."));
++    ui.label(tl!("A clean-room, pure-Rust non-linear video editor."));
+     ui.add_space(10.0);
+-    let mut link = |ui: &mut egui::Ui, id: &str, icon: Icon, label: &str, url: &str, primary: bool| {
+-        let size = egui::vec2(ui.available_width(), if primary { 36.0 } else { 28.0 });
++    let mut link = |ui: &mut egui::Ui, id: &str, icon: Icon, label: &str, url: &str| {
++        let size = egui::vec2(ui.available_width(), 28.0);
+         let (r, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+         let resp = resp.on_hover_text(url);
+         app.auto.add(&format!("about.{id}"), r, label);
+-        let bg = if primary {
+-            if resp.hovered() { t.accent_hover } else { t.accent }
+-        } else if resp.hovered() {
+-            t.hover
+-        } else {
+-            egui::Color32::TRANSPARENT
+-        };
++        let bg = if resp.hovered() { t.hover } else { egui::Color32::TRANSPARENT };
+         ui.painter().rect_filled(r, 6.0, bg);
+-        let fg = if primary { egui::Color32::WHITE } else { t.text };
++        let fg = t.text;
+         let ir = egui::Rect::from_center_size(egui::pos2(r.min.x + 20.0, r.center().y), egui::vec2(18.0, 18.0));
+         icons::paint(ui.painter(), ir, icon, fg);
+         ui.painter().text(
+             egui::pos2(r.min.x + 40.0, r.center().y),
+             egui::Align2::LEFT_CENTER,
+             label,
+-            crate::theme::Tokens::ui(if primary { 14.0 } else { 13.0 }),
++            crate::theme::Tokens::ui(13.0),
+             fg,
+         );
+         if resp.clicked() {
+             links::open(app, ui.ctx(), url);
+         }
+     };
+-    link(ui, "discord", Icon::Chat, tl!("Join the ArtCraft Discord"), links::DISCORD, true);
+-    ui.add_space(6.0);
+-    link(ui, "website", Icon::Globe, "getartcraft.com", links::WEBSITE, false);
+-    link(ui, "appPage", Icon::Globe, tl!("FilmCraft on getartcraft.com"), links::APP_PAGE, false);
+-    link(ui, "github", Icon::Code, tl!("Source code on GitHub"), links::GITHUB, false);
+-    link(ui, "reportIssue", Icon::Code, tl!("Report an issue"), links::ISSUES, false);
++    link(ui, "github", Icon::Code, tl!("Source code on GitHub"), links::GITHUB);
++    link(ui, "reportIssue", Icon::Code, tl!("Report an issue"), links::ISSUES);
+     ui.add_space(10.0);
+     ui.label(egui::RichText::new(tl!("MIT OR Apache-2.0. Fonts: Inter, Noto Serif and JetBrains Mono (SIL OFL 1.1).")).small().color(t.text_dim));
+ }
+diff --git a/crates/ui-egui/src/panels/import_mode.rs b/crates/ui-egui/src/panels/import_mode.rs
+index 4ec9555..9c0d9ab 100644
+--- a/crates/ui-egui/src/panels/import_mode.rs
++++ b/crates/ui-egui/src/panels/import_mode.rs
+@@ -45,27 +45,18 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         }
+     }
+     let y = recent(app, ui, rect, 90.0 + 150.0 + 36.0);
+-    // Community and project links.
+-    // ArtCraft wordmark (first-party trademark, docs/brand/), then the section title.
+-    let logo = crate::brand::paint_wordmark(ui, rect.min + vec2(24.0, y), 15.0, app.ui.dark);
+-    let tx = logo.map_or(rect.min.x + 24.0, |r| r.max.x + 12.0);
+-    ui.painter().text(pos2(tx, rect.min.y + y), Align2::LEFT_CENTER, tl!("Community"), Tokens::semibold(15.0), t.text);
++    // Project links.
++    ui.painter().text(rect.min + vec2(24.0, y), Align2::LEFT_CENTER, tl!("Community"), Tokens::semibold(15.0), t.text);
+     let mut x = rect.min.x + 24.0;
+-    for (i, (id, label, url)) in crate::links::ALL.iter().take(4).enumerate() {
+-        let primary = i == 0;
+-        let label = if primary { tl!("Join us on Discord") } else { crate::i18n::t(label) };
++    for (id, label, url) in crate::links::ALL.iter().take(1) {
++        let label = crate::i18n::t(label);
+         let g = ui.painter().layout_no_wrap(label.to_string(), Tokens::ui(13.0), t.text);
+         let r = Rect::from_min_size(pos2(x, rect.min.y + y + 18.0), vec2(g.size().x + 44.0, 34.0));
+         let resp = ui.interact(r, egui::Id::unique(("imp-link", *id)), Sense::click()).on_hover_text(*url);
+         app.auto.add(&format!("import.link.{}", id.trim_start_matches("help.")), r, label);
+-        let (bg, fg) = if primary {
+-            (if resp.hovered() { t.accent_hover } else { t.accent }, Color32::WHITE)
+-        } else {
+-            (if resp.hovered() { t.hover } else { t.tl_header_bg }, t.text)
+-        };
++        let (bg, fg) = (if resp.hovered() { t.hover } else { t.tl_header_bg }, t.text);
+         ui.painter().rect_filled(r, 8.0, bg);
+-        let icon = [crate::icons::Icon::Chat, crate::icons::Icon::Globe, crate::icons::Icon::Globe, crate::icons::Icon::Code][i];
+-        crate::icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(16.0, 16.0)), icon, fg);
++        crate::icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(16.0, 16.0)), crate::icons::Icon::Code, fg);
+         ui.painter().galley(pos2(r.min.x + 34.0, r.center().y - g.size().y / 2.0), g, fg);
+         if resp.clicked() {
+             crate::links::open(app, &ctx, url);
+diff --git a/crates/ui-egui/src/updates_ui.rs b/crates/ui-egui/src/updates_ui.rs
+index a86a36b..0feb5e0 100644
+--- a/crates/ui-egui/src/updates_ui.rs
++++ b/crates/ui-egui/src/updates_ui.rs
+@@ -71,7 +71,7 @@ pub(crate) fn check(app: &mut FilmcraftApp) -> Result<Value, String> {
+     #[cfg(not(target_arch = "wasm32"))]
+     {
+         if app.updates_rt.disabled {
+-            return Err("Updates are managed by ArtCraft Launcher.".into());
++            return Err("Updates are managed by the launcher.".into());
+         }
+         app.updates_rt.check_requested = true;
+         app.updates_rt.manual_window_open = true;
+@@ -360,6 +360,6 @@ mod nightly_tests {
+         let mut app = crate::FilmcraftApp::new(filmcraft_engine::Session::default());
+         app.set_startup_update_check(true);
+         app.disable_updates();
+-        assert!(super::check(&mut app).unwrap_err().contains("ArtCraft Launcher"));
++        assert!(super::check(&mut app).unwrap_err().contains("the launcher"));
+     }
+ }
+diff --git a/crates/ui-egui/tests/it/links_ui.rs b/crates/ui-egui/tests/it/links_ui.rs
+index 6c876ea..dcc685c 100644
+--- a/crates/ui-egui/tests/it/links_ui.rs
++++ b/crates/ui-egui/tests/it/links_ui.rs
+@@ -20,7 +20,7 @@ impl Driver {
+ }
+ 
+ #[test]
+-fn community_links_everywhere() {
++fn project_links_everywhere() {
+     let mut d = Driver::demo();
+     // Help menu: every link is a command that reports the URL it opened.
+     for (id, _, url) in links::ALL {
+@@ -32,25 +32,23 @@ fn community_links_everywhere() {
+     for (id, label, _) in links::ALL {
+         assert!(text.contains(id) && text.contains(label), "Help menu lists {id}");
+     }
+-    // Header: the Discord button is always there.
+-    assert_eq!(d.ids("header.discord"), vec!["header.discord".to_string()]);
+     d.snapshot("header");
+-    // About dialog: Discord first, then website, app page, GitHub, issues.
++    // About dialog: GitHub, issues.
+     d.ok("engine.execute", json!({"command": "app.about", "params": {}}));
+     d.frames(3);
+     let about = d.ids("about.");
+-    for id in ["about.discord", "about.website", "about.appPage", "about.github", "about.reportIssue"] {
++    for id in ["about.github", "about.reportIssue"] {
+         assert!(about.iter().any(|a| a == id), "{id} in {about:?}");
+     }
+     d.snapshot("about");
+     d.ok("ui.key", json!({"key": "Escape"}));
+     d.frames(3);
+     assert!(d.ids("about.").is_empty(), "Escape closes About");
+-    // Home screen (Import mode): community links.
++    // Home screen (Import mode): the project link.
+     d.ok("engine.execute", json!({"command": "mode.import", "params": {}}));
+     d.frames(3);
+     let home = d.ids("import.link.");
+-    for id in ["import.link.discord", "import.link.website", "import.link.appPage", "import.link.github"] {
++    for id in ["import.link.github"] {
+         assert!(home.iter().any(|a| a == id), "{id} in {home:?}");
+     }
+     d.snapshot("home");

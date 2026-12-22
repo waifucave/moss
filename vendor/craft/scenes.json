@@ -1,1 +1,15 @@
-{}
+{
+  "gridcraft": [
+    {"name": "menu", "steps": [{"x": 381, "y": 184, "button": "right"}]},
+    {"name": "format", "steps": [{"key": "Control+1"}]}
+  ],
+  "lightcraft": [
+    {"name": "masking", "steps": [{"x": 1194, "y": 441}]},
+    {"name": "profiles", "steps": [{"x": 1073, "y": 622}]}
+  ],
+  "figcraft": [
+    {"name": "layers", "steps": [{"x": 253, "y": 561}, {"x": 48, "y": 56}]},
+    {"name": "move", "steps": [{"x": 165, "y": 728}]},
+    {"name": "menu", "steps": [{"x": 380, "y": 340, "button": "right"}]}
+  ]
+}

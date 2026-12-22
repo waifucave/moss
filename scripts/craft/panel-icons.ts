@@ -1,6 +1,6 @@
-// Control names for three bundled editors and four separately downloaded panels.
+// Control names for the seven editors outside icons.json (Sheets and Design are there).
 // A name belongs to a particular source revision. Only the MOSS kit contributes geometry.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
@@ -12,8 +12,14 @@ type Icon = string;
 export type Panel = keyof typeof panels;
 export const panelNames = Object.keys(panels) as Panel[];
 
-export function bundledPanel(id: Panel): id is "vectorcraft" | "pdfcraft" | "lightcraft" {
-  return id === "vectorcraft" || id === "pdfcraft" || id === "lightcraft";
+/** Editors that look their icons up by name in craft-libs' registry (and those of the page's own set beside it). */
+export function registryPanel(id: string): id is "vectorcraft" | "pdfcraft" | "wordcraft" {
+  return id === "vectorcraft" || id === "pdfcraft" || id === "wordcraft";
+}
+
+/** Editors whose icons are an enum of their own, one drawing a variant. */
+export function enumPanel(id: string): id is "deckcraft" | "lightcraft" | "filmcraft" | "effectcraft" {
+  return id === "deckcraft" || id === "lightcraft" || id === "filmcraft" || id === "effectcraft";
 }
 
 // Use the lookup keys the renderer receives. No path or colour from the
@@ -31,23 +37,21 @@ export function checkVectorKeys(registry: string, controls: ReadonlyMap<string, 
     throw new Error("The Vector panel column needs 22 distinct drawings");
 }
 
-export function checkBundledRegistry(id: "vectorcraft" | "pdfcraft", source: string, controls: ReadonlyMap<string, string>) {
+export function checkBundledRegistry(id: "vectorcraft" | "pdfcraft" | "wordcraft", source: string, controls: ReadonlyMap<string, string>, glyphs = "") {
   if (id === "vectorcraft") checkVectorKeys(source, controls);
-  else checkNames("PDF", source, /^\s*icon!\(\s*"([\w.-]+)"/gm, 91, controls);
+  else if (id === "pdfcraft") checkNames("PDF", source, /^\s*icon!\(\s*"([\w.-]+)"/gm, 91, controls);
+  else {
+    checkNames("Documents", source, /^\s*\(\s*"([\w.-]+)"\s*,\s*include_bytes!/gm, 328, controls);
+    checkNames("formatting", glyphs, /\bTextIcon\("([\w.-]+)"\)/g, 62, panelControls("wordcraft"));
+  }
 }
 
 export function panelControls(id: Panel) {
   const panel = panels[id];
-  if (bundledPanel(id)) {
-    const source = pins.editors[id];
-    if (source.repo !== "storytold/" + id || source.tag !== panel.tag || source.commit !== panel.commit ||
-        ("libsRev" in panel && source.libsRev !== panel.libsRev)) {
-      throw new Error(`Review ${panel.panel}'s icon names for its new source revision`);
-    }
-  } else {
-    const { downloads } = JSON.parse(readFileSync(join(import.meta.dir, "../../plugins", panel.plugin, "moss.json"), "utf8"));
-    const url = `https://github.com/storytold/${id}/releases/download/${panel.tag}/${id}-web-${panel.tag.slice(1)}.zip`;
-    if (downloads[id]?.url !== url) throw new Error(`Review ${panel.panel}'s icon names for its new web build`);
+  const source = pins.editors[id];
+  if (source.repo !== "storytold/" + id || source.tag !== panel.tag || source.commit !== panel.commit ||
+      ("libsRev" in panel && source.libsRev !== panel.libsRev)) {
+    throw new Error(`Review ${panel.panel}'s icon names for its new source revision`);
   }
   const result = new Map<string, Icon>();
   for (const [drawing, names] of Object.entries(panel.controls)) {
@@ -67,7 +71,7 @@ function drawing(name: Icon) {
 // Keep the editor's enum variant or registry key. Never generate an anonymous wildcard
 // arm for a new enum variant. A registry can also hold artwork from the person's file.
 export function panelSource(id: Panel, controls = panelControls(id)): string {
-  if (id === "deckcraft" || id === "lightcraft" || id === "filmcraft" || id === "effectcraft")
+  if (enumPanel(id))
     return enumPainter(Object.fromEntries(controls), id === "lightcraft");
   return namedPainter(controls);
 }

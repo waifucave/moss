@@ -47,6 +47,7 @@ export function upstreamLicences(): { folder: string; repo: string; commit: stri
     out.push({ folder: id, repo: e.repo, commit: e.commit, paths: ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "ATTRIBUTION.md", "docs/brand/LICENSE-brand.txt"] });
     if (e.libsRev !== pins.libs.rev) out.push({ folder: `craft-libs-${id}`, repo: pins.libs.repo, commit: e.libsRev, paths: ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"] });
     if (e.eguiRev && e.eguiRev !== pins.egui.rev) out.push({ folder: `egui-${id}`, repo: pins.egui.repo, commit: e.eguiRev, paths: ["LICENSE-MIT", "LICENSE-APACHE"] });
+    if (e.i18n !== undefined) out.push({ folder: `craft-i18n-${id}`, repo: e.i18n.repo, commit: e.i18n.commit, paths: ["LICENSE-MIT", "LICENSE-APACHE", "ATTRIBUTION.md"] });
     if (e.assets !== undefined) {
       for (const [name, from] of Object.entries(e.assets.notices ?? {})) {
         const src = e.assets.files[from];

@@ -1,0 +1,126 @@
+diff --git a/crates/engine/src/links.rs b/crates/engine/src/links.rs
+index ac0c787..f60ba50 100644
+--- a/crates/engine/src/links.rs
++++ b/crates/engine/src/links.rs
+@@ -1,8 +1,4 @@
+-//! Community and project links (shown in Help, About, the CLI and MCP).
++//! Project links (shown in Help, About, the CLI and MCP).
+ 
+-pub const DISCORD: &str = "https://discord.gg/artcraft";
+-pub const WEBSITE: &str = "https://getartcraft.com/";
+-pub const APPS: &str = "https://getartcraft.com/apps";
+-pub const APP_PAGE: &str = "https://getartcraft.com/apps/deckcraft";
+ pub const GITHUB: &str = "https://github.com/storytold/deckcraft";
+ pub const ISSUES: &str = "https://github.com/storytold/deckcraft/issues";
+diff --git a/crates/mcp/src/server.rs b/crates/mcp/src/server.rs
+index 2b7a0f9..215e459 100644
+--- a/crates/mcp/src/server.rs
++++ b/crates/mcp/src/server.rs
+@@ -161,12 +161,10 @@ impl Server {
+                 Ok(json!({
+                     "protocolVersion": version,
+                     "capabilities": {"tools": {}, "resources": {}},
+-                    "serverInfo": {"name": "deckcraft", "title": "DeckCraft", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": deckcraft_engine::links::APP_PAGE},
++                    "serverInfo": {"name": "deckcraft", "title": "DeckCraft", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": deckcraft_engine::links::GITHUB},
+                     "instructions": format!(
+-                        "{INSTRUCTIONS} Backend: {}. Community: {} (Discord), {} (app page), {} (source). The `app.links` command returns these links.",
++                        "{INSTRUCTIONS} Backend: {}. Source: {}. The `app.links` command returns these links.",
+                         self.backend.describe(),
+-                        deckcraft_engine::links::DISCORD,
+-                        deckcraft_engine::links::APP_PAGE,
+                         deckcraft_engine::links::GITHUB
+                     ),
+                 }))
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index e5c43af..79835f4 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -227,7 +227,7 @@ impl SlideApp {
+             }
+             "app.about" => self.dialog = Some(dialogs::Dialog::new("about")),
+             "app.checkUpdates" => {
+-                // Nightly is updated by ArtCraft Launcher; its stable updater must stay idle.
++                // Nightly is updated by its launcher; its stable updater must stay idle.
+                 #[cfg(not(target_arch = "wasm32"))]
+                 updates_ui::request_check(self)?;
+                 #[cfg(target_arch = "wasm32")]
+@@ -284,8 +284,7 @@ impl SlideApp {
+                 self.dialog = Some(dialogs::Dialog::new(d));
+             }
+             "app.links" => {
+-                use deckcraft_engine::links::{APP_PAGE, APPS, DISCORD, GITHUB, WEBSITE};
+-                return Ok(json!({"discord": DISCORD, "website": WEBSITE, "apps": APPS, "appPage": APP_PAGE, "github": GITHUB}));
++                return Ok(json!({"github": deckcraft_engine::links::GITHUB}));
+             }
+             _ => return Err(format!("unknown UI command `{id}`")),
+         }
+diff --git a/crates/ui-egui/src/backstage/files.rs b/crates/ui-egui/src/backstage/files.rs
+index 4b7cec6..02071ce 100644
+--- a/crates/ui-egui/src/backstage/files.rs
++++ b/crates/ui-egui/src/backstage/files.rs
+@@ -251,8 +251,6 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
+             }
+         });
+     }
+-    ui.add_space(30.0);
+-    ui.hyperlink_to("Join the ArtCraft community on Discord", deckcraft_engine::links::DISCORD);
+ }
+ 
+ /// New: a blank presentation, then every theme and starter template, with a search box.
+diff --git a/crates/ui-egui/src/backstage/info.rs b/crates/ui-egui/src/backstage/info.rs
+index 5a9ed4a..8d0d85f 100644
+--- a/crates/ui-egui/src/backstage/info.rs
++++ b/crates/ui-egui/src/backstage/info.rs
+@@ -226,7 +226,6 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui) {
+             if task(ui, Icon::Help, "Credits", "Credits", "The people and models who built DeckCraft.", true) {
+                 let _ = app.run("app.about", json!({}));
+             }
+-            ui.hyperlink_to("Join our community on Discord", deckcraft_engine::links::DISCORD);
+             ui.hyperlink_to("Source on GitHub", deckcraft_engine::links::GITHUB);
+         });
+         ui.add_space(40.0);
+diff --git a/crates/ui-egui/src/dialogs/about.rs b/crates/ui-egui/src/dialogs/about.rs
+index 9c94db3..4e679de 100644
+--- a/crates/ui-egui/src/dialogs/about.rs
++++ b/crates/ui-egui/src/dialogs/about.rs
+@@ -26,11 +26,9 @@ pub fn about(_app: &mut SlideApp, ui: &mut Ui) {
+         ui.label("Presentations and slide shows, rebuilt from scratch in pure Rust.");
+         ui.label("An open-source, clean-room project. Not affiliated with Microsoft.");
+         ui.add_space(6.0);
+-        ui.hyperlink_to("Join our community on Discord", deckcraft_engine::links::DISCORD);
+-        ui.hyperlink_to("getartcraft.com/apps/deckcraft", deckcraft_engine::links::APP_PAGE);
+         ui.hyperlink_to("Source on GitHub", deckcraft_engine::links::GITHUB);
+         ui.add_space(6.0);
+-        ui.label(egui::RichText::new("MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors").size(11.0).color(t.text_faint));
++        ui.label(egui::RichText::new("MIT OR Apache-2.0 · © 2026 the DeckCraft contributors").size(11.0).color(t.text_faint));
+     });
+ }
+ 
+diff --git a/crates/ui-egui/src/dialogs/updates_ui.rs b/crates/ui-egui/src/dialogs/updates_ui.rs
+index 63102f2..6c08c02 100644
+--- a/crates/ui-egui/src/dialogs/updates_ui.rs
++++ b/crates/ui-egui/src/dialogs/updates_ui.rs
+@@ -11,8 +11,8 @@ use crate::SlideApp;
+ 
+ const VERSION: &str = env!("CARGO_PKG_VERSION");
+ 
+-/// What Help > Check for Updates… answers in Nightly, which ArtCraft Launcher updates.
+-pub(crate) const NIGHTLY_UPDATES: &str = "DeckCraft Nightly is updated by ArtCraft Launcher";
++/// What Help > Check for Updates… answers in Nightly, which its launcher updates.
++pub(crate) const NIGHTLY_UPDATES: &str = "DeckCraft Nightly is updated by its launcher";
+ 
+ pub(crate) struct Runtime {
+     updater: Updater,
+diff --git a/crates/ui-egui/src/ribbon/slide_show.rs b/crates/ui-egui/src/ribbon/slide_show.rs
+index 89c78c1..0021492 100644
+--- a/crates/ui-egui/src/ribbon/slide_show.rs
++++ b/crates/ui-egui/src/ribbon/slide_show.rs
+@@ -72,7 +72,7 @@ pub(super) fn record(app: &mut SlideApp, ui: &mut Ui) {
+     });
+     group(ui, |ui| {
+         if big_button(ui, Icon::Help, "Learn\nMore", true).clicked() {
+-            app.open_url(deckcraft_engine::links::APP_PAGE);
++            app.open_url(deckcraft_engine::links::GITHUB);
+         }
+     });
+ }

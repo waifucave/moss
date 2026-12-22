@@ -1,0 +1,499 @@
+diff --git a/apps/effectcraft-web/src/app.rs b/apps/effectcraft-web/src/app.rs
+index 444b8c0..b5a1bf5 100644
+--- a/apps/effectcraft-web/src/app.rs
++++ b/apps/effectcraft-web/src/app.rs
+@@ -12,6 +12,9 @@ use effectcraft_ui_egui::EffectcraftApp;
+ use serde_json::json;
+ use wasm_bindgen::prelude::*;
+ 
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
++
+ #[wasm_bindgen(module = "/js/host.js")]
+ extern "C" {
+     #[wasm_bindgen(js_name = showDeviceLost)]
+@@ -279,6 +282,7 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
+             eframe::WebOptions::default(),
+             Box::new(move |cc| {
+                 effectcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
++                moss_symbols::install(&cc.egui_ctx);
+                 EffectcraftApp::install_ime_reset_hooks(&cc.egui_ctx);
+                 CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
+                 // The page owns this shared presentation device; worker devices retain their
+diff --git a/crates/ui-egui/src/color_picker.rs b/crates/ui-egui/src/color_picker.rs
+index 34cd8d9..491c277 100644
+--- a/crates/ui-egui/src/color_picker.rs
++++ b/crates/ui-egui/src/color_picker.rs
+@@ -294,14 +294,9 @@ fn eyedropper(ui: &mut Ui, popup: egui::Id) {
+     note_automation(ui.ctx(), rect);
+ }
+ 
+-/// A pipette: a diagonal glass tube with a bulb at the top right and a tip at the bottom left, drawn
+-/// within `rect`.
++/// The eyedropper, drawn within `rect`.
+ pub fn draw_pipette(p: &egui::Painter, rect: Rect, col: Color32) {
+-    let r = rect.shrink(rect.width() * 0.2);
+-    let at = |x: f32, y: f32| pos2(r.min.x + x * r.width(), r.min.y + y * r.height());
+-    p.line_segment([at(0.08, 0.92), at(0.62, 0.38)], Stroke::new(2.2, col));
+-    p.circle_filled(at(0.76, 0.24), r.width() * 0.2, col);
+-    p.line_segment([at(0.5, 0.3), at(0.7, 0.5)], Stroke::new(1.4, col));
++    p.text(rect.center(), egui::Align2::CENTER_CENTER, "\u{f5000}", egui::FontId::proportional(rect.height() * 0.8), col);
+ }
+ 
+ /// What the picker did this frame.
+diff --git a/crates/ui-egui/src/credits.rs b/crates/ui-egui/src/credits.rs
+index 213a087..031a653 100644
+--- a/crates/ui-egui/src/credits.rs
++++ b/crates/ui-egui/src/credits.rs
+@@ -253,7 +253,7 @@ pub fn contributors_ui(ui: &mut egui::Ui, auto: &mut Registry) {
+         }
+         ui.separator();
+         ui.label(tr("Sort"));
+-        let combo = egui::ComboBox::from_id_salt("credits_sort").selected_text(tr(v.key.label().0)).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("credits_sort").icon(crate::icons::combo_arrow).selected_text(tr(v.key.label().0)).show_ui(ui, |ui| {
+             for k in SortKey::ALL {
+                 let r = ui.selectable_label(v.key == k, tr(k.label().0));
+                 auto.add(&format!("about.credits.sort.{}", k.id()), r.rect, k.label().0);
+diff --git a/crates/ui-egui/src/panels/comp_settings.rs b/crates/ui-egui/src/panels/comp_settings.rs
+index e1c1609..1a88996 100644
+--- a/crates/ui-egui/src/panels/comp_settings.rs
++++ b/crates/ui-egui/src/panels/comp_settings.rs
+@@ -268,7 +268,7 @@ fn tab_body(
+                     .or_else(|| PRESETS.iter().find(|(_, w, h, par, f)| matches(d, *w, *h, *par, *f)).map(|p| p.0))
+                     .unwrap_or("Custom");
+                 ui.horizontal(|ui| {
+-                    let r = egui::ComboBox::from_id_salt("comp-preset").width(300.0).selected_text(current).show_ui(ui, |ui| {
++                    let r = egui::ComboBox::from_id_salt("comp-preset").icon(crate::icons::combo_arrow).width(300.0).selected_text(current).show_ui(ui, |ui| {
+                         // Your own presets first, then the built-in ones.
+                         for q in custom {
+                             if ui.selectable_label(q.name == current, &q.name).clicked() {
+@@ -332,7 +332,7 @@ fn tab_body(
+                         .find(|(_, v)| (v - d.pixel_aspect).abs() < 1e-3)
+                         .map(|p| tr(p.0).to_string())
+                         .unwrap_or_else(|| format!("{:.2}", d.pixel_aspect));
+-                    let r = egui::ComboBox::from_id_salt("comp-par").width(220.0).selected_text(cur).show_ui(ui, |ui| {
++                    let r = egui::ComboBox::from_id_salt("comp-par").icon(crate::icons::combo_arrow).width(220.0).selected_text(cur).show_ui(ui, |ui| {
+                         for (name, v) in PIXEL_ASPECTS {
+                             if ui.selectable_label((v - d.pixel_aspect).abs() < 1e-3, tr(name)).clicked() {
+                                 d.pixel_aspect = *v;
+@@ -351,7 +351,7 @@ fn tab_body(
+                     // Any rate can be typed; the list holds the common ones.
+                     let r = ui.add(crate::widgets::drag_value(egui::DragValue::new(&mut d.fps).range(1.0..=999.0).speed(0.01).max_decimals(3)));
+                     auto.add("dialog.comp.frameRate", r.rect, "Frame Rate");
+-                    let r = egui::ComboBox::from_id_salt("comp-fps").width(18.0).selected_text("").show_ui(ui, |ui| {
++                    let r = egui::ComboBox::from_id_salt("comp-fps").icon(crate::icons::combo_arrow).width(18.0).selected_text("").show_ui(ui, |ui| {
+                         for f in FRAME_RATES {
+                             if ui.selectable_label((d.fps - f).abs() < 1e-3, format!("{f}")).clicked() {
+                                 d.fps = *f;
+@@ -369,7 +369,7 @@ fn tab_body(
+                 // the frame it renders beside it.
+                 ui.label(tr("Resolution:"));
+                 ui.horizontal(|ui| {
+-                    let r = egui::ComboBox::from_id_salt("comp-resolution").width(90.0).selected_text(tr(d.resolution.label())).show_ui(ui, |ui| {
++                    let r = egui::ComboBox::from_id_salt("comp-resolution").icon(crate::icons::combo_arrow).width(90.0).selected_text(tr(d.resolution.label())).show_ui(ui, |ui| {
+                         for res in Resolution::ALL {
+                             ui.selectable_value(&mut d.resolution, res, tr(res.label()));
+                         }
+@@ -456,7 +456,7 @@ fn tab_body(
+         Tab::Renderer => {
+             ui.horizontal(|ui| {
+                 ui.label(tr("Renderer:"));
+-                let r = egui::ComboBox::from_id_salt("comp-renderer").selected_text(tr(if d.advanced_3d { "Advanced 3D" } else { "Classic 3D" })).show_ui(
++                let r = egui::ComboBox::from_id_salt("comp-renderer").icon(crate::icons::combo_arrow).selected_text(tr(if d.advanced_3d { "Advanced 3D" } else { "Classic 3D" })).show_ui(
+                     ui,
+                     |ui| {
+                         ui.selectable_value(&mut d.advanced_3d, false, tr("Classic 3D"));
+diff --git a/crates/ui-egui/src/panels/dialogs.rs b/crates/ui-egui/src/panels/dialogs.rs
+index 0aaf6e5..6ad8cd4 100644
+--- a/crates/ui-egui/src/panels/dialogs.rs
++++ b/crates/ui-egui/src/panels/dialogs.rs
+@@ -611,7 +611,7 @@ fn solid(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+                 .find(|(_, v)| (v - par).abs() < 1e-3)
+                 .map(|p| p.0.to_string())
+                 .unwrap_or_else(|| format!("{par:.2}"));
+-            let r = egui::ComboBox::from_id_salt("solid-par").width(240.0).selected_text(cur).show_ui(ui, |ui| {
++            let r = egui::ComboBox::from_id_salt("solid-par").icon(crate::icons::combo_arrow).width(240.0).selected_text(cur).show_ui(ui, |ui| {
+                 for (label, v) in super::comp_settings::PIXEL_ASPECTS {
+                     if ui.selectable_label((v - par).abs() < 1e-3, *label).clicked() {
+                         par = *v;
+diff --git a/crates/ui-egui/src/panels/dialogs_3d.rs b/crates/ui-egui/src/panels/dialogs_3d.rs
+index 6a77af9..4141e2d 100644
+--- a/crates/ui-egui/src/panels/dialogs_3d.rs
++++ b/crates/ui-egui/src/panels/dialogs_3d.rs
+@@ -197,7 +197,7 @@ pub fn camera(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+     super::dialogs::modal_placed(ctx, "Camera Settings", vec2(520.0, 420.0), t, place, |ui| {
+         egui::Grid::new("cam-grid").num_columns(2).spacing([14.0, 9.0]).show(ui, |ui| {
+             ui.label(tr("Type"));
+-            egui::ComboBox::from_id_salt("cam-type").selected_text(if d.two_node { "Two-Node Camera" } else { "One-Node Camera" }).show_ui(ui, |ui| {
++            egui::ComboBox::from_id_salt("cam-type").icon(crate::icons::combo_arrow).selected_text(if d.two_node { "Two-Node Camera" } else { "One-Node Camera" }).show_ui(ui, |ui| {
+                 ui.selectable_value(&mut d.two_node, true, tr("Two-Node Camera"));
+                 ui.selectable_value(&mut d.two_node, false, tr("One-Node Camera"));
+             });
+@@ -209,7 +209,7 @@ pub fn camera(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+             ui.label(tr("Preset"));
+             let focal = focal_for_zoom(w, d.zoom);
+             let cur = PRESETS.iter().find(|(_, f)| (f - focal).abs() < 1e-6).map(|(n, _)| *n).unwrap_or("Custom");
+-            egui::ComboBox::from_id_salt("cam-preset").selected_text(cur).show_ui(ui, |ui| {
++            egui::ComboBox::from_id_salt("cam-preset").icon(crate::icons::combo_arrow).selected_text(cur).show_ui(ui, |ui| {
+                 for (n, f) in PRESETS {
+                     if ui.selectable_label(cur == n, n).clicked() {
+                         d.zoom = zoom_for_focal(w, f);
+@@ -313,7 +313,7 @@ pub fn light(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+             crate::widgets::focus_on_open(ui.ctx(), &r, &d.name);
+             ui.end_row();
+             ui.label(tr("Light Type"));
+-            let combo = egui::ComboBox::from_id_salt("light-type").selected_text(tr(d.kind.label())).show_ui(ui, |ui| {
++            let combo = egui::ComboBox::from_id_salt("light-type").icon(crate::icons::combo_arrow).selected_text(tr(d.kind.label())).show_ui(ui, |ui| {
+                 for (i, k) in LightKind::ALL.into_iter().enumerate() {
+                     let item = ui.selectable_value(&mut d.kind, k, tr(k.label()));
+                     app.auto.add(&format!("dialog.light.typeItem.{i}"), item.rect, k.label());
+@@ -337,7 +337,7 @@ pub fn light(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+             }
+             if falls_off(d.kind) {
+                 ui.label(tr("Falloff"));
+-                egui::ComboBox::from_id_salt("light-falloff").selected_text(FALLOFFS[d.falloff.min(2)]).show_ui(ui, |ui| {
++                egui::ComboBox::from_id_salt("light-falloff").icon(crate::icons::combo_arrow).selected_text(FALLOFFS[d.falloff.min(2)]).show_ui(ui, |ui| {
+                     for (i, f) in FALLOFFS.iter().enumerate() {
+                         ui.selectable_value(&mut d.falloff, i, *f);
+                     }
+diff --git a/crates/ui-egui/src/panels/essential.rs b/crates/ui-egui/src/panels/essential.rs
+index a95d0f4..6170004 100644
+--- a/crates/ui-egui/src/panels/essential.rs
++++ b/crates/ui-egui/src/panels/essential.rs
+@@ -76,7 +76,7 @@ fn body(app: &mut EffectcraftApp, ui: &mut egui::Ui) -> (Actions, Actions) {
+     // ---- Primary + Solo.
+     ui.horizontal(|ui| {
+         ui.label(RichText::new(tr("Primary:")).color(t.text_dim));
+-        let r = egui::ComboBox::from_id_salt("eg-primary").selected_text(&comp_name).width(150.0).show_ui(ui, |ui| {
++        let r = egui::ComboBox::from_id_salt("eg-primary").icon(crate::icons::combo_arrow).selected_text(&comp_name).width(150.0).show_ui(ui, |ui| {
+             for (id, _) in project.comps() {
+                 let name = project.item(*id).map(|i| i.name.clone()).unwrap_or_default();
+                 if ui.selectable_label(*id == cid, name).clicked() {
+@@ -253,10 +253,10 @@ fn controls(app: &mut EffectcraftApp, ui: &mut egui::Ui, cid: ItemId, list: &[Eg
+                     name_label(app, ui, cid, c, RichText::new(&c.name), actions);
+                     let item = essential::source_media(&app.session.project, cid, c);
+                     let name = item.and_then(|i| app.session.project.item(i)).map(|i| i.name.clone()).unwrap_or_default();
+-                    ui.label(RichText::new(tr_args("▣ {}", &[&name])).color(t.text_dim));
++                    ui.label(RichText::new(&name).color(t.text_dim));
+                 }
+             }
+-            let r = ui.add(egui::Button::new(RichText::new("×").size(10.0)).small().frame(false)).on_hover_text(tr("Remove"));
++            let r = ui.add(egui::Button::new(RichText::new("✕").size(10.0)).small().frame(false)).on_hover_text(tr("Remove"));
+             app.auto.add(&format!("essential.control.{}.remove", c.id), r.rect, "Remove");
+             if r.clicked() {
+                 actions.push(("essential.remove".into(), json!({"comp": cid.0, "control": c.id})));
+@@ -374,7 +374,7 @@ fn value_widget(app: &mut EffectcraftApp, ui: &mut egui::Ui, auto: &str, ty: Opt
+                 _ => vec![],
+             };
+             let cur = v.as_enum() as usize;
+-            let r = egui::ComboBox::from_id_salt(("eg-dd", auto)).selected_text(opts.get(cur).cloned().unwrap_or_default()).show_ui(ui, |ui| {
++            let r = egui::ComboBox::from_id_salt(("eg-dd", auto)).icon(crate::icons::combo_arrow).selected_text(opts.get(cur).cloned().unwrap_or_default()).show_ui(ui, |ui| {
+                 for (i, o) in opts.iter().enumerate() {
+                     if ui.selectable_label(i == cur, o).clicked() {
+                         out = Some(json!(i));
+@@ -443,7 +443,7 @@ fn value_widget(app: &mut EffectcraftApp, ui: &mut egui::Ui, auto: &str, ty: Opt
+             let fams = effectcraft_engine::text::fonts::families();
+             let mut d = (**doc).clone();
+             let mut changed = false;
+-            let r1 = egui::ComboBox::from_id_salt(("eg-font", auto)).selected_text(&d.font).width(110.0).show_ui(ui, |ui| {
++            let r1 = egui::ComboBox::from_id_salt(("eg-font", auto)).icon(crate::icons::combo_arrow).selected_text(&d.font).width(110.0).show_ui(ui, |ui| {
+                 for (f, _) in &fams {
+                     if ui.selectable_label(*f == d.font, f).clicked() {
+                         d.font = f.clone();
+@@ -452,7 +452,7 @@ fn value_widget(app: &mut EffectcraftApp, ui: &mut egui::Ui, auto: &str, ty: Opt
+                 }
+             });
+             let styles: Vec<String> = fams.iter().find(|(f, _)| *f == d.font).map(|(_, st)| st.clone()).unwrap_or_default();
+-            let r2 = egui::ComboBox::from_id_salt(("eg-style", auto)).selected_text(&d.style).width(70.0).show_ui(ui, |ui| {
++            let r2 = egui::ComboBox::from_id_salt(("eg-style", auto)).icon(crate::icons::combo_arrow).selected_text(&d.style).width(70.0).show_ui(ui, |ui| {
+                 for st in &styles {
+                     if ui.selectable_label(*st == d.style, st).clicked() {
+                         d.style = st.clone();
+@@ -538,7 +538,7 @@ fn instance(app: &mut EffectcraftApp, ui: &mut egui::Ui, actions: &mut Actions)
+                         .filter(|i| matches!(&i.kind, ItemKind::Footage(f) if f.has_video))
+                         .map(|i| (i.id, i.name.clone()))
+                         .collect();
+-                    let r = egui::ComboBox::from_id_salt(("eg-media", layer.id.0, c.id)).selected_text(cur_name).show_ui(ui, |ui| {
++                    let r = egui::ComboBox::from_id_salt(("eg-media", layer.id.0, c.id)).icon(crate::icons::combo_arrow).selected_text(cur_name).show_ui(ui, |ui| {
+                         for (id, name) in &items {
+                             if ui.selectable_label(*id == cur, name).clicked() {
+                                 actions.push(("essential.set".into(), json!({"layer": layer.id.0, "control": c.id, "item": id.0})));
+diff --git a/crates/ui-egui/src/panels/forms.rs b/crates/ui-egui/src/panels/forms.rs
+index c5a37cd..21036cd 100644
+--- a/crates/ui-egui/src/panels/forms.rs
++++ b/crates/ui-egui/src/panels/forms.rs
+@@ -926,7 +926,7 @@ fn form_grid(ui: &mut egui::Ui, f: &mut Form, regs: &mut Vec<(String, egui::Rect
+                     let cur = options.get(*sel).map(|o| o.0.clone()).unwrap_or_default();
+                     // The column keeps its width: a long choice (a GPU adapter's name) ends in an
+                     // ellipsis instead of widening the form past the dialog (#978).
+-                    egui::ComboBox::from_id_salt(("form", fl.key.as_str()))
++                    egui::ComboBox::from_id_salt(("form", fl.key.as_str())).icon(crate::icons::combo_arrow)
+                         .selected_text(tr(&cur))
+                         .width(240.0)
+                         .truncate()
+diff --git a/crates/ui-egui/src/panels/key_dialogs.rs b/crates/ui-egui/src/panels/key_dialogs.rs
+index f264cd1..9f064fd 100644
+--- a/crates/ui-egui/src/panels/key_dialogs.rs
++++ b/crates/ui-egui/src/panels/key_dialogs.rs
+@@ -199,7 +199,7 @@ pub fn velocity(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+ fn combo(ui: &mut egui::Ui, app: &mut EffectcraftApp, id: &str, sel: &mut usize, opts: &[&str], enabled: bool) {
+     ui.add_enabled_ui(enabled, |ui| {
+         // The options are the English source strings; the automation id and label stay English.
+-        let r = egui::ComboBox::from_id_salt(id).width(200.0).selected_text(tr(opts[*sel])).show_ui(ui, |ui| {
++        let r = egui::ComboBox::from_id_salt(id).icon(crate::icons::combo_arrow).width(200.0).selected_text(tr(opts[*sel])).show_ui(ui, |ui| {
+             for (i, o) in opts.iter().enumerate() {
+                 ui.selectable_value(sel, i, tr(o));
+             }
+diff --git a/crates/ui-egui/src/panels/layer_styles_dialog.rs b/crates/ui-egui/src/panels/layer_styles_dialog.rs
+index 6afe614..0cee68c 100644
+--- a/crates/ui-egui/src/panels/layer_styles_dialog.rs
++++ b/crates/ui-egui/src/panels/layer_styles_dialog.rs
+@@ -96,7 +96,7 @@ fn control(ui: &mut egui::Ui, p: &Property, v: &KV) -> Option<Value> {
+         }
+         (KV::Enum(i), ParamUi::Popup { options }) => {
+             let mut sel = *i as usize;
+-            egui::ComboBox::from_id_salt(("ls-popup", p.uid)).selected_text(options.get(sel).cloned().unwrap_or_default()).show_ui(ui, |ui| {
++            egui::ComboBox::from_id_salt(("ls-popup", p.uid)).icon(crate::icons::combo_arrow).selected_text(options.get(sel).cloned().unwrap_or_default()).show_ui(ui, |ui| {
+                 for (k, o) in options.iter().enumerate() {
+                     ui.selectable_value(&mut sel, k, o);
+                 }
+diff --git a/crates/ui-egui/src/panels/markers_ui.rs b/crates/ui-egui/src/panels/markers_ui.rs
+index d4d8bb2..34d991a 100644
+--- a/crates/ui-egui/src/panels/markers_ui.rs
++++ b/crates/ui-egui/src/panels/markers_ui.rs
+@@ -197,7 +197,7 @@ pub fn dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+             ui.label(tr("Label:"));
+             let labels = effectcraft_engine::color::Label::ALL;
+             let cur = labels.get(d.label).copied().unwrap_or_default();
+-            let r = egui::ComboBox::from_id_salt("dialog.marker.label").selected_text(app.session.prefs.label_name(cur)).show_ui(ui, |ui| {
++            let r = egui::ComboBox::from_id_salt("dialog.marker.label").icon(crate::icons::combo_arrow).selected_text(app.session.prefs.label_name(cur)).show_ui(ui, |ui| {
+                 for (i, l) in labels.into_iter().enumerate() {
+                     if crate::widgets::label_entry(ui, l, &app.session.prefs.label_name(l), d.label == i, &app.tokens).clicked() {
+                         d.label = i;
+diff --git a/crates/ui-egui/src/panels/media_panels.rs b/crates/ui-egui/src/panels/media_panels.rs
+index 7569598..af6e4fb 100644
+--- a/crates/ui-egui/src/panels/media_panels.rs
++++ b/crates/ui-egui/src/panels/media_panels.rs
+@@ -117,7 +117,7 @@ pub fn media_browser(app: &mut EffectcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     // Toolbar: up, home, path, favourite, importable only.
+     let y = rect.min.y + 6.0;
+     let mut x = rect.min.x + 8.0;
+-    if kit::button(app, ui, Rect::from_min_size(pos2(x, y), vec2(30.0, 20.0)), "mediaBrowser.up", "↑", false) {
++    if kit::button(app, ui, Rect::from_min_size(pos2(x, y), vec2(30.0, 20.0)), "mediaBrowser.up", "⬆", false) {
+         kit::exec(app, "mediaBrowser.go", json!({"path": ".."}));
+     }
+     x += 34.0;
+@@ -208,7 +208,11 @@ pub fn media_browser(app: &mut EffectcraftApp, ui: &mut egui::Ui, rect: Rect) {
+                 }
+             },
+             _ => {
+-                lp.text(thumb.center(), Align2::CENTER_CENTER, if e.is_dir { "▣" } else { kind }, Tokens::ui(if e.is_dir { 28.0 } else { 11.0 }), t.text_faint);
++                if e.is_dir {
++                    crate::icons::paint(&lp, Rect::from_center_size(thumb.center(), vec2(28.0, 28.0)), crate::icons::Icon::Folder, t.text_faint);
++                } else {
++                    lp.text(thumb.center(), Align2::CENTER_CENTER, kind, Tokens::ui(11.0), t.text_faint);
++                }
+             }
+         }
+         let name = if e.name.chars().count() > 20 { format!("{}…", e.name.chars().take(19).collect::<String>()) } else { e.name.clone() };
+diff --git a/crates/ui-egui/src/panels/primitive_dialog.rs b/crates/ui-egui/src/panels/primitive_dialog.rs
+index a3483a9..a4961ac 100644
+--- a/crates/ui-egui/src/panels/primitive_dialog.rs
++++ b/crates/ui-egui/src/panels/primitive_dialog.rs
+@@ -58,7 +58,7 @@ pub fn dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+     super::dialogs::modal(ctx, "New 3D Primitive", vec2(420.0, 300.0), t, |ui| {
+         egui::Grid::new("primitive-grid").num_columns(2).spacing([14.0, 9.0]).show(ui, |ui| {
+             ui.label(tr("Type"));
+-            let combo = egui::ComboBox::from_id_salt("primitive-type").selected_text(tr(d.kind.label())).show_ui(ui, |ui| {
++            let combo = egui::ComboBox::from_id_salt("primitive-type").icon(crate::icons::combo_arrow).selected_text(tr(d.kind.label())).show_ui(ui, |ui| {
+                 for (i, k) in PrimitiveKind::ALL.into_iter().enumerate() {
+                     let item = ui.selectable_value(&mut d.kind, k, tr(k.label()));
+                     app.auto.add(&format!("dialog.primitive.typeItem.{i}"), item.rect, k.label());
+diff --git a/crates/ui-egui/src/panels/project.rs b/crates/ui-egui/src/panels/project.rs
+index d22ec7d..264ec74 100644
+--- a/crates/ui-egui/src/panels/project.rs
++++ b/crates/ui-egui/src/panels/project.rs
+@@ -660,12 +660,7 @@ fn draw_header(app: &mut EffectcraftApp, ui: &mut egui::Ui, p: &egui::Painter, h
+         }
+         if app.ui.project_sort == *key {
+             let c = pos2(hr.max.x - 10.0, hdr.center().y);
+-            let d = if app.ui.project_sort_desc { 1.0 } else { -1.0 };
+-            hp.add(egui::Shape::convex_polygon(
+-                vec![pos2(c.x - 4.0, c.y - 2.0 * d), pos2(c.x + 4.0, c.y - 2.0 * d), pos2(c.x, c.y + 2.5 * d)],
+-                t.text_dim,
+-                Stroke::NONE,
+-            ));
++            hp.text(c, Align2::CENTER_CENTER, if app.ui.project_sort_desc { "▼" } else { "▲" }, Tokens::ui(12.0), t.text_dim);
+         }
+         app.auto.add(&format!("project.sort.{key}"), hr, if label.is_empty() { "Label" } else { label });
+         let column = crate::i18n::tr(if label.is_empty() { "Label" } else { label });
+@@ -1099,8 +1094,7 @@ fn problem_marker(app: &mut EffectcraftApp, ui: &mut egui::Ui, g: &RowGeom, name
+     let t = app.tokens;
+     let RowGeom { lp, list, r, .. } = *g;
+     let m = Rect::from_center_size(pos2(r.min.x + name_w - 8.0, r.center().y), vec2(13.0, 12.0));
+-    lp.add(egui::Shape::convex_polygon(vec![m.center_top(), m.right_bottom(), m.left_bottom()], t.warning, Stroke::NONE));
+-    lp.text(m.center() + vec2(0.0, 1.5), Align2::CENTER_CENTER, "!", Tokens::semibold(9.0), Color32::BLACK);
++    lp.text(m.center(), Align2::CENTER_CENTER, "⚠", Tokens::ui(13.0), t.warning);
+     ui.interact(m.expand(2.0).intersect(list), egui::Id::unique(("pproblem", id.0)), Sense::hover()).on_hover_text(why);
+     app.auto.add(&format!("project.item.{}.problem", id.0), m, why);
+ }
+diff --git a/crates/ui-egui/src/panels/properties.rs b/crates/ui-egui/src/panels/properties.rs
+index b8e5e49..a8c689b 100644
+--- a/crates/ui-egui/src/panels/properties.rs
++++ b/crates/ui-egui/src/panels/properties.rs
+@@ -206,8 +206,8 @@ fn divider(p: &egui::Painter, x0: f32, w: f32, y: f32, t: &Tokens) {
+ }
+ 
+ fn triangle(p: &egui::Painter, c: egui::Pos2, left: bool, col: Color32) {
+-    let (dx, h) = (if left { -3.5 } else { 3.5 }, 4.0);
+-    p.add(egui::Shape::convex_polygon(vec![pos2(c.x + dx, c.y), pos2(c.x - dx, c.y - h), pos2(c.x - dx, c.y + h)], col, Stroke::NONE));
++    let icon = if left { crate::icons::Icon::ChevronLeft } else { crate::icons::Icon::ChevronRight };
++    crate::icons::paint(p, Rect::from_center_size(c, vec2(13.0, 13.0)), icon, col);
+ }
+ 
+ /// One transform row: keyframe navigator or stopwatch, name, value fields.
+diff --git a/crates/ui-egui/src/panels/roto_tool.rs b/crates/ui-egui/src/panels/roto_tool.rs
+index c01a8f0..8fade67 100644
+--- a/crates/ui-egui/src/panels/roto_tool.rs
++++ b/crates/ui-egui/src/panels/roto_tool.rs
+@@ -476,7 +476,7 @@ pub fn bar_buttons(app: &mut EffectcraftApp, ui: &mut egui::Ui, p: &egui::Painte
+     // remove the current object's strokes (the object stays selected; with none left it is simply empty)
+     if strokes > 0 {
+         let r = Rect::from_min_size(pos2(x, bar.center().y - 10.0), vec2(26.0, 20.0));
+-        let c = widgets::text_button(ui, r, "×", false, &t, egui::Id::unique(("roto-object-clear", uid))).on_hover_text(tr("Remove this object's strokes"));
++        let c = widgets::text_button(ui, r, "✕", false, &t, egui::Id::unique(("roto-object-clear", uid))).on_hover_text(tr("Remove this object's strokes"));
+         if c.clicked()
+             && let Err(e) = app.session.execute("roto.clearStrokes", json!({"layer": layer.id.0, "effect": uid, "object": current}))
+         {
+diff --git a/crates/ui-egui/src/panels/rq_templates.rs b/crates/ui-egui/src/panels/rq_templates.rs
+index 31f221c..60a37e1 100644
+--- a/crates/ui-egui/src/panels/rq_templates.rs
++++ b/crates/ui-egui/src/panels/rq_templates.rs
+@@ -61,7 +61,7 @@ pub fn show(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+                 ui.label(slot.label());
+                 let cur = templates.default_name(k, slot);
+                 let mut pick = cur.clone();
+-                let r = egui::ComboBox::from_id_salt(("tpl-def", slot.label())).selected_text(&cur).width(300.0).show_ui(ui, |ui| {
++                let r = egui::ComboBox::from_id_salt(("tpl-def", slot.label())).icon(crate::icons::combo_arrow).selected_text(&cur).width(300.0).show_ui(ui, |ui| {
+                     for n in &list {
+                         ui.selectable_value(&mut pick, n.clone(), n);
+                     }
+@@ -79,7 +79,7 @@ pub fn show(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+         ui.label(egui::RichText::new(tr("Settings")).font(Tokens::semibold(12.5)).color(t.text));
+         ui.horizontal(|ui| {
+             ui.label(tr("Settings Name:"));
+-            let r = egui::ComboBox::from_id_salt("tpl-select").selected_text(&st.selected).width(300.0).show_ui(ui, |ui| {
++            let r = egui::ComboBox::from_id_salt("tpl-select").icon(crate::icons::combo_arrow).selected_text(&st.selected).width(300.0).show_ui(ui, |ui| {
+                 for n in &list {
+                     ui.selectable_value(&mut st.selected, n.clone(), n);
+                 }
+diff --git a/crates/ui-egui/src/panels/scriptui_view.rs b/crates/ui-egui/src/panels/scriptui_view.rs
+index 81f0381..7a36baa 100644
+--- a/crates/ui-egui/src/panels/scriptui_view.rs
++++ b/crates/ui-egui/src/panels/scriptui_view.rs
+@@ -216,7 +216,7 @@ fn draw_widget(app: &mut EffectcraftApp, ui: &mut egui::Ui, origin: egui::Pos2,
+             let mut pick: Option<usize> = None;
+             ui.add_enabled_ui(w.enabled, |ui| {
+                 ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+-                    egui::ComboBox::from_id_salt(id).selected_text(cur).width(rect.width() - 8.0).show_ui(ui, |ui| {
++                    egui::ComboBox::from_id_salt(id).icon(crate::icons::combo_arrow).selected_text(cur).width(rect.width() - 8.0).show_ui(ui, |ui| {
+                         for (i, it) in w.items.iter().enumerate() {
+                             if it == "-" {
+                                 ui.separator();
+diff --git a/crates/ui-egui/src/panels/settings.rs b/crates/ui-egui/src/panels/settings.rs
+index d820ac8..1d20f3e 100644
+--- a/crates/ui-egui/src/panels/settings.rs
++++ b/crates/ui-egui/src/panels/settings.rs
+@@ -83,7 +83,7 @@ fn page_ui(app: &mut EffectcraftApp, ui: &mut egui::Ui, page: &Page, cur: &Value
+                     ui.add_sized(vec2(label_w, 18.0), egui::Label::new(tr("Default Output:")));
+                     let shown = if sel.is_empty() { tr("System Default").to_string() } else { sel.clone() };
+                     let shown_name = shown.clone();
+-                    let r = egui::ComboBox::from_id_salt(("settings", key)).selected_text(shown).width(260.0).show_ui(ui, |ui| {
++                    let r = egui::ComboBox::from_id_salt(("settings", key)).icon(crate::icons::combo_arrow).selected_text(shown).width(260.0).show_ui(ui, |ui| {
+                         if ui.selectable_label(sel.is_empty(), tr("System Default")).clicked() {
+                             acts.push(Act::Set(key.into(), json!("")));
+                         }
+@@ -173,7 +173,7 @@ fn page_ui(app: &mut EffectcraftApp, ui: &mut egui::Ui, page: &Page, cur: &Value
+                                     let curv = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+                                     let shown = opts.iter().find(|o| o.1 == curv).map(|o| o.0).unwrap_or(curv.as_str()).to_string();
+                                     value_text = tr(&shown).to_string();
+-                                    egui::ComboBox::from_id_salt(("settings", key))
++                                    egui::ComboBox::from_id_salt(("settings", key)).icon(crate::icons::combo_arrow)
+                                         .selected_text(tr(&shown))
+                                         .width(220.0)
+                                         .show_ui(ui, |ui| {
+@@ -523,7 +523,7 @@ fn appearance_ui(app: &mut EffectcraftApp, ui: &mut egui::Ui, cur: &Value, t: &T
+     ui.horizontal(|ui| {
+         ui.add_sized(vec2(250.0, 18.0), egui::Label::new(format!("{}:", tr("Appearance Mode"))).truncate());
+         let shown = APPEARANCE_MODES.iter().find(|(_, v)| *v == mode).map_or(mode.as_str(), |(l, _)| *l);
+-        let r = egui::ComboBox::from_id_salt(("settings", "appearance.appearanceMode"))
++        let r = egui::ComboBox::from_id_salt(("settings", "appearance.appearanceMode")).icon(crate::icons::combo_arrow)
+             .selected_text(tr(shown))
+             .width(220.0)
+             .show_ui(ui, |ui| {
+diff --git a/crates/ui-egui/src/panels/shortcut_editor.rs b/crates/ui-egui/src/panels/shortcut_editor.rs
+index 847acd8..054e4f1 100644
+--- a/crates/ui-egui/src/panels/shortcut_editor.rs
++++ b/crates/ui-egui/src/panels/shortcut_editor.rs
+@@ -268,7 +268,7 @@ pub fn show(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+         // ---- preset bar
+         ui.horizontal(|ui| {
+             ui.label(tr("Preset:"));
+-            let r = egui::ComboBox::from_id_salt("sc-preset").selected_text(&active).width(220.0).show_ui(ui, |ui| {
++            let r = egui::ComboBox::from_id_salt("sc-preset").icon(crate::icons::combo_arrow).selected_text(&active).width(220.0).show_ui(ui, |ui| {
+                 for n in &presets {
+                     if ui.selectable_label(*n == active, n).clicked() {
+                         run.push(("shortcuts.preset".into(), json!({"op": "select", "name": n})));
+diff --git a/crates/ui-egui/src/panels/tracker.rs b/crates/ui-egui/src/panels/tracker.rs
+index 90b72f8..67bd012 100644
+--- a/crates/ui-egui/src/panels/tracker.rs
++++ b/crates/ui-egui/src/panels/tracker.rs
+@@ -541,7 +541,7 @@ pub fn options_dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens)
+                 (LowConfidence::Adapt, "Adapt Feature"),
+             ];
+             let cur = actions.iter().find(|(a, _)| *a == d.opts.action).map(|(_, l)| *l).unwrap_or("Adapt Feature");
+-            let r = egui::ComboBox::from_id_salt("track-action")
++            let r = egui::ComboBox::from_id_salt("track-action").icon(crate::icons::combo_arrow)
+                 .selected_text(cur)
+                 .show_ui(ui, |ui| {
+                     for (a, l) in actions {
+@@ -594,7 +594,7 @@ pub fn target_dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens)
+         ui.horizontal(|ui| {
+             ui.label(crate::i18n::tr("Layer:"));
+             let cur = d.target.and_then(|id| layers.iter().find(|(l, _)| *l == id)).map(|(_, n)| n.clone()).unwrap_or_else(|| "None".into());
+-            let r = egui::ComboBox::from_id_salt("track-target")
++            let r = egui::ComboBox::from_id_salt("track-target").icon(crate::icons::combo_arrow)
+                 .selected_text(cur)
+                 .width(240.0)
+                 .show_ui(ui, |ui| {
+@@ -627,7 +627,7 @@ pub fn apply_dialog(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+         ui.horizontal(|ui| {
+             ui.label(crate::i18n::tr("Apply Dimensions:"));
+             let labels = [crate::i18n::tr("X and Y"), crate::i18n::tr("X only"), crate::i18n::tr("Y only")];
+-            let r = egui::ComboBox::from_id_salt("track-apply-dims")
++            let r = egui::ComboBox::from_id_salt("track-apply-dims").icon(crate::icons::combo_arrow)
+                 .selected_text(labels[d.dims.min(2)])
+                 .show_ui(ui, |ui| {
+                     for (i, l) in labels.iter().enumerate() {
+diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
+index fb4902a..e8c8905 100644
+--- a/crates/ui-egui/src/widgets.rs
++++ b/crates/ui-egui/src/widgets.rs
+@@ -297,14 +297,9 @@ pub fn twirl(ui: &mut Ui, rect: Rect, open: bool, id: egui::Id, t: &Tokens) -> R
+     let resp = ui.interact(rect, id, Sense::click());
+     let col = if resp.hovered() { t.tab_text_active } else { t.text_dim };
+     // An open chevron (> / v), as After Effects draws its twirl-downs.
+-    let c = rect.center();
+-    let k = rect.width().min(rect.height()) * 0.2;
+-    let pts = if open {
+-        vec![c + vec2(-1.6 * k, -0.8 * k), c + vec2(0.0, 0.8 * k), c + vec2(1.6 * k, -0.8 * k)]
+-    } else {
+-        vec![c + vec2(-0.8 * k, -1.6 * k), c + vec2(0.8 * k, 0.0), c + vec2(-0.8 * k, 1.6 * k)]
+-    };
+-    ui.painter().add(egui::Shape::line(pts, Stroke::new(1.4, col)));
++    let side = rect.width().min(rect.height());
++    let icon = if open { Icon::ChevronDown } else { Icon::ChevronRight };
++    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(side, side)), icon, col);
+     focus_outline(ui, &resp, t);
+     resp
+ }

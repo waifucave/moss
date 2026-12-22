@@ -3,7 +3,8 @@ import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type:
 import shared from "../../vendor/craft/common-icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import { checkVectorKeys, panelControls, panelNames, panelSource } from "./panel-icons";
-import { bindingVersion, connectEnum, connectRegistry, connectText, insertAt, lockedMembers, observed } from "./panel-preview";
+import { bindingVersion, insertAt, observed } from "./panel-preview";
+import { lockedMembers } from "./prepare";
 import { disclosurePainter, namedPainter } from "./ui-icons";
 import { previewFiles } from "./panel-sample";
 
@@ -79,21 +80,11 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
 
 test("a missing or ambiguous drawing entry point fails the preview", () => {
   expect(() => insertAt("fn a() {} fn a() {}", "fn a()", "a")).toThrow("Expected one");
-  expect(() => connectText("")).toThrow("Expected one");
-  expect(() => connectRegistry("")).toThrow("Expected one");
-  expect(() => connectEnum("deckcraft", "")).toThrow("Expected one");
   expect(() => namedPainter(new Map([["test", "no-such-drawing"]]))).toThrow("Missing MOSS");
   expect(() => namedPainter(new Map([["", "camera"]]))).toThrow("Bad control");
-  const registry = connectRegistry("pub(crate) fn paint_layers(&self, painter: &Painter, square: Rect, inks: LayerInks) {\n    other();\n}");
-  expect(registry).toContain("if moss_icons::known(name)");
-  expect(registry).toContain("ink, self.mirrored");
-  expect(registry).toContain("let ink = inks.ink;");
-  expect(registry).toContain("other();");
-  const newer = connectRegistry("fn paint_in(&self, painter: &Painter, square: Rect, inks: LayerInks, fit: bool) {}\nenum LayerInks {}");
-  expect(newer).toContain("LayerInks::Single(ink) | LayerInks::Layered");
 });
 
-test("the editor preview redirects just the packages belonging to the selected UI revision", () => {
+test("the build redirects just the packages belonging to the selected UI revision", () => {
   const row = (name: string, rev: string) => `[[package]]\nname = "${name}"\nsource = "git+https://github.com/storytold/craft-libs?rev=${rev}#${rev}"\n`;
   const lock = row("craft-ui", "aa") + row("craft-ui-contract", "aa") + row("craft-media", "bb");
   expect([...lockedMembers(lock, "aa")]).toEqual(["craft-ui", "craft-ui-contract"]);

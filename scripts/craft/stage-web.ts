@@ -6,7 +6,7 @@
 //   bun scripts/craft/stage-web.ts --editor <id> --dist <trunk dist> --src <patched checkout> --out <folder>
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { embeddedFaces, libsPatchesFor, manifestRows, readPins, type Assets, type CraftFonts, type FontRow } from "./prepare";
+import { craftFontsFor, embeddedFaces, libsPatchesFor, manifestRows, readPins, type Assets, type CraftFonts, type FontRow } from "./prepare";
 
 /** What MOSS's panel reads first: the files to load and where they come from. */
 export interface EditorManifest {
@@ -60,6 +60,8 @@ export function fontNotice(c: CraftFonts, faces: readonly FontRow[], licences: R
 export const BASED_ON: Record<string, string> = {
   figcraft: "Based on FigCraft by the ArtCraft team", gridcraft: "Based on GridCraft by the ArtCraft team",
   vectorcraft: "Based on VectorCraft by the ArtCraft team", pdfcraft: "Based on PdfCraft by the ArtCraft team", lightcraft: "Based on LightCraft by the ArtCraft team",
+  wordcraft: "Based on WordCraft by the ArtCraft team", deckcraft: "Based on DeckCraft by the ArtCraft team",
+  filmcraft: "Based on FilmCraft by the ArtCraft team", effectcraft: "Based on EffectCraft by the ArtCraft team",
 };
 
 function main(argv: string[]): void {
@@ -80,8 +82,8 @@ function main(argv: string[]): void {
   const { glue, wasm } = pickFiles(editor, names);
   mkdirSync(out, { recursive: true });
   // VectorCraft's fetched faces (`fonts/`, its Trunk hook's copy), LightCraft's render worker and separately fetched
-  // Chinese face (with its licence text) ship beside the wasm; the page never leaves this folder for them.
-  const keep = new Set([glue, wasm, "index.html", "snippets", "fonts", "worker.js", "lightcraft_zh_hans.otf", "OFL-noto-sans-cjk-sc.txt"]);
+  // Chinese face (with its licence text), Film's and Effects' audio worklet and Effects' render worker ship beside the wasm; the page never leaves this folder for them.
+  const keep = new Set([glue, wasm, "index.html", "snippets", "fonts", "worker.js", "audio-worklet.js", "lightcraft_zh_hans.otf", "OFL-noto-sans-cjk-sc.txt"]);
   for (const n of names) {
     if (keep.has(n)) cpSync(join(dist, n), join(out, n), { recursive: true });
     else console.log(`[stage] left out ${n}`);
@@ -99,8 +101,8 @@ function main(argv: string[]): void {
     cpSync(join(src, from), join(out, name));
   }
   let fonts = "";
-  if (pin.craftFonts === true) {
-    const c = pins.craftFonts!;
+  const c = craftFontsFor(pins, editor);
+  if (c !== undefined) {
     const dir = join(src, "..", "craft-fonts");
     const rows = Object.keys(c.manifests).flatMap((m) => manifestRows(readFileSync(join(dir, m), "utf8")));
     const faces = embeddedFaces(editor, rows);
@@ -114,6 +116,15 @@ function main(argv: string[]): void {
     for (const [name, from] of Object.entries(licences)) cpSync(join(dir, from), join(out, name));
     fonts = fontNotice(c, faces, licences);
   }
+  if (pin.i18n !== undefined) {
+    // The interface's translations and language data are their own repository's, under its licences and notices.
+    const dir = join(src, "..", "craft-i18n");
+    for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "ATTRIBUTION.md"]) cpSync(join(dir, f), join(out, f === "ATTRIBUTION.md" ? "NOTICE-I18N.md" : `${f}-I18N`));
+  }
+  // The faces an editor's own repository holds (its interface's), and what else it credits.
+  for (const n of existsSync(join(src, "assets/fonts")) ? readdirSync(join(src, "assets/fonts")) : [])
+    if (/^(OFL|LICENSE)[\w.-]*(\.txt)?$/i.test(n) && !existsSync(join(out, n))) cpSync(join(src, "assets/fonts", n), join(out, `LICENSE-FONT-${n}`));
+  if (existsSync(join(src, "ATTRIBUTION.md"))) cpSync(join(src, "ATTRIBUTION.md"), join(out, "NOTICE-ATTRIBUTION.md"));
   const jpeg = editor === "figcraft" ? "This software is based in part on the work of the Independent JPEG Group.\n" : "";
   writeFileSync(join(out, "MOSS-NOTICE.txt"), `${BASED_ON[editor] ?? `Based on ${editor}`}.\nMOSS builds it from ${pin.repo} ${pin.tag} (${pin.commit}) with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft: ${manifest.patches.join(", ")}.\nLicensed under the MIT licence or the Apache License 2.0 (LICENSE-MIT, LICENSE-APACHE); the upstream notices are in NOTICE.\n${jpeg}${assetNotice(pin.assets)}${fonts}`);
   console.log(`[stage] ${out}: ${glue}, ${wasm}, moss-boot.js, moss-editor.json, notices`);

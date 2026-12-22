@@ -1,0 +1,451 @@
+diff --git a/apps/deckcraft-web/src/web.rs b/apps/deckcraft-web/src/web.rs
+index 86e5e65..8309583 100644
+--- a/apps/deckcraft-web/src/web.rs
++++ b/apps/deckcraft-web/src/web.rs
+@@ -4,6 +4,9 @@ use deckcraft_engine::Session;
+ use deckcraft_ui_egui::{Inbox, InboxEvent, InboxFile, Services, SlideApp};
+ use wasm_bindgen::JsCast as _;
+ 
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
++
+ const PRESENTATION_EXTS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "txt", "md"];
+ const PICTURE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];
+ const AUDIO_EXTS: &[&str] = &["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aif", "aiff"];
+@@ -49,6 +52,7 @@ pub fn start() {
+                         log::info!("deckcraft-web {}: wgpu backend {:?}", env!("CARGO_PKG_VERSION"), rs.adapter.get_info().backend);
+                     }
+                     deckcraft_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
++                    moss_symbols::install(&cc.egui_ctx);
+                     // The presenter popup draws DeckCraft's presenter view only, with no framework component, so
+                     // it runs without the framework runtime.
+                     if let Some(token) = crate::presenter::token() {
+diff --git a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
+index 8146697..1f5263f 100644
+--- a/crates/ui-egui/src/backstage.rs
++++ b/crates/ui-egui/src/backstage.rs
+@@ -479,7 +479,7 @@ fn dim(ui: &mut Ui, text: &str) {
+ /// A link with an arrow (More themes →): true when clicked.
+ fn arrow_link(ui: &mut Ui, text: &str) -> bool {
+     let t = Tokens::get(ui.ctx());
+-    ui.add(egui::Label::new(RichText::new(format!("{text}  →")).font(theme::font(12.5)).color(t.accent)).sense(Sense::click()))
++    ui.add(egui::Label::new(RichText::new(format!("{text}  ➡")).font(theme::font(12.5)).color(t.accent)).sense(Sense::click()))
+         .on_hover_cursor(egui::CursorIcon::PointingHand)
+         .clicked()
+ }
+diff --git a/crates/ui-egui/src/backstage/info.rs b/crates/ui-egui/src/backstage/info.rs
+index 8d0d85f..e434658 100644
+--- a/crates/ui-egui/src/backstage/info.rs
++++ b/crates/ui-egui/src/backstage/info.rs
+@@ -156,7 +156,7 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out:
+     ui.add_space(14.0);
+     let current = SAVE_TYPES.iter().find(|s| s.0 == bs.file_type).map_or(SAVE_TYPES[0].1, |s| s.1);
+     ui.horizontal(|ui| {
+-        egui::ComboBox::from_id_salt("backstage_save_type")
++        egui::ComboBox::from_id_salt("backstage_save_type").icon(crate::icons::combo_arrow)
+             .width(340.0)
+             // Every type in view: at the default height the last ones were behind a scroll.
+             .height(f32::INFINITY)
+@@ -233,7 +233,7 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui) {
+             ui.set_width(340.0);
+             heading(ui, "Appearance");
+             let dark = app.ui.brightness == theme::Brightness::Dark;
+-            egui::ComboBox::from_id_salt("backstage_appearance")
++            egui::ComboBox::from_id_salt("backstage_appearance").icon(crate::icons::combo_arrow)
+                 .width(260.0)
+                 .selected_text(if dark { "Dark" } else { "Light" })
+                 .show_ui(ui, |ui| {
+diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
+index ba67c1e..938947c 100644
+--- a/crates/ui-egui/src/backstage/print.rs
++++ b/crates/ui-egui/src/backstage/print.rs
+@@ -96,7 +96,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                 PrintScope::Current => "Print Current Slide",
+                 PrintScope::Custom => "Custom Range",
+             };
+-            let combo = egui::ComboBox::from_id_salt("backstage_print_scope").width(240.0).selected_text(scope).show_ui(ui, |ui| {
++            let combo = egui::ComboBox::from_id_salt("backstage_print_scope").icon(crate::icons::combo_arrow).width(240.0).selected_text(scope).show_ui(ui, |ui| {
+                 for (s, label) in
+                     [(PrintScope::All, "Print All Slides"), (PrintScope::Current, "Print Current Slide"), (PrintScope::Custom, "Custom Range")]
+                 {
+@@ -119,7 +119,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+             });
+             ui.add_space(4.0);
+             let layout = LAYOUTS.iter().find(|l| l.0 == bs.print_layout).map_or("Full Page Slides", |l| l.1);
+-            let combo = egui::ComboBox::from_id_salt("backstage_print_layout").width(240.0).selected_text(layout).show_ui(ui, |ui| {
++            let combo = egui::ComboBox::from_id_salt("backstage_print_layout").icon(crate::icons::combo_arrow).width(240.0).selected_text(layout).show_ui(ui, |ui| {
+                 for (id, label) in LAYOUTS {
+                     if ui.selectable_label(bs.print_layout == id, label).clicked() {
+                         bs.print_layout = id;
+@@ -133,7 +133,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+             // for notes pages and handouts.
+             ui.add_enabled_ui(bs.print_layout != "slides", |ui| {
+                 let paper = deckcraft_engine::cmd::file::PAPERS.iter().find(|p| p.0 == bs.print_paper).map_or("Letter", |p| p.1);
+-                egui::ComboBox::from_id_salt("backstage_print_paper")
++                egui::ComboBox::from_id_salt("backstage_print_paper").icon(crate::icons::combo_arrow)
+                     .width(240.0)
+                     .selected_text(paper)
+                     .show_ui(ui, |ui| {
+@@ -147,7 +147,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                     .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Paper size"));
+                 ui.add_space(4.0);
+                 let orient = if bs.print_landscape { "Landscape Orientation" } else { "Portrait Orientation" };
+-                egui::ComboBox::from_id_salt("backstage_print_orientation")
++                egui::ComboBox::from_id_salt("backstage_print_orientation").icon(crate::icons::combo_arrow)
+                     .width(240.0)
+                     .selected_text(orient)
+                     .show_ui(ui, |ui| {
+@@ -321,7 +321,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                 ExportTask::Handouts => {
+                     ui.label(RichText::new("Create Handouts").font(theme::font(16.0)).color(t.text));
+                     bullets(ui, &["Several slides on each page of a PDF", "Three a page leaves lines for notes", "Print them for your audience"]);
+-                    let combo = egui::ComboBox::from_id_salt("backstage_handouts")
++                    let combo = egui::ComboBox::from_id_salt("backstage_handouts").icon(crate::icons::combo_arrow)
+                         .width(240.0)
+                         .selected_text(format!("{} slides per page", bs.handouts_per_page))
+                         .show_ui(ui, |ui| {
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 2074dfd..8d57751 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -262,7 +262,7 @@ fn color_label(v: &Value) -> String {
+ fn choice(ui: &mut Ui, d: &mut Dialog, salt: &str, name: &str, key: &str, choices: &[(&str, &str)]) {
+     let cur = d.get(key, "");
+     let label = choices.iter().find(|(v, _)| *v == cur).map(|(_, l)| *l).unwrap_or(cur.as_str());
+-    let combo = egui::ComboBox::from_id_salt(salt).selected_text(label).width(140.0).show_ui(ui, |ui| {
++    let combo = egui::ComboBox::from_id_salt(salt).icon(crate::icons::combo_arrow).selected_text(label).width(140.0).show_ui(ui, |ui| {
+         for (v, l) in choices {
+             if ui.selectable_label(cur == *v, *l).clicked() {
+                 d.fields.insert((*key).into(), (*v).into());
+diff --git a/crates/ui-egui/src/dialogs/body.rs b/crates/ui-egui/src/dialogs/body.rs
+index bcbc260..2a4fc6e 100644
+--- a/crates/ui-egui/src/dialogs/body.rs
++++ b/crates/ui-egui/src/dialogs/body.rs
+@@ -101,7 +101,7 @@ fn dlg_slide_size(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+     }
+     let label = ui.label("Slides sized for:");
+     let preset = d.get("preset", "");
+-    let combo = egui::ComboBox::from_id_salt("sizes").selected_text(if preset.is_empty() { "Custom" } else { &preset }).show_ui(ui, |ui| {
++    let combo = egui::ComboBox::from_id_salt("sizes").icon(crate::icons::combo_arrow).selected_text(if preset.is_empty() { "Custom" } else { &preset }).show_ui(ui, |ui| {
+         for (label, w, h) in deckcraft_model::defaults::SLIDE_SIZES {
+             if ui.selectable_label(preset == *label, *label).clicked() {
+                 d.fields.insert("preset".into(), label.to_string());
+@@ -149,7 +149,7 @@ fn dlg_header_footer(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+     ui.add_enabled_ui(date && automatic, |ui| {
+         ui.horizontal(|ui| {
+             ui.label("  Format:");
+-            egui::ComboBox::from_id_salt("hf-date-format").selected_text(label).width(200.0).show_ui(ui, |ui| {
++            egui::ComboBox::from_id_salt("hf-date-format").icon(crate::icons::combo_arrow).selected_text(label).width(200.0).show_ui(ui, |ui| {
+                 for (kind, sample) in &rows {
+                     if ui.selectable_label(fmt == *kind, sample).clicked() {
+                         d.fields.insert("dateFormat".into(), (*kind).to_string());
+@@ -264,7 +264,7 @@ fn dlg_setup_show(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+     let chosen = d.fields.entry("custom".into()).or_insert_with(|| sh.custom_show.clone().unwrap_or_default()).clone();
+     let field = ui.label("Slides");
+     let label = if chosen.is_empty() { "All slides".to_string() } else { chosen.clone() };
+-    let combo = egui::ComboBox::from_id_salt("setup_custom").selected_text(label).show_ui(ui, |ui| {
++    let combo = egui::ComboBox::from_id_salt("setup_custom").icon(crate::icons::combo_arrow).selected_text(label).show_ui(ui, |ui| {
+         if ui.selectable_label(chosen.is_empty(), "All slides").clicked() {
+             d.fields.insert("custom".into(), String::new());
+         }
+@@ -399,7 +399,7 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+         for (i, (k, l)) in styles.iter().enumerate() {
+             let r = ui.add_sized(
+                 vec2(if tab == "numbered" { 88.0 } else { 44.0 }, 40.0),
+-                egui::Button::selectable(current == *k, egui::RichText::new(*l).size(16.0)),
++                egui::Button::selectable(current == *k, egui::RichText::new(if tab == "numbered" { l.to_string() } else { format!("{l}\u{fe0e}") }).size(16.0)),
+             );
+             if r.clicked() {
+                 d.fields.insert(style_key.into(), (*k).into());
+@@ -428,7 +428,7 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+     let color = d.get("color", "");
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new("Color:"));
+-        let combo = egui::ComboBox::from_id_salt("bullet-color")
++        let combo = egui::ComboBox::from_id_salt("bullet-color").icon(crate::icons::combo_arrow)
+             .selected_text(colors.iter().find(|c| c.0 == color).map_or("Automatic", |c| c.1))
+             .show_ui(ui, |ui| {
+                 for (k, l) in colors {
+@@ -535,7 +535,7 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+         ];
+         let shown = targets.iter().find(|t| t.0 == kind).map_or("Next Slide", |t| t.1);
+         ui.add_enabled_ui(hyperlink, |ui| {
+-            let combo = egui::ComboBox::from_id_salt("action-target").selected_text(shown).show_ui(ui, |ui| {
++            let combo = egui::ComboBox::from_id_salt("action-target").icon(crate::icons::combo_arrow).selected_text(shown).show_ui(ui, |ui| {
+                 for (k, l) in targets {
+                     if ui.selectable_label(kind == k, l).clicked() {
+                         d.fields.insert("kind".into(), k.into());
+@@ -733,7 +733,7 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+         ui.add_space(4.0);
+         ui.horizontal(|ui| {
+             let field = ui.label("Print layout:");
+-            let combo = egui::ComboBox::from_id_salt("pdf_layout")
++            let combo = egui::ComboBox::from_id_salt("pdf_layout").icon(crate::icons::combo_arrow)
+                 .selected_text(match pdf_layout.as_str() {
+                     "notes" => "Notes Pages",
+                     "h1" => "Handouts (1 slide per page)",
+@@ -818,7 +818,7 @@ fn dlg_replace_fonts(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+     let mut to = d.get("to", "");
+     egui::Grid::new("replace_fonts").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
+         let field = ui.label("Replace:");
+-        let combo = egui::ComboBox::from_id_salt("rf_from").width(240.0).selected_text(from.clone()).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("rf_from").icon(crate::icons::combo_arrow).width(240.0).selected_text(from.clone()).show_ui(ui, |ui| {
+             for f in &used {
+                 ui.selectable_value(&mut from, f.clone(), f);
+             }
+@@ -870,7 +870,7 @@ fn dlg_symbol(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
+         ui.label(egui::RichText::new(g).font(theme::bold(12.0)));
+         ui.horizontal_wrapped(|ui| {
+             for c in chars.chars() {
+-                if ui.add(egui::Button::new(egui::RichText::new(c.to_string()).size(16.0)).min_size(vec2(26.0, 26.0))).clicked() {
++                if ui.add(egui::Button::new(egui::RichText::new(format!("{c}\u{fe0e}")).size(16.0)).min_size(vec2(26.0, 26.0))).clicked() {
+                     if app.session.active().is_some_and(|s| s.selection.text.is_none()) {
+                         let _ = app.run("text.edit", json!({}));
+                     }
+diff --git a/crates/ui-egui/src/dialogs/credits.rs b/crates/ui-egui/src/dialogs/credits.rs
+index fdb0c43..5167b85 100644
+--- a/crates/ui-egui/src/dialogs/credits.rs
++++ b/crates/ui-egui/src/dialogs/credits.rs
+@@ -223,7 +223,7 @@ pub fn contributors_ui(ui: &mut egui::Ui) {
+         }
+         ui.separator();
+         let field = ui.label("Sort");
+-        let combo = egui::ComboBox::from_id_salt("credits_sort").selected_text(v.key.label().0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("credits_sort").icon(crate::icons::combo_arrow).selected_text(v.key.label().0).show_ui(ui, |ui| {
+             for k in SortKey::ALL {
+                 if ui.selectable_label(v.key == k, k.label().0).clicked() {
+                     v.key = k;
+diff --git a/crates/ui-egui/src/dialogs/date_time.rs b/crates/ui-egui/src/dialogs/date_time.rs
+index 487ccc5..05c78b0 100644
+--- a/crates/ui-egui/src/dialogs/date_time.rs
++++ b/crates/ui-egui/src/dialogs/date_time.rs
+@@ -49,7 +49,7 @@ pub(super) fn date_time_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog)
+     let lang_label = DATE_LANGS.iter().find(|(k, _)| *k == lang).map(|(_, l)| *l).unwrap_or("English (United States)");
+     ui.horizontal(|ui| {
+         ui.label("Language:");
+-        let opened = egui::ComboBox::from_id_salt("date-lang").selected_text(lang_label).width(240.0).show_ui(ui, |ui| {
++        let opened = egui::ComboBox::from_id_salt("date-lang").icon(crate::icons::combo_arrow).selected_text(lang_label).width(240.0).show_ui(ui, |ui| {
+             for (k, l) in DATE_LANGS {
+                 if ui.selectable_label(lang == *k, *l).clicked() {
+                     d.fields.insert("language".into(), (*k).to_string());
+diff --git a/crates/ui-egui/src/dialogs/export.rs b/crates/ui-egui/src/dialogs/export.rs
+index d4dad56..a98fd00 100644
+--- a/crates/ui-egui/src/dialogs/export.rs
++++ b/crates/ui-egui/src/dialogs/export.rs
+@@ -16,7 +16,7 @@ pub(super) fn gif_options(app: &SlideApp, ui: &mut Ui, d: &mut Dialog) -> Result
+     ui.add_space(4.0);
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new("Size:"));
+-        let combo = egui::ComboBox::from_id_salt("gif_size").selected_text(size_label(&size)).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("gif_size").icon(crate::icons::combo_arrow).selected_text(size_label(&size)).show_ui(ui, |ui| {
+             for k in SIZE_PRESETS.iter().map(|(k, _)| *k).chain(["custom"]) {
+                 if ui.selectable_label(size == k, size_label(k)).clicked() {
+                     d.fields.insert("gifSize".into(), k.into());
+diff --git a/crates/ui-egui/src/dialogs/font.rs b/crates/ui-egui/src/dialogs/font.rs
+index 9a18e1b..87f2008 100644
+--- a/crates/ui-egui/src/dialogs/font.rs
++++ b/crates/ui-egui/src/dialogs/font.rs
+@@ -26,7 +26,7 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
+     }
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Font"));
+-        let combo = egui::ComboBox::from_id_salt("font_dialog_family")
++        let combo = egui::ComboBox::from_id_salt("font_dialog_family").icon(crate::icons::combo_arrow)
+             .selected_text(if family.is_empty() { " " } else { family.as_str() })
+             .width(300.0)
+             .show_ui(ui, |ui| {
+@@ -75,7 +75,7 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
+         let mut spacing = d.get("spacing", "0");
+         let edited = ui.add(egui::TextEdit::singleline(&mut spacing).desired_width(64.0).hint_text("pt"));
+         let mut picked = None;
+-        let combo = egui::ComboBox::from_id_salt("font_dialog_spacing")
++        let combo = egui::ComboBox::from_id_salt("font_dialog_spacing").icon(crate::icons::combo_arrow)
+             .selected_text(match spacing.as_str() {
+                 "-3" => "Very tight",
+                 "-1.5" => "Tight",
+diff --git a/crates/ui-egui/src/dialogs/paragraph.rs b/crates/ui-egui/src/dialogs/paragraph.rs
+index 89f4a08..fcef693 100644
+--- a/crates/ui-egui/src/dialogs/paragraph.rs
++++ b/crates/ui-egui/src/dialogs/paragraph.rs
+@@ -103,7 +103,7 @@ pub(super) fn paragraph_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog)
+         let field = ui.add_sized(vec2(110.0, 20.0), egui::Label::new("Line spacing"));
+         let kind = d.get("lineKind", "multiple");
+         let value = d.get("lineValue", "1");
+-        let combo = egui::ComboBox::from_id_salt("paragraph_line").selected_text(line_preset_label(&kind, &value)).width(140.0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("paragraph_line").icon(crate::icons::combo_arrow).selected_text(line_preset_label(&kind, &value)).width(140.0).show_ui(ui, |ui| {
+             for (label, k, v) in [
+                 ("Single", "multiple", Some("1")),
+                 ("1.5 lines", "multiple", Some("1.5")),
+diff --git a/crates/ui-egui/src/dialogs/photo_album.rs b/crates/ui-egui/src/dialogs/photo_album.rs
+index d6cb898..abd105b 100644
+--- a/crates/ui-egui/src/dialogs/photo_album.rs
++++ b/crates/ui-egui/src/dialogs/photo_album.rs
+@@ -69,7 +69,7 @@ fn pick_album_picture(app: &mut SlideApp) -> Option<Value> {
+ fn album_choice(ui: &mut Ui, d: &mut Dialog, id: &str, name: &str, key: &str, default: &str, choices: &[(&str, &str)]) {
+     let cur = d.get(key, default);
+     let label = choices.iter().find(|(k, _)| *k == cur).map(|(_, l)| *l).unwrap_or(default);
+-    let opened = egui::ComboBox::from_id_salt(id).selected_text(label).width(220.0).show_ui(ui, |ui| {
++    let opened = egui::ComboBox::from_id_salt(id).icon(crate::icons::combo_arrow).selected_text(label).width(220.0).show_ui(ui, |ui| {
+         for (k, l) in choices {
+             if ui.selectable_label(cur == *k, *l).clicked() {
+                 d.fields.insert(key.into(), (*k).to_string());
+diff --git a/crates/ui-egui/src/dialogs/theme_fonts.rs b/crates/ui-egui/src/dialogs/theme_fonts.rs
+index 8975a77..161f4a3 100644
+--- a/crates/ui-egui/src/dialogs/theme_fonts.rs
++++ b/crates/ui-egui/src/dialogs/theme_fonts.rs
+@@ -30,7 +30,7 @@ fn theme_font_choices(app: &SlideApp, selected: &str) -> Vec<String> {
+ /// Draw an accessible font combo box and update the selected family; the caller supplies the
+ /// visible label.
+ fn font_combo(ui: &mut Ui, label: &str, choices: &[String], selected: &mut String) {
+-    let resp = egui::ComboBox::from_id_salt(label).selected_text(selected.as_str()).width(240.0).show_ui(ui, |ui| {
++    let resp = egui::ComboBox::from_id_salt(label).icon(crate::icons::combo_arrow).selected_text(selected.as_str()).width(240.0).show_ui(ui, |ui| {
+         for face in choices {
+             if ui.selectable_label(selected == face, face).clicked() {
+                 *selected = face.clone();
+diff --git a/crates/ui-egui/src/panels/background.rs b/crates/ui-egui/src/panels/background.rs
+index 35cadf2..2c4e67a 100644
+--- a/crates/ui-egui/src/panels/background.rs
++++ b/crates/ui-egui/src/panels/background.rs
+@@ -156,7 +156,7 @@ fn picture_background_options(app: &mut SlideApp, ui: &mut Ui, pf: &deckcraft_mo
+     };
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(72.0, 20.0), egui::Label::new("Alignment"));
+-        let combo = egui::ComboBox::from_id_salt("bg-align").selected_text(align_name).width(140.0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("bg-align").icon(crate::icons::combo_arrow).selected_text(align_name).width(140.0).show_ui(ui, |ui| {
+             for (k, l) in [
+                 ("tl", "Top Left"),
+                 ("t", "Top"),
+@@ -183,7 +183,7 @@ fn picture_background_options(app: &mut SlideApp, ui: &mut Ui, pf: &deckcraft_mo
+     };
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(72.0, 20.0), egui::Label::new("Mirror"));
+-        let combo = egui::ComboBox::from_id_salt("bg-mirror").selected_text(mirror_name).width(140.0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt("bg-mirror").icon(crate::icons::combo_arrow).selected_text(mirror_name).width(140.0).show_ui(ui, |ui| {
+             for (k, l) in [("none", "None"), ("x", "Horizontal"), ("y", "Vertical"), ("xy", "Both")] {
+                 if ui.selectable_label(flip == k, l).clicked() {
+                     run(app, "design.background", json!({"pictureProps": {"mirror": k}}));
+diff --git a/crates/ui-egui/src/panels/fillui.rs b/crates/ui-egui/src/panels/fillui.rs
+index a83281a..e896470 100644
+--- a/crates/ui-egui/src/panels/fillui.rs
++++ b/crates/ui-egui/src/panels/fillui.rs
+@@ -98,7 +98,7 @@ fn paint_bar(ui: &Ui, r: Rect, g: &Gradient, sc: &ColorScheme) {
+ }
+ 
+ const DIRECTIONS_LINEAR: [(&str, f64); 8] =
+-    [("→", 0.0), ("↘", 45.0), ("↓", 90.0), ("↙", 135.0), ("←", 180.0), ("↖", 225.0), ("↑", 270.0), ("↗", 315.0)];
++    [("➡", 0.0), ("⬊", 45.0), ("⬇", 90.0), ("⬋", 135.0), ("⬅", 180.0), ("⬉", 225.0), ("⬆", 270.0), ("⬈", 315.0)];
+ const DIRECTIONS_PATH: [(&str, [f64; 4]); 5] = [
+     ("From center", [0.5, 0.5, 0.5, 0.5]),
+     ("From top left", [0.0, 0.0, 1.0, 1.0]),
+@@ -174,7 +174,7 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
+     };
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Type"));
+-        let combo = egui::ComboBox::from_id_salt((id, "kind")).selected_text(kind).width(120.0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt((id, "kind")).icon(crate::icons::combo_arrow).selected_text(kind).width(120.0).show_ui(ui, |ui| {
+             for k in ["Linear", "Radial", "Rectangular", "Path"] {
+                 if ui.selectable_label(kind == k, k).clicked() && kind != k {
+                     let focus = match &g.shape {
+diff --git a/crates/ui-egui/src/panels/format_shape.rs b/crates/ui-egui/src/panels/format_shape.rs
+index d2dfbc9..42ede15 100644
+--- a/crates/ui-egui/src/panels/format_shape.rs
++++ b/crates/ui-egui/src/panels/format_shape.rs
+@@ -218,7 +218,7 @@ fn size_tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape, x: dec
+         ui.horizontal(|ui| {
+             ui.add_sized(vec2(90.0, 20.0), egui::Label::new("From"));
+             let combo =
+-                egui::ComboBox::from_id_salt("fmt-origin").selected_text(if center { "Center" } else { "Top Left Corner" }).show_ui(ui, |ui| {
++                egui::ComboBox::from_id_salt("fmt-origin").icon(crate::icons::combo_arrow).selected_text(if center { "Center" } else { "Top Left Corner" }).show_ui(ui, |ui| {
+                     ui.selectable_value(&mut center, false, "Top Left Corner");
+                     ui.selectable_value(&mut center, true, "Center");
+                 });
+@@ -493,7 +493,7 @@ fn line_choice(app: &mut SlideApp, ui: &mut Ui, label: &str, key: &str, current:
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(90.0, 20.0), egui::Label::new(label));
+         let shown = items.iter().find(|(_, v)| *v == current).map_or(current, |(l, _)| *l);
+-        let combo = egui::ComboBox::from_id_salt(("fmt-line", key)).selected_text(shown).width(120.0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt(("fmt-line", key)).icon(crate::icons::combo_arrow).selected_text(shown).width(120.0).show_ui(ui, |ui| {
+             for (l, v) in items {
+                 if ui.selectable_label(*v == current, *l).clicked() {
+                     run(app, "shape.line", json!({key: v}));
+@@ -653,7 +653,7 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, id: u32, pf: &deckcraft
+                 ui.horizontal(|ui| {
+                     let field = ui.add_sized(vec2(90.0, 20.0), egui::Label::new(label));
+                     let shown = opts.iter().find(|(k, _)| k == cur).map_or(opts[0].1, |(_, l)| *l);
+-                    let combo = egui::ComboBox::from_id_salt(("picfill", id, key)).selected_text(shown).show_ui(ui, |ui| {
++                    let combo = egui::ComboBox::from_id_salt(("picfill", id, key)).icon(crate::icons::combo_arrow).selected_text(shown).show_ui(ui, |ui| {
+                         for (k, l) in opts {
+                             if ui.selectable_label(*k == cur.as_str(), *l).clicked() {
+                                 run(app, "shape.fill", json!({"pictureProps": {key: k}}));
+@@ -705,7 +705,7 @@ fn preset_label(name: &str) -> String {
+ fn three_d_combo(app: &mut SlideApp, ui: &mut Ui, id: u32, label: &str, key: &str, cur: &str, options: &[&str]) {
+     ui.horizontal(|ui| {
+         let field = ui.add_sized(vec2(90.0, 20.0), egui::Label::new(label));
+-        let combo = egui::ComboBox::from_id_salt(("3d", id, key)).selected_text(preset_label(cur)).width(170.0).show_ui(ui, |ui| {
++        let combo = egui::ComboBox::from_id_salt(("3d", id, key)).icon(crate::icons::combo_arrow).selected_text(preset_label(cur)).width(170.0).show_ui(ui, |ui| {
+             for o in options {
+                 if ui.selectable_label(*o == cur, preset_label(o)).clicked() {
+                     run(app, "shape.effects", json!({"threeD": {key: o}}));
+diff --git a/crates/ui-egui/src/ribbon/home.rs b/crates/ui-egui/src/ribbon/home.rs
+index 73a9175..f3b8d1f 100644
+--- a/crates/ui-egui/src/ribbon/home.rs
++++ b/crates/ui-egui/src/ribbon/home.rs
+@@ -285,7 +285,7 @@ fn paragraph_group(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
+                             run(app, "format.bullets", json!({"on": false}));
+                         }
+                         for ch in ["•", "○", "■", "□", "◆", "➢", "✓", "–", "★"] {
+-                            if ui.button(egui::RichText::new(format!("{ch}  Bullet")).size(14.0)).clicked() {
++                            if ui.button(egui::RichText::new(format!("{ch}\u{fe0e}  Bullet")).size(14.0)).clicked() {
+                                 run(app, "format.bullets", json!({"on": true, "char": ch}));
+                             }
+                         }
+diff --git a/crates/ui-egui/src/ribbon/transitions.rs b/crates/ui-egui/src/ribbon/transitions.rs
+index c1272fa..a3b1ad3 100644
+--- a/crates/ui-egui/src/ribbon/transitions.rs
++++ b/crates/ui-egui/src/ribbon/transitions.rs
+@@ -82,7 +82,7 @@ pub(super) fn transitions(app: &mut SlideApp, ui: &mut Ui) {
+                     .and_then(|t| t.sound)
+                     .and_then(|m| app.session.active().and_then(|d| d.doc.media(m).map(|i| i.name.trim_end_matches(".wav").to_string())))
+                     .unwrap_or_else(|| if stop { "[Stop Previous Sound]".into() } else { "[No Sound]".into() });
+-                let combo = egui::ComboBox::from_id_salt("transition_sound").width(140.0).selected_text(name).show_ui(ui, |ui| {
++                let combo = egui::ComboBox::from_id_salt("transition_sound").icon(crate::icons::combo_arrow).width(140.0).selected_text(name).show_ui(ui, |ui| {
+                     let none = cur.as_ref().is_none_or(|t| t.sound.is_none() && !t.stop_sound);
+                     if ui.selectable_label(none, "[No Sound]").clicked() {
+                         run(app, "transition.sound", json!({"none": true}));
+diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
+index 238259e..4332179 100644
+--- a/crates/ui-egui/src/widgets.rs
++++ b/crates/ui-egui/src/widgets.rs
+@@ -121,8 +121,7 @@ fn wrap_label(label: &str) -> Vec<&str> {
+ }
+ 
+ pub fn chevron(p: &egui::Painter, c: egui::Pos2, s: f32, col: Color32) {
+-    p.line_segment([pos2(c.x - s, c.y - s * 0.5), pos2(c.x, c.y + s * 0.5)], Stroke::new(1.2, col));
+-    p.line_segment([pos2(c.x, c.y + s * 0.5), pos2(c.x + s, c.y - s * 0.5)], Stroke::new(1.2, col));
++    icons::paint(p, Rect::from_center_size(c, vec2(s * 4.0, s * 4.0)), Icon::ChevronDown, col, false);
+ }
+ 
+ /// A small ribbon button: 16 px icon + label in one row (label may be empty).
+@@ -546,10 +545,8 @@ pub fn spinner(ui: &mut Ui, id: &str, label: &str, value: f64, step: f64, suffix
+         down.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Decrease {label}")));
+         let p = ui.painter();
+         let c = rect.center();
+-        p.line_segment([pos2(c.x - 3.0, c.y - 3.0), pos2(c.x, c.y - 6.0)], Stroke::new(1.0, t.text_dim));
+-        p.line_segment([pos2(c.x, c.y - 6.0), pos2(c.x + 3.0, c.y - 3.0)], Stroke::new(1.0, t.text_dim));
+-        p.line_segment([pos2(c.x - 3.0, c.y + 3.0), pos2(c.x, c.y + 6.0)], Stroke::new(1.0, t.text_dim));
+-        p.line_segment([pos2(c.x, c.y + 6.0), pos2(c.x + 3.0, c.y + 3.0)], Stroke::new(1.0, t.text_dim));
++        icons::paint(p, Rect::from_center_size(c - vec2(0.0, 4.5), vec2(12.0, 12.0)), Icon::ChevronUp, t.text_dim, false);
++        icons::paint(p, Rect::from_center_size(c + vec2(0.0, 4.5), vec2(12.0, 12.0)), Icon::ChevronDown, t.text_dim, false);
+         if up.clicked() {
+             out = Some(value + step);
+         }
+@@ -584,8 +581,7 @@ pub fn section(ui: &mut Ui, title: &str, open: bool) -> bool {
+     if open {
+         chevron(p, c, 3.5, t.text);
+     } else {
+-        p.line_segment([pos2(c.x - 2.0, c.y - 4.0), pos2(c.x + 2.0, c.y)], Stroke::new(1.2, t.text));
+-        p.line_segment([pos2(c.x + 2.0, c.y), pos2(c.x - 2.0, c.y + 4.0)], Stroke::new(1.2, t.text));
++        icons::paint(p, Rect::from_center_size(c, vec2(14.0, 14.0)), Icon::ChevronRight, t.text, false);
+     }
+     p.text(pos2(rect.min.x + 18.0, rect.center().y), Align2::LEFT_CENTER, title, theme::bold(13.0), t.text);
+     if resp.clicked() { !open } else { open }

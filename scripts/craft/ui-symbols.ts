@@ -6,8 +6,16 @@ import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type:
 import symbols from "../../vendor/craft/symbols.json" with { type: "json" };
 import { rustContours } from "./ui-icons";
 
+/** The first of the private characters, one for each of symbols.json's `private` drawings in order. */
+export const PRIVATE = 0xf5000;
+const everyDrawing = (): Record<string, readonly string[]> => {
+  const table: Record<string, string[]> = structuredClone(symbols.drawings);
+  for (const [i, name] of symbols.private.entries()) (table[name] ??= []).push(String.fromCodePoint(PRIVATE + i));
+  return table;
+};
+
 /** Each character and the drawing it shows; a character named twice throws. */
-export function symbolDrawings(table: Record<string, readonly string[]> = symbols.drawings): Map<string, string> {
+export function symbolDrawings(table = everyDrawing()): Map<string, string> {
   const out = new Map<string, string>();
   for (const [drawing, chars] of Object.entries(table)) for (const c of chars) {
     if ([...c].length !== 1 || out.has(c)) throw new Error(`Bad or duplicate symbol: ${c}`);
@@ -18,8 +26,8 @@ export function symbolDrawings(table: Record<string, readonly string[]> = symbol
 
 /** `moss_symbols.rs` of an editor's web shell: `install(&ctx)` adds the hook once. */
 export function symbolModule(): string {
-  const arms = Object.entries(symbols.drawings).map(([drawing, chars]) =>
-    `        ${chars.map((c) => `'\\u{${c.codePointAt(0)!.toString(16)}}'`).join(" | ")} => &[ // ${drawing} ${chars.join(" ")}\n${rustContours(drawing, "            ")}\n        ],`);
+  const arms = Object.entries(everyDrawing()).map(([drawing, chars]) =>
+    `        ${chars.map((c) => `'\\u{${c.codePointAt(0)!.toString(16)}}'`).join(" | ")} => &[ // ${drawing}${chars.filter((c) => c.codePointAt(0)! < PRIVATE).map((c) => " " + c).join("")}\n${rustContours(drawing, "            ")}\n        ],`);
   return `// MOSS controls written as a character. Generated from the UI kit by scripts/craft/ui-symbols.ts.
 use egui::epaint::text::{FontPriority, GlyphBitmap, GlyphRasterizer, GlyphRasterizerRequest, RasterizedGlyph};
 use egui::{Color32, ColorImage, Context, FontFamily, vec2};
@@ -62,7 +70,8 @@ fn inside(p: (f32, f32), line: &[(f32, f32)]) -> bool {
 }
 
 fn draw(request: &GlyphRasterizerRequest<'_>) -> Option<RasterizedGlyph> {
-    let mut chars = request.cluster.chars().filter(|c| *c != '\\u{fe0e}' && *c != '\\u{fe0f}');
+    // U+FE0E asks for the character itself: a bullet or a symbol a person picks for the document.
+    let mut chars = request.cluster.chars().filter(|c| *c != '\\u{fe0f}');
     let (Some(symbol), None) = (chars.next(), chars.next()) else { return None };
     if symbol.is_ascii() || !interface(request.family) { return None; }
     let art = contours(symbol);

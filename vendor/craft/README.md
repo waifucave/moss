@@ -1,6 +1,6 @@
 # MOSS's builds of the Craft editors
 
-MOSS builds Sheets from GridCraft and Design from FigCraft (by the ArtCraft team, MIT or Apache-2.0) with the
+MOSS builds its nine editor panels from the Craft editors (by the ArtCraft team, MIT or Apache-2.0) with the
 changes below. The source is not kept here: `pins.json` names the exact upstream commits, and the patches in this folder
 are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). Nothing is built on a developer's computer.
 
@@ -12,6 +12,9 @@ are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). N
   against, and the SHA-256 of each of its patches.
 - `libs`: storytold/craft-libs, its default revision and editor-specific revisions, and the SHA-256 of each shared patch.
 - `egui`: the default egui fork revision. An editor may specify its own `eguiRev`. The build verifies both library revisions against its upstream lockfile before patching.
+- `editors.<id>.craftFonts` and `i18n`: the font and translation repositories the editor's own release reads, at the commits it
+  reads (`true` is the shared `craftFonts` pin). Slides and Effects read none. `libsLocked`: only the craft-libs crates its
+  lockfile takes at `libsRev` come from the patched checkout.
 - `twoRevs`: a second craft-libs rev, the one another editor pins, on which the craft-libs patches are checked as well.
 
 `scripts/craft/prepare.ts verify` checks every patch against its SHA-256 and that no patch is on disk unpinned; the build
@@ -154,7 +157,7 @@ Document artwork keeps its own renderer.
   The build also checks all 294 keys in Vector's `icon_data.rs` and 91 in the PDF registry.
 - Photo library uses `lightcraft/patches/0014-moss-icons.patch` in `crates/ui-egui/src/icons.rs`.
   The generated Rust match covers all its icon variants and keeps the editor's rotation.
-- Documents, Slides, Video and Motion still load separate downloads. Their control names in
+- Documents, Slides, Video and Motion load separate downloads until a release with their builds is pinned. Their control names in
   `panel-icons.json` follow the versions in their plugin manifests. They use the new drawings
   inside the canvases in CI previews. Published packages keep their existing controls until rebuilt.
 
@@ -189,7 +192,7 @@ through the panel's own client (`scripts/craft/shipped-shots.mjs`, artifact `cra
 point). `pictures_of` takes them again of an earlier run, without building. `scenes.json` lists the menus and panels to open.
 
 
-For each of the five bundled editors, run `craft-build.yml` with the `web` target. Builds of different
+For each of the five editors in the installer, run `craft-build.yml` with the `web` target. Builds of different
 editors can run together. The `web_builds` input of `picture-craft.yml` accepts a comma-separated
 list of editor names and successful run IDs from the picture checkout's commit, such as
 `figcraft=123,gridcraft=456,vectorcraft=789`. The runner reads the file digests from the builds
@@ -199,7 +202,7 @@ names and Rust painters for the seven panels listed in `panel-icons.json`.
 
 Select `canvas_previews` in the Linux picture job for those seven canvases. Vector, PDF and Photo
 library use the same patches, fonts, host theme and preparation as their normal MOSS builds.
-The other four use the pinned sources with a MOSS painter at the command entry point. Documents also
+Documents also
 connects `crates/ui-egui/src/icons/glyphs.rs` for text formatting controls. No geometry comes from an
 editor's own icon library.
 
@@ -250,6 +253,27 @@ appearance on its near-white Paper tokens with the surround pins falling back th
 it): the release build keeps strings a trimmed build drops as dead code, so the sweep is by source.
 Its web build is
 upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
+
+### WordCraft, DeckCraft, FilmCraft and EffectCraft (batch 3)
+
+Documents, Slides, Film and Effects keep their own look and title bar: these builds change their icons and take the makers'
+marks out, nothing else. Each takes `0002-theme-name`, its revision's control names (`0004` or, for Documents, `0005`) and
+`0006-moss-disclosures` from craft-libs, and three patches of its own:
+
+- `0001-names-out.patch`: the ArtCraft name, wordmark and mark, the Discord buttons and links and the maker's site are out, as
+  `docs/brand/LICENSE-brand.txt` asks of a modified build; the link to the source stays. Documents: `chrome/title_bar.rs`,
+  `backstage.rs`, `options.rs`, `credits.rs`, `ribbon/review.rs`, `keytips.rs`, `icons.rs`, `updates_ui.rs`, `app/commands.rs`,
+  the sample document and the MCP server's text. Slides: `dialogs/{about,updates_ui}.rs`, `backstage/{info,files}.rs`,
+  `ribbon/slide_show.rs`, `app/commands.rs`, the engine's `links.rs`. Film: `links.rs`, `header.rs`, `menus.rs`, `updates_ui.rs`,
+  `panels/{import_mode,dialogs}.rs`, `brand.rs` removed. Effects: `header.rs`, `channel.rs`, `updates_ui.rs`,
+  `panels/{home,dialogs,settings}.rs`, the engine's `menus.rs`, `cmd/help.rs` and `home/links.rs`. The editors' own tests change with it.
+- `0002-moss-icons.patch`: the icon entry point draws the kit in the browser (`icons.rs`; Documents' `icons/glyphs.rs`).
+- `0003-moss-symbols.patch`: the character hook in the web shell, the chevron on stock dropdowns, and the kit's drawing where a
+  check, cross, chevron, sort arrow, eyedropper, alignment or audio-type mark was drawn with lines. A bullet or symbol the
+  document will get is shown as its own character (U+FE0E).
+
+A row of a translation table that names the marks is left out when the sources are prepared (`prepare.ts` `withoutNames`).
+Film and Effects are built by their own `cargo xtask web`, Documents and Slides by Trunk, as their releases are.
 
 ## What ships, and the credit
 

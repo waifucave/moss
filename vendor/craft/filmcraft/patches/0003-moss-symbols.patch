@@ -1,0 +1,302 @@
+diff --git a/apps/filmcraft-web/src/lib.rs b/apps/filmcraft-web/src/lib.rs
+index e61b71c..19149c4 100644
+--- a/apps/filmcraft-web/src/lib.rs
++++ b/apps/filmcraft-web/src/lib.rs
+@@ -38,6 +38,9 @@ use filmcraft_ui_egui::FilmcraftApp;
+ use serde_json::json;
+ use wasm_bindgen::prelude::*;
+ 
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
++
+ /// Work for the UI thread with access to the app (posted by async tasks and the JS API).
+ pub type Action = Box<dyn FnOnce(&mut WebApp, &egui::Context)>;
+ 
+@@ -183,6 +186,7 @@ pub async fn start(canvas_id: String) -> Result<(), JsValue> {
+             web_options,
+             Box::new(move |cc| {
+                 filmcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
++                moss_symbols::install(&cc.egui_ctx);
+                 filmcraft_ui_egui::install_ime_reset_callbacks(&cc.egui_ctx);
+                 set_context(cc.egui_ctx.clone());
+                 let ctx = cc.egui_ctx.clone();
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index fddf464..e057246 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -190,9 +190,7 @@ impl FilmcraftApp {
+         self.job_text = Some(shown);
+         let resp = ui.interact(cancel, egui::Id::unique(("job-cancel", job.id)), egui::Sense::click());
+         let c = if resp.hovered() { t.hot_text } else { t.text_dim };
+-        let k = 3.5;
+-        p.line_segment([cancel.center() - egui::vec2(k, k), cancel.center() + egui::vec2(k, k)], egui::Stroke::new(1.4, c));
+-        p.line_segment([cancel.center() + egui::vec2(-k, k), cancel.center() + egui::vec2(k, -k)], egui::Stroke::new(1.4, c));
++        crate::icons::paint(p, egui::Rect::from_center_size(cancel.center(), egui::vec2(12.0, 12.0)), crate::icons::Icon::Close, c);
+         self.auto.add("status.job.cancel", cancel, &format!("Cancel {}", job.label));
+         self.auto.add("status.job.progress", bar, &left);
+         if resp.on_hover_text(tl!("Cancel")).clicked() {
+diff --git a/crates/ui-egui/src/dock.rs b/crates/ui-egui/src/dock.rs
+index 3f719b9..4f04199 100644
+--- a/crates/ui-egui/src/dock.rs
++++ b/crates/ui-egui/src/dock.rs
+@@ -901,8 +901,7 @@ pub fn sequence_tabs(ui: &mut egui::Ui, strip: Rect, seqs: &SeqTabs, t: &Tokens,
+             cresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, cresp.enabled(), "close sequence"));
+             reg.add_response(&format!("timeline.tab.{id}.close"), &cresp, "close sequence");
+             let cc = if cresp.hovered() { t.tab_text_active } else { t.tab_text };
+-            painter.line_segment([cr.left_top(), cr.right_bottom()], Stroke::new(1.2, cc));
+-            painter.line_segment([cr.right_top(), cr.left_bottom()], Stroke::new(1.2, cc));
++            crate::icons::paint(&painter, cr.expand(2.5), crate::icons::Icon::Close, cc);
+             paint_widget_focus(&painter, &cresp, t);
+             if cresp.clicked() {
+                 actions.push(SeqAction::Close(*id));
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index 5e4b7d8..cc25758 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -1491,9 +1491,7 @@ pub fn label_choice(
+ /// A checkmark in the left gutter of the menu row `row`.
+ fn paint_check(ui: &egui::Ui, row: egui::Rect) {
+     let c = row.left_center() + egui::vec2(10.0, 0.0);
+-    let st = egui::Stroke::new(1.5, ui.visuals().text_color());
+-    ui.painter().line_segment([c + egui::vec2(-4.0, 0.0), c + egui::vec2(-1.0, 3.0)], st);
+-    ui.painter().line_segment([c + egui::vec2(-1.0, 3.0), c + egui::vec2(4.5, -3.5)], st);
++    ui.painter().text(c, egui::Align2::CENTER_CENTER, "✓", egui::FontId::proportional(14.0), ui.visuals().text_color());
+ }
+ 
+ /// A label swatch in the left gutter of the menu row `row`.
+diff --git a/crates/ui-egui/src/panels/essential_sound.rs b/crates/ui-egui/src/panels/essential_sound.rs
+index f8a64cf..b80fc41 100644
+--- a/crates/ui-egui/src/panels/essential_sound.rs
++++ b/crates/ui-egui/src/panels/essential_sound.rs
+@@ -620,48 +620,18 @@ fn button(ui: &mut egui::Ui, cx: &mut Ctx, r: Rect, text: &str, id: &str) -> boo
+ 
+ // ------------------------------------------------------------------------------------- icons
+ 
+-/// Audio-type glyphs, drawn from scratch: speech bubble, eighth note, burst, waves.
++/// Audio-type icons: voice, music, a spark and wind (MOSS's kit, by its private characters).
+ pub fn type_icon(p: &Painter, r: Rect, kind: AudioType, col: Color32) {
+-    let s = Stroke::new(1.4, col);
+-    let at = |x: f32, y: f32| pos2(r.min.x + x * r.width(), r.min.y + y * r.height());
+-    match kind {
+-        AudioType::Dialogue => {
+-            let b = Rect::from_min_max(at(0.08, 0.12), at(0.92, 0.68));
+-            p.rect_stroke(b, r.width() * 0.16, s, StrokeKind::Middle);
+-            p.add(egui::Shape::line(vec![at(0.3, 0.68), at(0.24, 0.9), at(0.48, 0.68)], s));
+-        }
+-        AudioType::Music => {
+-            p.circle_filled(at(0.32, 0.78), r.width() * 0.15, col);
+-            p.line_segment([at(0.45, 0.78), at(0.45, 0.1)], s);
+-            p.add(egui::Shape::line(vec![at(0.45, 0.1), at(0.78, 0.3), at(0.78, 0.48)], s));
+-        }
+-        AudioType::Sfx => {
+-            let c = r.center();
+-            for k in 0..12 {
+-                let a = k as f32 * std::f32::consts::TAU / 12.0;
+-                let len = if k % 2 == 0 { 0.5 } else { 0.3 } * r.width();
+-                p.line_segment([c, c + vec2(a.cos(), a.sin()) * len], s);
+-            }
+-        }
+-        AudioType::Ambience => {
+-            for (k, y) in [0.3f32, 0.55, 0.8].iter().enumerate() {
+-                let pts: Vec<_> = (0..=12)
+-                    .map(|i| {
+-                        let x = i as f32 / 12.0;
+-                        at(0.05 + x * 0.9, *y + 0.07 * (x * std::f32::consts::TAU + k as f32).sin())
+-                    })
+-                    .collect();
+-                p.add(egui::Shape::line(pts, s));
+-            }
+-        }
+-    }
++    let icon = match kind {
++        AudioType::Dialogue => "\u{f5004}",
++        AudioType::Music => "\u{f5001}",
++        AudioType::Sfx => "\u{f5002}",
++        AudioType::Ambience => "\u{f5003}",
++    };
++    p.text(r.center(), Align2::CENTER_CENTER, icon, egui::FontId::proportional(r.height()), col);
+ }
+ 
+-/// Save preset: a downward arrow into a tray.
++/// Save preset.
+ fn save_icon(p: &Painter, r: Rect, col: Color32) {
+-    let s = Stroke::new(1.4, col);
+-    let at = |x: f32, y: f32| pos2(r.min.x + x * r.width(), r.min.y + y * r.height());
+-    p.line_segment([at(0.5, 0.05), at(0.5, 0.62)], s);
+-    p.add(egui::Shape::line(vec![at(0.28, 0.42), at(0.5, 0.64), at(0.72, 0.42)], s));
+-    p.add(egui::Shape::line(vec![at(0.08, 0.6), at(0.08, 0.92), at(0.92, 0.92), at(0.92, 0.6)], s));
++    p.text(r.center(), Align2::CENTER_CENTER, "\u{f5005}", egui::FontId::proportional(r.height()), col);
+ }
+diff --git a/crates/ui-egui/src/panels/events.rs b/crates/ui-egui/src/panels/events.rs
+index ca20c20..07a6d04 100644
+--- a/crates/ui-egui/src/panels/events.rs
++++ b/crates/ui-egui/src/panels/events.rs
+@@ -5,7 +5,7 @@
+ //! `events.clearAll`, `events.row.<id>`, `events.details`; Progress — `progress.job.<id>`,
+ //! `progress.cancel.<id>`, `progress.showFinished`. State: `ui.panels.events` / `ui.panels.progress`.
+ 
+-use egui::{Align2, Color32, Rect, RichText, Sense, Stroke, pos2, vec2};
++use egui::{Align2, Color32, Rect, RichText, Sense, pos2, vec2};
+ use filmcraft_engine::panels::{Level, LogEntry};
+ use serde_json::json;
+ 
+@@ -28,14 +28,15 @@ fn glyph(p: &egui::Painter, c: egui::Pos2, l: Level) {
+             p.circle_filled(c, 5.0, col);
+         }
+         Level::Warning => {
+-            p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -6.0), c + vec2(6.0, 5.0), c + vec2(-6.0, 5.0)], col, Stroke::NONE));
++            p.text(c, Align2::CENTER_CENTER, "⚠", Tokens::ui(14.0), col);
++            return;
+         }
+         Level::Error => {
+             p.rect_filled(Rect::from_center_size(c, vec2(10.0, 10.0)), 2.0, col);
+         }
+     }
+     let mark = if l == Level::Info { "i" } else { "!" };
+-    p.text(c + vec2(0.0, if l == Level::Warning { 1.0 } else { 0.0 }), Align2::CENTER_CENTER, mark, Tokens::semibold(8.0), Color32::BLACK);
++    p.text(c, Align2::CENTER_CENTER, mark, Tokens::semibold(8.0), Color32::BLACK);
+ }
+ 
+ fn ago(ms: u64) -> String {
+@@ -203,9 +204,7 @@ pub fn progress(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+                 let cr = Rect::from_center_size(pos2(r.max.x - 18.0, bar.center().y), vec2(20.0, 20.0));
+                 let resp = ui.interact(cr, egui::Id::unique(("progress-cancel", id)), Sense::click());
+                 let col = if resp.hovered() { t.danger } else { t.icon };
+-                let s = Stroke::new(1.5, col);
+-                ui.painter().line_segment([cr.center() + vec2(-5.0, -5.0), cr.center() + vec2(5.0, 5.0)], s);
+-                ui.painter().line_segment([cr.center() + vec2(5.0, -5.0), cr.center() + vec2(-5.0, 5.0)], s);
++                crate::icons::paint(ui.painter(), Rect::from_center_size(cr.center(), vec2(16.0, 16.0)), crate::icons::Icon::Close, col);
+                 elems.push((format!("progress.cancel.{id}"), cr, format!("Cancel {label}")));
+                 if resp.on_hover_text(tl!("Cancel")).clicked() {
+                     cancel = Some(id);
+diff --git a/crates/ui-egui/src/panels/graphics/properties.rs b/crates/ui-egui/src/panels/graphics/properties.rs
+index 2fde839..e92ed8e 100644
+--- a/crates/ui-egui/src/panels/graphics/properties.rs
++++ b/crates/ui-egui/src/panels/graphics/properties.rs
+@@ -328,68 +328,25 @@ fn section_header(ui: &mut egui::Ui, app: &mut FilmcraftApp, name: &str, t: &Tok
+     (open, r)
+ }
+ 
+-/// A small code-drawn alignment glyph (original artwork: bars against an edge line).
++/// An alignment icon (MOSS's kit, by its private characters).
+ fn align_glyph(p: &egui::Painter, r: Rect, how: &str, c: Color32) {
+-    let s = Stroke::new(1.2, c);
+-    let (x0, x1, y0, y1) = (r.min.x + 2.0, r.max.x - 2.0, r.min.y + 2.0, r.max.y - 2.0);
+-    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+-    let bar = |a: Pos2, b: Pos2| p.rect_filled(Rect::from_two_pos(a, b), 0.0, c);
+-    match how {
+-        "left" => {
+-            p.line_segment([pos2(x0, y0), pos2(x0, y1)], s);
+-            bar(pos2(x0 + 2.0, y0 + 2.0), pos2(x1, y0 + 5.0));
+-            bar(pos2(x0 + 2.0, y1 - 5.0), pos2(cx + 1.0, y1 - 2.0));
+-        }
+-        "right" => {
+-            p.line_segment([pos2(x1, y0), pos2(x1, y1)], s);
+-            bar(pos2(x0, y0 + 2.0), pos2(x1 - 2.0, y0 + 5.0));
+-            bar(pos2(cx - 1.0, y1 - 5.0), pos2(x1 - 2.0, y1 - 2.0));
+-        }
+-        "hcenter" => {
+-            p.line_segment([pos2(cx, y0), pos2(cx, y1)], s);
+-            bar(pos2(x0 + 1.0, y0 + 2.0), pos2(x1 - 1.0, y0 + 5.0));
+-            bar(pos2(cx - 3.0, y1 - 5.0), pos2(cx + 3.0, y1 - 2.0));
+-        }
+-        "top" => {
+-            p.line_segment([pos2(x0, y0), pos2(x1, y0)], s);
+-            bar(pos2(x0 + 2.0, y0 + 2.0), pos2(x0 + 5.0, y1));
+-            bar(pos2(x1 - 5.0, y0 + 2.0), pos2(x1 - 2.0, cy + 1.0));
+-        }
+-        "bottom" => {
+-            p.line_segment([pos2(x0, y1), pos2(x1, y1)], s);
+-            bar(pos2(x0 + 2.0, y0), pos2(x0 + 5.0, y1 - 2.0));
+-            bar(pos2(x1 - 5.0, cy - 1.0), pos2(x1 - 2.0, y1 - 2.0));
+-        }
+-        "vcenter" => {
+-            p.line_segment([pos2(x0, cy), pos2(x1, cy)], s);
+-            bar(pos2(x0 + 2.0, y0 + 1.0), pos2(x0 + 5.0, y1 - 1.0));
+-            bar(pos2(x1 - 5.0, cy - 3.0), pos2(x1 - 2.0, cy + 3.0));
+-        }
+-        "dh" => {
+-            for x in [x0 + 1.0, cx - 1.5, x1 - 4.0] {
+-                bar(pos2(x, y0 + 3.0), pos2(x + 3.0, y1 - 3.0));
+-            }
+-        }
+-        "dv" => {
+-            for y in [y0 + 1.0, cy - 1.5, y1 - 4.0] {
+-                bar(pos2(x0 + 3.0, y), pos2(x1 - 3.0, y + 3.0));
+-            }
+-        }
+-        // paragraph alignment: four text lines
+-        a @ ("pl" | "pc" | "pr" | "pj") => {
+-            for (i, w) in [1.0f32, 0.6, 0.85, 0.5].iter().enumerate() {
+-                let w = if a == "pj" && i < 3 { 1.0 } else { *w } * (x1 - x0);
+-                let y = y0 + 1.0 + i as f32 * 3.2;
+-                let xa = match a {
+-                    "pc" => cx - w / 2.0,
+-                    "pr" => x1 - w,
+-                    _ => x0,
+-                };
+-                p.line_segment([pos2(xa, y), pos2(xa + w, y)], s);
+-            }
+-        }
+-        _ => {}
+-    }
++    let icon = match how {
++        "left" => "\u{f5006}",
++        "right" => "\u{f5007}",
++        "hcenter" => "\u{f5008}",
++        "top" => "\u{f5009}",
++        "bottom" => "\u{f500a}",
++        "vcenter" => "\u{f500b}",
++        "dh" => "\u{f500c}",
++        "dv" => "\u{f500d}",
++        // paragraph alignment
++        "pl" => "\u{f500e}",
++        "pc" => "\u{f500f}",
++        "pr" => "\u{f5010}",
++        "pj" => "\u{f5011}",
++        _ => return,
++    };
++    p.text(r.center(), Align2::CENTER_CENTER, icon, egui::FontId::proportional(r.width()), c);
+ }
+ 
+ fn glyph_button(ui: &mut egui::Ui, how: &str, tip: &str, on: bool, t: &Tokens) -> egui::Response {
+@@ -466,7 +423,7 @@ fn layers_section(
+             }
+             ui.add_space(8.0);
+             if let Some(l) = sel {
+-                for (label, tip, to) in [("↑", tl!("Bring Forward"), "forward"), ("↓", tl!("Send Backward"), "backward")] {
++                for (label, tip, to) in [("⬆", tl!("Bring Forward"), "forward"), ("⬇", tl!("Send Backward"), "backward")] {
+                     let r = letter_button(ui, label, tip, false, &t, Tokens::ui(13.0));
+                     autos.push((format!("graphics.arrange.{to}"), r.rect, tip.into()));
+                     if r.clicked() {
+diff --git a/crates/ui-egui/src/panels/marker_properties.rs b/crates/ui-egui/src/panels/marker_properties.rs
+index b083e31..240521d 100644
+--- a/crates/ui-egui/src/panels/marker_properties.rs
++++ b/crates/ui-egui/src/panels/marker_properties.rs
+@@ -588,9 +588,7 @@ fn add_color_swatch(ui: &mut egui::Ui) -> egui::Response {
+     ui.painter().rect_filled(chip, 3.0, visuals.bg_fill);
+     ui.painter().rect_stroke(chip, 3.0, Stroke::new(1.0, ui.visuals().text_color().gamma_multiply(0.5)), egui::StrokeKind::Outside);
+     let center = chip.center();
+-    let stroke = Stroke::new(1.25, visuals.text_color());
+-    ui.painter().line_segment([center - vec2(4.0, 0.0), center + vec2(4.0, 0.0)], stroke);
+-    ui.painter().line_segment([center - vec2(0.0, 4.0), center + vec2(0.0, 4.0)], stroke);
++    crate::icons::paint(ui.painter(), egui::Rect::from_center_size(center, vec2(14.0, 14.0)), crate::icons::Icon::Plus, visuals.text_color());
+     response
+ }
+ 
+diff --git a/crates/ui-egui/src/panels/project_views.rs b/crates/ui-egui/src/panels/project_views.rs
+index 625d05c..586b80a 100644
+--- a/crates/ui-egui/src/panels/project_views.rs
++++ b/crates/ui-egui/src/panels/project_views.rs
+@@ -649,10 +649,7 @@ pub fn list_view(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, v: &View
+             hp.with_clip_rect(label).galley(pos2(cr.min.x + 6.0, cr.center().y - g.size().y / 2.0), g, t.text_dim);
+             if sort.column == c.name {
+                 let ax = cr.max.x - 8.0;
+-                let (a, b) = if sort.descending { (cr.center().y + 4.0, cr.center().y - 4.0) } else { (cr.center().y - 4.0, cr.center().y + 4.0) };
+-                hp.line_segment([pos2(ax, b), pos2(ax, a)], Stroke::new(1.3, t.text_dim));
+-                hp.line_segment([pos2(ax - 3.0, a + (b - a).signum() * 3.0), pos2(ax, a)], Stroke::new(1.3, t.text_dim));
+-                hp.line_segment([pos2(ax + 3.0, a + (b - a).signum() * 3.0), pos2(ax, a)], Stroke::new(1.3, t.text_dim));
++                hp.text(pos2(ax, cr.center().y), Align2::CENTER_CENTER, if sort.descending { "⬇" } else { "⬆" }, Tokens::ui(12.0), t.text_dim);
+             }
+             if resp.clicked() {
+                 actions.push(("project.sort".into(), json!({"column": c.name})));

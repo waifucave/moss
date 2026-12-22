@@ -16,7 +16,7 @@ on:
       editor:
         description: "The editor to build"
         type: choice
-        options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft]
+        options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft]
         default: gridcraft
       targets:
         description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
@@ -69,7 +69,7 @@ jobs:
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
-            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
+            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
@@ -188,12 +188,12 @@ jobs:
           key: web-${{ hashFiles('vendor/craft/pins.json', 'vendor/craft/**/*.patch') }}
           workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
       - name: Trunk
-        if: env.EDITOR_ID != 'lightcraft'
+        if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
         run: cargo install trunk --locked --version "$TRUNK_VERSION"
       - name: cargo-about
         run: cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       - name: The web build
-        if: env.EDITOR_ID != 'lightcraft'
+        if: ${{ !contains(fromJSON('["lightcraft", "filmcraft", "effectcraft"]'), env.EDITOR_ID) }}
         working-directory: .craft-work/${{ env.EDITOR_ID }}/apps/${{ env.EDITOR_ID }}-web
         run: trunk build --release --dist "$RUNNER_TEMP/dist"
       # LightCraft has no Trunk build: upstream's releases run `cargo xtask web` (wasm-bindgen CLI at the lock's
@@ -205,12 +205,21 @@ jobs:
           set -euo pipefail
           cargo install wasm-bindgen-cli --locked --version 0.2.129
           cargo xtask web
+      # Film's and Effects' releases are their own xtask's too, with no Chinese face beside them.
+      - name: The web build (Film's and Effects' xtask)
+        if: env.EDITOR_ID == 'filmcraft' || env.EDITOR_ID == 'effectcraft'
+        working-directory: .craft-work/${{ env.EDITOR_ID }}
+        run: |
+          set -euo pipefail
+          cargo install wasm-bindgen-cli --locked --version 0.2.129
+          cargo xtask web
       - name: What MOSS ships of it, and its size
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/out/craft-$EDITOR_ID-web"
           dist="$RUNNER_TEMP/dist"
           if [ "$EDITOR_ID" = lightcraft ]; then dist="$PWD/.craft-work/lightcraft/target/web-site"; fi
+          case "$EDITOR_ID" in filmcraft|effectcraft) dist="$PWD/.craft-work/$EDITOR_ID/target/web/dist" ;; esac
           bun scripts/craft/stage-web.ts --editor "$EDITOR_ID" --dist "$dist" --src ".craft-work/$EDITOR_ID" --out "$out"
           ls -la "$out"
           echo "unzipped bytes: $(du -sb "$out" | cut -f1)"
@@ -279,7 +288,11 @@ jobs:
           run-id: ${{ inputs.pictures_of || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The build a person has today
-        run: bun scripts/craft/published-build.ts "$EDITOR_ID" "$RUNNER_TEMP/before"
+        run: |
+          set -euo pipefail
+          bun scripts/craft/published-build.ts "$EDITOR_ID" "$RUNNER_TEMP/before"
+          echo "== files a person has today"; (cd "$RUNNER_TEMP/before" && find . -type f | sort)
+          echo "== files of the new build"; (cd "$RUNNER_TEMP/after" && find . -type f | sort)
       - name: Pictures of both
         run: |
           set -uo pipefail

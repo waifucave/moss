@@ -1,6 +1,6 @@
 {
   "figcraft": {
-    "Move": "move",
+    "Move": "pointer",
     "SelectColor": "select-color",
     "Scale": "scale",
     "FitContents": "fit",
@@ -88,7 +88,7 @@
     "Panels": "panel",
     "Help": "help",
     "Dots": "more",
-    "Mask": "mask",
+    "Mask": "object-matte",
     "TextAlignLeft": "align-left",
     "TextAlignCenter": "align-center",
     "TextAlignRight": "align-right",
