@@ -752,6 +752,20 @@ fn clipboard_rows(c: &Child) {
     pump(500);
     let there = powershell("$i = [Windows.Forms.Clipboard]::GetImage(); $p = $i.GetPixel(1, 2); \"$($i.Width)x$($i.Height) $($p.R),$($p.G),$($p.B)\"");
     check("child_clipboard_a_pasted_picture_is_there", there == "2x3 1,2,3", format!("{there:?}"));
+
+    // What he copied on another computer, for this one: a process of its own, with no more than the engine gives it.
+    let copy = |kind: &str, bytes: &[u8]| {
+        let helper = find_helper()?;
+        let mut p = Command::new(helper).args(["--copy", kind]).env_clear().env("SystemRoot", std::env::var_os("SystemRoot")?).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+        p.stdin.take()?.write_all(bytes).ok()?;
+        p.wait().ok()?.code()
+    };
+    let code = copy("text", "copied elsewhere, žlutý".as_bytes());
+    let there = powershell("Get-Clipboard -Raw");
+    check("copy_process_puts_a_text_on_the_clipboard", code == Some(0) && there == "copied elsewhere, žlutý", format!("exit {code:?}, {there:?}"));
+    let code = copy("png", &png);
+    let there = powershell("$i = [Windows.Forms.Clipboard]::GetImage(); \"$($i.Width)x$($i.Height)\"");
+    check("copy_process_puts_a_picture_on_the_clipboard", code == Some(0) && there == "2x3", format!("exit {code:?}, {there:?}"));
 }
 
 fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<()> {
