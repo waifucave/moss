@@ -1475,10 +1475,10 @@ index d888021..96bc418 100644
      if let Err(e) = app.run(f, json!({}))
          && matches!(f, "app.export" | "app.exportPrevious")
 diff --git a/crates/ui-egui/src/thumb.rs b/crates/ui-egui/src/thumb.rs
-index 34d1ca6..a0734e3 100644
+index 34d1ca6..6a1d784 100644
 --- a/crates/ui-egui/src/thumb.rs
 +++ b/crates/ui-egui/src/thumb.rs
-@@ -491,9 +491,12 @@ fn marks_row(ctx: &egui::Context, p: &Painter, t: &Tokens, m: &Metrics, th: &Thu
+@@ -491,22 +491,28 @@ fn marks_row(ctx: &egui::Context, p: &Painter, t: &Tokens, m: &Metrics, th: &Thu
          Marks { rating: 0, edited: false, ..Marks::of(photo) }
      };
      let layout = bar_layout(rect.width(), marks, m, !th.surround);
@@ -1486,14 +1486,42 @@ index 34d1ca6..a0734e3 100644
 -    if !only_label && (th.hot || m.band) {
 -        p.rect_filled(bar, 0.0, Color32::from_black_alpha(120));
 +    // MOSS: no band where there is no mark to read on it.
-+    let hot = th.hot && !(crate::moss_quiet::hosted() && layout.is_empty());
++    // Where there is one, the band is under it, and the marks read on it in both appearances.
++    let hosted = crate::moss_quiet::hosted();
++    let hot = if hosted { !layout.is_empty() } else { th.hot };
++    let (star, pick) = if hosted { (Color32::WHITE, Color32::WHITE) } else { (t.star, t.pick) };
 +    let bar = marks_extent(rect, marks, hot, only_label, !th.surround, m)?;
 +    if !only_label && (hot || m.band) {
-+        let round = if crate::moss_quiet::hosted() { crate::quiet::PHOTO_R } else { 0 };
++        let round = if hosted { crate::quiet::PHOTO_R } else { 0 };
 +        p.rect_filled(bar, egui::CornerRadius { nw: 0, ne: 0, sw: round, se: round }, Color32::from_black_alpha(120));
      }
      let y = bar.center().y;
      let mut x = bar.left() + m.pad;
+     match layout.stars {
+         Stars::None => {}
+         Stars::Row(n) => {
+-            let width = crate::rating::paint_rating(p, pos2(x, y), n, m.rating, t.star);
++            let width = crate::rating::paint_rating(p, pos2(x, y), n, m.rating, star);
+             mark("stars", Rect::from_min_size(pos2(x, y - m.star / 2.0), vec2(width, m.star)));
+             x += width;
+         }
+         Stars::Compact(n) => {
+-            paint(p, Rect::from_min_size(pos2(x, y - m.star / 2.0), vec2(m.star, m.star)), Icon::StarFilled, t.star);
+-            p.text(pos2(x + m.star + 1.0, y), Align2::LEFT_CENTER, n.to_string(), t.semibold(m.font), t.star);
++            paint(p, Rect::from_min_size(pos2(x, y - m.star / 2.0), vec2(m.star, m.star)), Icon::StarFilled, star);
++            p.text(pos2(x + m.star + 1.0, y), Align2::LEFT_CENTER, n.to_string(), t.semibold(m.font), star);
+             mark("stars", Rect::from_min_size(pos2(x, y - m.star / 2.0), vec2(m.star + 1.0 + m.digit, m.star)));
+             x += m.star + 1.0 + m.digit;
+         }
+@@ -514,7 +520,7 @@ fn marks_row(ctx: &egui::Context, p: &Painter, t: &Tokens, m: &Metrics, th: &Thu
+     if layout.flag {
+         let at = Rect::from_min_size(pos2(x + m.flag - m.flag_icon, y - m.flag_icon / 2.0), vec2(m.flag_icon, m.flag_icon));
+         match photo.flag {
+-            Flag::Pick => paint(p, at, Icon::FlagPickFilled, t.pick),
++            Flag::Pick => paint(p, at, Icon::FlagPickFilled, pick),
+             Flag::Reject => paint(p, at, Icon::FlagReject, t.reject),
+             Flag::None => {}
+         }
 diff --git a/crates/ui-egui/src/widgets/button.rs b/crates/ui-egui/src/widgets/button.rs
 index 41f671f..32c1e9d 100644
 --- a/crates/ui-egui/src/widgets/button.rs
