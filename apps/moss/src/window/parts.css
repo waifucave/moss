@@ -161,7 +161,7 @@
 .basic-reply[data-part="choices"] .cl-conv-ui__button::after { content: ""; position: absolute; inset: calc(var(--choice-inset) / -2) 0; }
 .basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:hover { background: color-mix(in srgb, var(--bot-text) 12%, transparent); }
 .basic-reply[data-part="choices"] .cl-conv-ui__button:is(:enabled:active, [aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 18%, transparent); }
-.basic-reply[data-part="choices"] .cl-conv-ui__button:disabled:not([aria-pressed="true"]) { color: color-mix(in srgb, var(--bot-text) 75%, transparent); }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:disabled:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: color-mix(in srgb, var(--bot-text) 75%, transparent); }
 @media (forced-colors: active) { .basic-reply[data-part="choices"] .cl-conv-ui__button { border: 1px solid ButtonText; } }
 .basic-photos { width: 540px; max-width: 100%; }
 .basic-photos__track {
