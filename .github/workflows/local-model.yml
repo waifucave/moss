@@ -122,7 +122,7 @@ jobs:
         run: bun scripts/ci/local-model-e2e.ts "$RUNNER_TEMP/stage/local-model"
       - name: No network at all, with a provider the person has (Linux)
         if: runner.os == 'Linux'
-        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_TEMP unshare --net sh -c 'ip link set lo up && exec setpriv --reuid='"$(id -u)"' --regid='"$(id -g)"' --clear-groups '"$(command -v bun)"' scripts/ci/local-model-e2e.ts "$RUNNER_TEMP/stage/local-model" --provider'
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_TEMP HOME="$HOME" unshare --net sh -c 'ip link set lo up && exec setpriv --reuid='"$(id -u)"' --regid='"$(id -g)"' --clear-groups '"$(command -v bun)"' scripts/ci/local-model-e2e.ts "$RUNNER_TEMP/stage/local-model" --provider'
       - name: What it adds to an installer
         run: |
           cd "$RUNNER_TEMP/stage"
