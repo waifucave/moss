@@ -5,74 +5,63 @@ permissions:
   contents: read
   packages: read
 jobs:
-  packaged-app:
-    runs-on: macos-latest
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: bun run build:app
-      - working-directory: apps/desktop
-        shell: bash
-        env:
-          MOSS_UI_TESTS: "1"
-        run: bun test test/ui-smoke.test.ts -t "the unsigned packaged app draws the same shell" --rerun-each 40
-  repeats:
+  linux:
+    name: linux ${{ matrix.unit }} ${{ matrix.copy }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+        unit: [editor, window-1, creative]
+        copy: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: &accept
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: |
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: matrix.unit == 'creative'
+        run: bun scripts/ci/stage-source-builds.ts plugins/creative
+      - run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acc"
+        env:
+          MOSS_TEST_VISIBLE_ON_XVFB: "1"
+      - &lines
+        if: ${{ !cancelled() }}
+        name: The app's own lines
+        run: grep -rhE "first files before|a drag began|moved by its title area|refused a request to the network|its editor requested a restart" "$RUNNER_TEMP/acc" 2>/dev/null | cut -c1-300 | sort | uniq -c | head -60 || true
+  mac:
+    name: mac creative ${{ matrix.copy }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env: *accept
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "600"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Altered signatures
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          cat > services/shared/repeat.ts <<'T'
-          import { verifyAccountToken } from "./account-token";
-          import { b64u, utf8 } from "./encoding";
-          const now = 1_800_000_000;
-          let altered = 0, taken = 0, refused = 0, constant = 0, constantTaken = 0, constantWrong = 0;
-          for (let k = 0; k < 2000; k++) {
-            const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
-            const { x, y } = await crypto.subtle.exportKey("jwk", pair.publicKey);
-            const config = { jwks: JSON.stringify({ keys: [{ kty: "EC", crv: "P-256", kid: "k1", x, y }] }), issuer: "https://a.invalid", audience: "push", now };
-            const signed = `${b64u(utf8(JSON.stringify({ alg: "ES256", kid: "k1" })))}.${b64u(utf8(JSON.stringify({ iss: config.issuer, aud: "push", sub: "a", dev: "d", iat: now - 10, exp: now + 600 })))}`;
-            await Promise.all(Array.from({ length: 500 }, async (_, i) => {
-              const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, utf8(signed)));
-              const good = b64u(sig);
-              if (i === 0 && (await verifyAccountToken(`${signed}.${good}`, config)) === null) refused++;
-              const wrong = sig.slice(); wrong[i % 64]! ^= 1 << (i % 8);
-              altered++;
-              if ((await verifyAccountToken(`${signed}.${b64u(wrong)}`, config)) !== null) taken++;
-              const old = `${good.slice(0, -4)}AAAA`;
-              constant++;
-              if ((await verifyAccountToken(`${signed}.${old}`, config)) !== null) { constantTaken++; if (old !== good) constantWrong++; }
-            }));
-          }
-          console.log(JSON.stringify({ arch: process.arch, altered, taken, goodRefused: refused, constant, constantTaken, constantWrong }));
-          if (taken > 0 || refused > 0 || constantWrong > 0) process.exit(1);
-          T
-          bun services/shared/repeat.ts
-      - name: The catalog build's turns
-        if: always()
-        working-directory: packages/core
-        shell: bash
-        run: bun test test/runtime-sdk/model-plugins/service-off-loop.test.ts -t "gives the loop a turn between its pieces" --rerun-each 1500 | grep -v "^row:.*snapshot$\|^test/\|^$" | tail -60
-      - name: The archive's end
-        if: always() && runner.os == 'macOS'
-        shell: bash
-        run: bun test scripts/release/release.test.ts -t "a known format must run to the file" --rerun-each 100 | tail -6
+      - run: bun scripts/ci/stage-source-builds.ts plugins/creative
+      - run: bun scripts/ci/acceptance-unit.ts creative "$RUNNER_TEMP/acc"
+      - *lines
