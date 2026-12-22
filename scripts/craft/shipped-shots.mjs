@@ -5,7 +5,7 @@
 // An editor in the Quiet style (scripts/craft/quiet.ts) is pictured with the panel's own strip over it, at the two sizes
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, an editor command
-// ({run}) or a word to its control door ({ask}).
+// ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
@@ -78,7 +78,7 @@ async function picture(page, file) {
   console.log(`${file} ${colours} colours`);
 }
 
-async function step(page, size, s) {
+async function step(page, size, s, base) {
   if (s.key) await page.keyboard.press(s.key);
   else if (s.press) await page.locator(s.press).click();
   else if (s.ask) await page.evaluate(([id, [method, params]]) => globalThis[id].request(method, params), [id, s.ask]);
@@ -86,7 +86,18 @@ async function step(page, size, s) {
     const editor = globalThis[id];
     return editor.execute ? editor.execute(command, params) : editor.command(command, JSON.stringify(params));
   }, [id, s.run]);
-  else {
+  else if (s.file) {
+    const data = await page.evaluate(async ([id, [command, params]]) => {
+      const editor = globalThis[id];
+      const said = await (editor.execute ? editor.execute(command, params) : editor.command(command, JSON.stringify(params)));
+      const answer = typeof said === "string" ? JSON.parse(said) : said;
+      return answer?.base64 ?? answer?.result?.base64 ?? null;
+    }, [id, s.file]);
+    if (typeof data !== "string") throw new Error(`${s.file[0]} gave no file`);
+    const bytes = Buffer.from(data, "base64");
+    writeFileSync(join(out, `${base}.pdf`), bytes);
+    console.log(`${base}.pdf ${bytes.length} bytes`);
+  } else {
     const at = s.from === "middle" ? { x: size.width / 2 + s.x, y: size.height / 2 + s.y } : { x: s.x < 0 ? size.width + s.x : s.x, y: s.y < 0 ? size.height + s.y : s.y };
     if (s.hover) await page.mouse.move(at.x, at.y);
     else await page.mouse[s.double ? "dblclick" : "click"](at.x, at.y, { button: s.button ?? "left" });
@@ -104,10 +115,11 @@ async function quietShots() {
     const { browser, page, errors } = await open(theme, size);
     page.setDefaultTimeout(45000);
     try {
-      for (const s of scene.steps) await step(page, size, s);
+      const base = [id, width, scene.name, theme, label].filter(Boolean).join("-");
+      for (const s of scene.steps) await step(page, size, s, base);
       // The page it is laid beside has no pointer on it.
       if (!scene.steps.at(-1)?.hover) { await page.mouse.move(size.width / 2, 12); await settle(page); }
-      await picture(page, [id, width, scene.name, theme, label].filter(Boolean).join("-") + ".png");
+      await picture(page, base + ".png");
     } catch (e) {
       failed.push(`${width} ${scene.name || "at rest"} ${theme}: ${String(e?.message ?? e).split("\n")[0]}`);
     }
