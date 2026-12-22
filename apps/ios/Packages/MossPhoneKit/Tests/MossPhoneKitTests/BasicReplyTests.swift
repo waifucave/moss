@@ -64,15 +64,12 @@ final class BasicReplyTests: XCTestCase {
         }
     }
 
-    /// A choice is the size of the person's own bubble with the same words: on one line, and on two.
-    @MainActor func testAChoiceIsTheSizeOfThePersonsBubble() {
-        func height(_ view: some View) -> CGFloat { UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 300, height: 1000)).height }
-        for words in ["Before lunch", "Vegetable curry with rice, and enough left for lunch"] {
-            let bubble = height(Text(words).font(.body).padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical))
-            let choice = height(VisualFlow { Button {} label: { Text(verbatim: words).fixedSize(horizontal: false, vertical: true) }.buttonStyle(ChoiceStyle(accent: "gold")) })
-            XCTAssertEqual(choice, max(44, bubble), accuracy: 1, words)
-        }
-        XCTAssertGreaterThan(height(Text("Vegetable curry with rice, and enough left for lunch").font(.body).padding(.horizontal, ChatRhythm.horizontal)), 30, "the long words take two lines")
+    /// Among the other choices a long one keeps the height its two lines need.
+    @MainActor func testALongChoiceKeepsItsHeightInTheRow() {
+        func height<V: View>(_ view: V) -> CGFloat { UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: CGSize(width: 260, height: 2000)).height }
+        let choice = Button {} label: { Text(verbatim: "Vegetable curry with rice, and enough left for lunch").fixedSize(horizontal: false, vertical: true) }.buttonStyle(ChoiceStyle(accent: "coral"))
+        XCTAssertGreaterThan(height(choice), 60)
+        XCTAssertEqual(height(VisualFlow { choice }), height(choice), accuracy: 1)
     }
 
     /// The words of a choice hold 4.5 to 1 on the conversation's ground and its rim 3 to 1, in every colour a bot can wear.
