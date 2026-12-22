@@ -1025,10 +1025,10 @@ index 0000000..8ca3dbe
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..ca01039
+index 0000000..50d03bc
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,133 @@
 +//! MOSS: Slides in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1068,11 +1068,12 @@ index 0000000..ca01039
 +        std::thread::spawn(move || {
 +            let h = panel(width);
 +            let (canvas, slide) = (h.state().canvas_rect.unwrap(), h.state().slide_rect.unwrap());
-+            assert_eq!(canvas.width(), width, "the canvas is the whole panel");
++            // The test window has a frame of 8 around what it shows.
++            assert_eq!(canvas.width(), width - 16.0, "the canvas is the whole panel");
 +            let bar = parts::Places::new(canvas).bar(0.0);
 +            assert!(slide.min.y >= canvas.min.y + parts::TOP, "{slide:?} is under the strip");
 +            assert!(slide.max.y <= bar.min.y, "{slide:?} is behind the bar {bar:?}");
-+            assert!(slide.min.x >= 20.0 && slide.max.x <= width - 20.0, "{slide:?} has no margins");
++            assert!(slide.min.x >= canvas.min.x + 20.0 && slide.max.x <= canvas.max.x - 20.0, "{slide:?} has no margins");
 +        })
 +        .join()
 +        .unwrap();

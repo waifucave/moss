@@ -546,6 +546,38 @@ pub fn segments(ui: &mut Ui, id: Id, names: &[&str], on: impl Fn(usize) -> bool,
     out
 }
 
+/// A quiet word, a track and its number. The new value while it is dragged or stepped with the arrows, and the response
+/// (`drag_stopped` for what is only done once).
+pub fn slider(ui: &mut Ui, id: Id, word: &str, value: f64, range: (f64, f64), shown: &str, font: &egui::FontId, p: &Palette) -> (Option<f64>, Response) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    let cy = r.center().y;
+    ui.painter().text(pos2(r.min.x, cy), egui::Align2::LEFT_CENTER, word, font.clone(), p.muted);
+    let track = Rect::from_min_max(pos2(r.min.x + 84.0, cy - 4.0), pos2((r.max.x - 40.0).max(r.min.x + 104.0), cy + 4.0));
+    let resp = ui.interact(track.expand2(vec2(7.0, 10.0)), id, Sense::click_and_drag());
+    let (low, high) = range;
+    let span = (high - low).max(f64::EPSILON);
+    let mut now = value.clamp(low, high);
+    let mut out = None;
+    if let Some(at) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked() || resp.drag_stopped()) {
+        now = low + f64::from(((at.x - track.min.x) / track.width()).clamp(0.0, 1.0)) * span;
+        out = Some(now);
+    }
+    if resp.has_focus() {
+        let step = ui.input(|i| f64::from(i.num_presses(egui::Key::ArrowRight) as u8) - f64::from(i.num_presses(egui::Key::ArrowLeft) as u8));
+        if step != 0.0 {
+            now = (now + step * span / 100.0).clamp(low, high);
+            out = Some(now);
+        }
+    }
+    resp.widget_info(|| egui::WidgetInfo::slider(true, now, word));
+    let knob = pos2(track.min.x + track.width() * ((now - low) / span) as f32, cy);
+    ui.painter().rect(track, CornerRadius::same(4), p.field, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x.max(track.min.x + 4.0), track.max.y)), CornerRadius::same(4), p.strong);
+    ui.painter().circle_filled(knob, 7.5, p.strong);
+    ui.painter().text(pos2(track.max.x + 8.0, cy), egui::Align2::LEFT_CENTER, shown, font.clone(), p.muted);
+    (out, resp)
+}
+
 /// Colours as rounds, the one in use with a ring. What was pressed.
 pub fn swatches(ui: &mut Ui, id: Id, colours: &[(Color32, &str)], current: Option<Color32>, p: &Palette) -> Option<usize> {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD), Sense::hover());
