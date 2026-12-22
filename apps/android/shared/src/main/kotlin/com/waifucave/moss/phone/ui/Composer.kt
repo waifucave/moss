@@ -144,7 +144,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     else Icon(MossIcon.Stop.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
                 }
                 ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
-                    scope.launch { if (model.send()) focusManager.clearFocus() }
+                    // The keyboard and the field's focus stay as they are (the owner, 2026-12-22: "sending a message shouldnt close the keyboard").
+                    scope.launch { model.send() }
                 }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
                 ComposerRules.Primary.microphone -> Icon(MossIcon.Microphone.vector, null, tint = c.text,
                     modifier = Modifier.size(44.dp).padding(10.dp).clearAndSetSemantics {})

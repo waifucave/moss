@@ -331,6 +331,7 @@ class ConversationModel(
         if (gone) return false
         val body = draft.trim()
         if (body.isEmpty()) return false
+        val sent = draft
         val sentQuote = quote
         val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
@@ -338,6 +339,8 @@ class ConversationModel(
             client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
             sentRevision++
             if (draft.trim() == body) draft = ""
+            // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
+            else if (draft.startsWith(sent)) draft = draft.removePrefix(sent)
             if (quote == sentQuote) replyTo(null)
             staged = emptyList(); stagedFiles = emptyList()
             errorText = null
