@@ -1,44 +1,55 @@
 name: Clover S9 layers
 on:
+  push:
+    branches: [main, lane/e-m0, lane/e-m1]
+    # The spike's own sources, and the one file its run reads outside them: apps/desktop/package.json (run.mjs fails when the app's Electron pin differs from
+    # the spike's: that guards the Electron the release ships, so it stays). Not the lockfiles or the desktop's other manifests (parked 2026-11-24): the spike
+    # installs from its own npm lockfile and reads no other file.
+    paths: ['spikes/s9-layers/**', '.github/workflows/spike-s9.yml', 'apps/desktop/package.json']
   workflow_dispatch:
 permissions:
   contents: read
-  packages: read
 jobs:
-  link:
-    name: link ${{ matrix.side }} ${{ matrix.copy }}
+  layers:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/e-m0' || github.ref == 'refs/heads/lane/e-m1'
     strategy:
       fail-fast: false
       matrix:
-        side: [new]
-        copy: [1, 2, 3, 4, 5, 6]
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: cargo build --release --locked --manifest-path native/link/Cargo.toml
-      - shell: bash
-        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - if: matrix.side == 'old'
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: spikes/s9-layers/prototype
         shell: bash
-        run: git checkout e054f889e6 -- packages/core/src/links/transport.ts
-      - shell: bash
-        working-directory: packages/core
-        env:
-          MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link.exe
-          MOSS_LINK_REQUIRE_BINARY: "1"
+    env:
+      CLOVER_S9_CI: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node 24)
+      - name: Install isolated spike dependencies (no root workspace)
+        run: npm ci --ignore-scripts --workspaces=false
+      - name: Download pinned Electron binary (CI only)
+        run: node node_modules/electron/install.js
+      - name: Configure Chromium sandbox helper on Ubuntu
+        if: runner.os == 'Linux'
         run: |
-          for i in 1 2 3 4; do bun -e 'const e=Date.now()+25*60e3; while(Date.now()<e){}' & done
-          bad=0; ok=0
-          for i in $(seq 1 100); do
-            if bun test --timeout 60000 src/links/tests/sidecar.test.ts -t "a restart under the same key" > out.txt 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "--- round $i"; grep -E "links:|ContractError|error:|method|\(fail\)" out.txt | cut -c1-220; fi
-          done
-          echo "RESULT ${{ matrix.side }} passed $ok failed $bad"
-          kill $(jobs -p) 2>/dev/null || true
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          sudo apt-get install -y xdotool
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      - name: Typecheck and non-launching unit tests
+        run: npm run typecheck && npm test
+      - name: Run all four checks on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run all
+      - name: Run all four checks on macOS and Windows
+        if: runner.os != 'Linux'
+        run: npm run all
+      - name: Upload measurements even on failure
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 (Node 24)
+        with:
+          name: clover-s9-${{ matrix.os }}
+          path: spikes/s9-layers/prototype/results/
+          retention-days: 14
+          if-no-files-found: error
