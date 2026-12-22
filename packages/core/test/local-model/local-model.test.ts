@@ -7,6 +7,7 @@ import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../src/contracts/session-host";
 import { botPaths } from "../../src/bots/paths";
+import { withBotReplies, withoutBotReplies } from "../../src/bots/basic-replies";
 import { DEFAULT_BOT_INSTRUCTIONS } from "../../src/bots/default-bot";
 import { removeSessionFiles } from "../../src/deletion/session-files";
 import { isLocalModel, localAddress, localModel, setLocalModel, type LocalModelPresence } from "../../src/local-model/address";
@@ -268,6 +269,9 @@ describe("who answers a bot's turn", () => {
 });
 
 describe("what the small model is given", () => {
+  test("a bot's own words without the forms for interactive replies: a default bot's stay the short ones", () => {
+    for (const own of ["You like gardens.", DEFAULT_BOT_INSTRUCTIONS.trim(), ""]) expect(withoutBotReplies(withBotReplies(own))).toBe(own);
+  });
   const base = { name: "Luna", userHome: "/home/sam", cwd: "/home/sam/.moss/bots/luna", os: "linux" as const, now: new Date("2026-12-22T10:00:00Z") };
   test("a prompt of a few lines, with the bot's own words and memory in bounds", () => {
     const text = smallPrompt({ ...base, instructions: "You like gardens.", memory: "# Memory\n\n- [Sam](sam.md): likes tea" });

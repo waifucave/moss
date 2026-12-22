@@ -6893,6 +6893,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The local servers' prober let go, so nothing outlives this daemon (another one in the same process starts its own).
       if (localServers() === localServerProbe) setLocalServers(undefined);
       installAccountTiers(undefined);
+      offline.close();
       const localModelGone = tracked("the local model", localModels.close()); // its process ended with this one
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing

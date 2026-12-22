@@ -27,8 +27,14 @@ async function network(up: boolean): Promise<void> {
   if (away === up) throw new Error(`the provider is ${away ? "out of reach" : "in reach"} with the link ${up ? "up" : "down"}`);
 }
 
-interface Card { id: string; hash: string; kind: string; session?: string; fields: Record<string, { text?: string }>; options: { id: string; kind: string; label: string }[] }
-const cards = async (): Promise<Card[]> => (await request("card.list", {})).cards;
+interface Card { id: string; hash: string; kind: string; change?: string; session?: string; fields: Record<string, { text?: string }>; options: { id: string; kind: string; label: string }[] }
+/** The cards about the internet. The local model may ask for something of its own in a coding session (a file to write): that card is refused, as a
+ *  person would who asked for one word. */
+const cards = async (): Promise<Card[]> => {
+  const all = (await request("card.list", {})).cards as Card[];
+  for (const c of all) if (c.change !== "local-model") await answer(c, c.options.find((o) => o.kind === "deny")!.label);
+  return all.filter((c) => c.change === "local-model");
+};
 const aCard = (session: string) => until(async () => (await cards()).find((c) => c.session === session), 30_000);
 async function answer(card: Card, label: string): Promise<void> {
   const { channel } = await request("card.frame", { id: card.id });
@@ -41,7 +47,7 @@ const heard = (session: string, type: string) => events.slice(from).filter((e) =
 const answers = (session: string): string[] => heard(session, "assistant_message").map((e) => e.text as string).filter((t) => t.trim() !== "");
 const notes = (session: string): string[] => heard(session, "continuity_warning").map((e) => e.warning as string);
 const send = (session: string, text: string) => { console.log(`     > ${text}`); return request("session.send", { id: session, message: { text, clientMessageId: crypto.randomUUID() } }); };
-const localAnswer = (session: string, n = 1) => until(() => answers(session).filter((t) => t !== OWN_WORDS).length >= n && notes(session).includes("local_model"));
+const localAnswer = (session: string, n = 1) => until(async () => (await cards(), answers(session).filter((t) => t !== OWN_WORDS).length >= n && notes(session).includes("local_model")));
 const ownAnswer = (session: string, n = 1, ms = 60_000) => until(() => answers(session).filter((t) => t === OWN_WORDS).length >= n, ms);
 const set = (id: string, value: string) => request("settings.set", { computer: "Studio", id, value });
 const setting = async (id: string) => (await request("settings.list", {})).computers.find((c: { self: boolean }) => c.self).entries.find((e: { id: string }) => e.id === id)?.value;

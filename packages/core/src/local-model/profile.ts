@@ -50,7 +50,7 @@ export interface SmallPromptInput {
 }
 
 export function smallPrompt(i: SmallPromptInput): string {
-  const own = i.instructions === undefined ? "" : i.instructions === DEFAULT_BOT_INSTRUCTIONS ? DEFAULT_BOT_SMALL : cut(defuseTags(i.instructions.trim()), INSTRUCTIONS_CHARS);
+  const own = i.instructions === undefined ? "" : i.instructions.trim() === DEFAULT_BOT_INSTRUCTIONS.trim() ? DEFAULT_BOT_SMALL : cut(defuseTags(i.instructions.trim()), INSTRUCTIONS_CHARS);
   const memory = i.memory === undefined ? "" : cut(defuseTags(i.memory.replace(/^# Memory\s*/, "").trim()), MEMORY_CHARS);
   const today = (i.now ?? new Date()).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return [

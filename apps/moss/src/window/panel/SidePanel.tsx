@@ -333,7 +333,7 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
   const [model, setModel] = useState(r.model ?? "");
   const [effort, setEffort] = useState(r.effort ?? "");
-  const [offline, setOffline] = useState(r.offline ?? "");
+  const [offline, setOffline] = useState<NonNullable<RoutineRow["offline"]> | "">(r.offline ?? "");
   useEffect(() => {
     let live = true;
     void bridge().models().then((m) => { if (live) setModels("waiting" in m ? "waiting" : m); });
