@@ -1,67 +1,55 @@
 name: Clover S9 layers
 on:
+  push:
+    branches: [main, lane/e-m0, lane/e-m1]
+    # The spike's own sources, and the one file its run reads outside them: apps/desktop/package.json (run.mjs fails when the app's Electron pin differs from
+    # the spike's: that guards the Electron the release ships, so it stays). Not the lockfiles or the desktop's other manifests (parked 2026-11-24): the spike
+    # installs from its own npm lockfile and reads no other file.
+    paths: ['spikes/s9-layers/**', '.github/workflows/spike-s9.yml', 'apps/desktop/package.json']
   workflow_dispatch:
 permissions:
   contents: read
-  packages: read
 jobs:
-  linux:
-    name: linux ${{ matrix.unit }} ${{ matrix.copy }}
+  layers:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/e-m0' || github.ref == 'refs/heads/lane/e-m1'
     strategy:
       fail-fast: false
       matrix:
-        unit: [creative]
-        copy: [1, 2, 3]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: &accept
-      MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TICK_MIN: "10"
-      MOSS_ACCEPT_TIME_SCALE: "3"
-      MOSS_ACCEPT_MEASURE: "mac-only"
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: spikes/s9-layers/prototype
+        shell: bash
+    env:
+      CLOVER_S9_CI: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node 24)
+      - name: Install isolated spike dependencies (no root workspace)
+        run: npm ci --ignore-scripts --workspaces=false
+      - name: Download pinned Electron binary (CI only)
+        run: node node_modules/electron/install.js
+      - name: Configure Chromium sandbox helper on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          sudo apt-get install -y xdotool
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      - name: Typecheck and non-launching unit tests
+        run: npm run typecheck && npm test
+      - name: Run all four checks on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run all
+      - name: Run all four checks on macOS and Windows
+        if: runner.os != 'Linux'
+        run: npm run all
+      - name: Upload measurements even on failure
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 (Node 24)
         with:
-          bun-version-file: .bun-version
-      - run: |
-          bash scripts/ci/apt-retry.sh update -qq
-          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - if: matrix.unit == 'creative'
-        run: bun scripts/ci/stage-source-builds.ts plugins/creative
-      - run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acc"
-        env:
-          MOSS_TEST_VISIBLE_ON_XVFB: "1"
-      - &lines
-        if: ${{ !cancelled() }}
-        name: The app's own lines
-        run: grep -rhE "first files before|a drag began|moved by its title area|refused a request to the network|its editor requested a restart" "$RUNNER_TEMP/acc" 2>/dev/null | cut -c1-300 | sort | uniq -c | head -60 || true
-  mac:
-    name: mac ${{ matrix.unit }} ${{ matrix.copy }}
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        unit: [editor, window-3, canvas]
-        copy: [1, 2, 3, 4]
-    runs-on: macos-latest
-    timeout-minutes: 45
-    env: *accept
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: scripts/ci/mac-quiet.sh
-        env:
-          MOSS_QUIET_MDUTIL: "1"
-          MOSS_QUIET_MAX_S: "600"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acc"
-      - *lines
+          name: clover-s9-${{ matrix.os }}
+          path: spikes/s9-layers/prototype/results/
+          retention-days: 14
+          if-no-files-found: error
