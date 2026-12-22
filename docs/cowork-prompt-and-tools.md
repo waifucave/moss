@@ -20,7 +20,7 @@ The prompt is not enforcement. The spec is explicit that none of its acceptance 
 <!-- summary:begin -->
 - **36** allowlisted tools: **29** run in the guest and **7** are host brokers.
 - **21** of them are withheld by default until the host declares the readiness key they need.
-- **15** tools and **7** capability servers are not offered.
+- **14** tools and **6** capability servers are not offered.
 - All **17** decisions are settled: **4** by the spec and **13** by the owner on 2026-10-16.
 <!-- summary:end -->
 
@@ -230,7 +230,6 @@ Tools that exist in Code, or that a reader might expect, and are not offered in 
 | `ListSessions` | host (server `sessions`) | Never (the spec forbids it) | Lists host session metadata; Cowork discovery is own descendants and same-Project peers through ListAgents. | [contracts: Session messaging and creation boundaries](cowork-execution-contracts.md#session-messaging-and-creation-boundaries) | D11 |
 | `Computer` | host (server `computer`) | Off by default (separate host capability) | The older Mac computer-use tool (Code's fallback for ComputerV2): the same host capability, off by default. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions)<br>[spec: Credentials, host access and revocation](cowork-spec.md#credentials-host-access-and-revocation) | D1 |
 | `ComputerV2` | host (server `computer_v2`) | Off by default (separate host capability) | Drives Mac apps. A host capability with its own grants; the Mac computer-use skill is omitted too. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions)<br>[spec: Credentials, host access and revocation](cowork-spec.md#credentials-host-access-and-revocation) | D1 |
-| `Browser` | host (server `browser`) | Off by default (separate host capability) | Drives the Mac's browser panel. A separate host capability, unavailable by default. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions)<br>[spec: Credentials, host access and revocation](cowork-spec.md#credentials-host-access-and-revocation) | D1 |
 | `mcp__moss__office__docs` | host (server `office`) | Off by default (separate host capability) | A Mac-native Office tool; it needs an explicitly admitted host path or export. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) | D1 |
 | `mcp__moss__office__sheets` | host (server `office`) | Off by default (separate host capability) | A Mac-native Office tool; it needs an explicitly admitted host path or export. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) | D1 |
 | `mcp__moss__office__slides` | host (server `office`) | Off by default (separate host capability) | A Mac-native Office tool; it needs an explicitly admitted host path or export. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) | D1 |
@@ -247,7 +246,6 @@ The daemon's capability servers (`winter__<key>`) are not built for Cowork at al
 | `sessions` | Never (the spec forbids it) | SpawnSession and ListSessions only reach host sessions. | [contracts: Session messaging and creation boundaries](cowork-execution-contracts.md#session-messaging-and-creation-boundaries) |
 | `computer` | Off by default (separate host capability) | The older computer tool: the same host capability as computer_v2, off by default. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) |
 | `computer_v2` | Off by default (separate host capability) | A separate host capability, unavailable by default. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) |
-| `browser` | Off by default (separate host capability) | A separate host capability, unavailable by default. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) |
 | `office` | Off by default (separate host capability) | A separate host capability, unavailable by default. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) |
 | `lsp` | Off by default (separate host capability) | Cowork uses the guest LSP built-in; Mac toolchains would need an explicit host capability. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) |
 | `external` | Unavailable, with a visible reason | Plugin-contributed tools run on the Mac. The contracts give a Mac-only extension a visible unavailable reason, with no silent Mac execution; plugin pieces that are Linux-compatible run only as confined guest tool processes. | [contracts: Trust and extensions](cowork-execution-contracts.md#trust-and-extensions) |

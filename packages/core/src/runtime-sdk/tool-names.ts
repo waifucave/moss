@@ -90,8 +90,9 @@ export const RUNTIME_HOST_TOOL_PAIRS: ReadonlyArray<readonly [runtime: string, h
   // ruling). The model, the transcript, hook inputs and `canUseTool` all carry these now (the agent SDK's
   // `toolNames`), so each maps onto the SAME host name its `mcp__moss__<key>__<tool>` spelling strips to
   // — the gate's class, the card text and the Mac/phone rows are unchanged. ⚠️ LOAD-BEARING like the web
-  // pair above: without a row, chat's `Browser` would fall to the unclassified fail-closed branch and be
-  // a typed deny. The old spellings keep stripping below (`MOSS_CAPABILITY_SERVER_KEYS`) for old
+  // pair above: without a row, a capability tool would fall to the unclassified fail-closed branch and be
+  // a typed deny. (The `Browser` row below stays the same way, for old transcripts, though the tool left
+  // with the Browser tool plugin on 2026-12-22.) The old spellings keep stripping below (`MOSS_CAPABILITY_SERVER_KEYS`) for old
   // transcripts and for a call the runtime reports under the old spelling (a rule or matcher named it).
   ["SpawnSession", "session_spawn"],
   ["ListSessions", "list_sessions"],
@@ -101,7 +102,7 @@ export const RUNTIME_HOST_TOOL_PAIRS: ReadonlyArray<readonly [runtime: string, h
   // renderers key their tool rows on and what `gate.ts` classifies (`SELF_GATED`: the call itself is
   // allowed under every code/dispatch policy — the policy is per APP, inside the call).
   ["ComputerV2", "computer_v2"],
-  ["Browser", "browser"],
+  ["Browser", "browser"], // retired with the Browser tool (2026-12-22); kept so old rows still map
   // `Search` — Exa answer mode, the agent SDK's built-in since 2026-10-01 (it was the daemon's
   // `mcp__moss__research__Search`, which strips to the same host name): `gate.ts`'s NETWORK class.
   ["Search", "Search"],

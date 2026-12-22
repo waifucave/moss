@@ -546,6 +546,14 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     expect(botModelNames([{ ...sky, plugin: "another" }], []).model("mcp__opensky__js")).toBe("mcp__opensky__js");
   });
 
+  test("the browser-only OpenSky presents the same cua_repl names as the Mac one", () => {
+    const browserOnly = botModelNames([{ ...sky, plugin: "moss/opensky-browser" }], []);
+    expect(browserOnly.model("mcp__opensky__js")).toBe("cua_repl__js");
+    expect(browserOnly.model("mcp__opensky__js_reset")).toBe("cua_repl__js_reset");
+    expect(browserOnly.host("cua_repl__js")).toBe("mcp__opensky__js");
+    expect(browserOnly.group({ ...sky, plugin: "moss/opensky-browser" })).toBe("cua_repl");
+  });
+
   for (const script of [false, true]) test("cua_repl uses the saved opensky rule and original event names in " + (script ? "script" : "normal") + " mode", async () => {
     const home = tempHome();
     const ran: string[] = [], checked: string[] = [], decisions: string[] = [], observed: string[] = [];

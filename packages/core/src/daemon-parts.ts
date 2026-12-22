@@ -48,6 +48,9 @@ import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
 import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
+import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
+import type { BrowserPictureBridge } from "./browser/picture-bridge";
+import { pluginDataFolder } from "./plugin-host/paths";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
@@ -277,6 +280,15 @@ export interface DaemonBrowserInput {
   emit?: (event: BrowserEvent) => void;
   /** For tests: the headless shell's own options. */
   headlessOptions?: StartBrowserOptions["headlessOptions"];
+  /** The Browser tool's setting, judged by the daemon for the built-in browser attach (OpenSky's
+   *  `builtin` browser): undefined leaves the attach to the browser's own rules alone. */
+  attachGate?: BrowserAttachGate;
+  /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
+  browserDrives?: BrowserPictureBridge;
+  /** The person's added dangerous domains, read at each attach request. */
+  dangerousAdded?: () => readonly string[];
+  /** The attach sockets to connect to instead of the plugin data folders' (tests). */
+  attachSocketPaths?: readonly string[];
 }
 
 export interface DaemonParts {
@@ -1037,6 +1049,25 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
       if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
+      // The built-in browser attach for OpenSky (the owner's one-browser ruling): the broker connects
+      // into the plugin process's listener in its data folder and serves this same service's tabs, so
+      // the panel, the phone and the hand-back read them exactly as the Browser tool's.
+      const attach = startBrowserAttach({
+        service: () => br.service,
+        botOf: (session) => botSide?.host.get(session)?.bot,
+        ...(o.attachGate !== undefined ? { gate: o.attachGate } : {}),
+        ...(o.browserDrives !== undefined ? { drives: (session: string, pluginId: string, tabId: string) => o.browserDrives!.drive(session, pluginId, tabId) } : {}),
+        socketPlugins: ["moss/opensky", "moss/opensky-browser"],
+        ...(o.dangerousAdded !== undefined ? { dangerousAdded: o.dangerousAdded } : {}),
+        // The plugins' own `${data}` folders (pluginDataFolder: plugin-data/<top>/<child>), where their
+        // manifests put OPENSKY_BUILTIN_SOCKET.
+        socketPaths: o.attachSocketPaths ?? [
+          join(pluginDataFolder(input.mossHome, "moss/opensky"), "builtin.sock"),
+          join(pluginDataFolder(input.mossHome, "moss/opensky-browser"), "builtin.sock"),
+        ],
+        log: (line) => log(line),
+      });
+      closers.push(() => attach.close());
     });
     await nextTurn();
     // Remote control of this computer's screen (`screen.displays`, `screen.watch`, `screen.stop`, and the `screen.control`
