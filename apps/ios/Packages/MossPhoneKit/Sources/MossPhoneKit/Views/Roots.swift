@@ -349,7 +349,7 @@ public struct MossRoot: View {
 
     public var body: some View {
         Group {
-            if let paired {
+            if let page = launch.settingsTab, page.hasPrefix("clip-") { ClipScene(page: page) } else if let paired {
                 botPage(paired)
                 #if DEBUG
                 .overlay(alignment: .bottom) {
