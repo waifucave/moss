@@ -133,7 +133,7 @@ class FakeEngineClient(
             SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             trait("shape", "drop", "ball", "dome", "tile"),
-            trait("color", "coral", "mint", "gold", "violet"),
+            trait("color", "coral", "mint", "gold", "violet", "ink"),
             trait("eyes", "round", "tall", "dot", "calm", "capsule"),
             trait("temper", "steady", "restless", "slow", "bright"),
             trait("material", "flat", "glow", "clay", "glass", "fold"),
@@ -400,6 +400,8 @@ class FakeEngineClient(
 
     /** Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these. */
     fun setConversation(session: String, messages: List<ChatMessage>) { conversations[session] = messages.toMutableList() }
+    /** Tests and pictures: a bot's look as its record has it. */
+    fun setFace(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
     /** Tests: events went past before they were read (the core's `Lagged`). */

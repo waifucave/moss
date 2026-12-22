@@ -6,7 +6,7 @@
 import { useEffect, useRef } from "react";
 import { contrastRatio } from "../../catalogs/tokens";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
-import type { Handle, Mood } from "./living-bots";
+import { NEUTRAL, type Bot, type Handle, type Mood } from "./living-bots";
 import { faceMotion, mount } from "./ticker";
 
 export { MATERIALS } from "./materials";
@@ -15,6 +15,7 @@ export {
   EYES,
   FRAME,
   MOODS,
+  NEUTRAL,
   PALETTE,
   SHAPES,
   TEMPERS,
@@ -27,6 +28,7 @@ export {
   render,
   setMood,
   step,
+  toneOf,
   wake,
   type Bot,
   type BotOptions,
@@ -56,6 +58,11 @@ export {
 } from "./ticker";
 
 export { faceMotion };
+
+/** A bot's colour for a stylesheet. The neutral bot's follows the element's own light or dark. */
+export function faceCss(bot: Pick<Bot, "color" | "colorName">): string {
+  return bot.colorName === NEUTRAL[0] ? `light-dark(${NEUTRAL[1].color}, ${NEUTRAL[2].color})` : bot.color;
+}
 
 function dark(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;

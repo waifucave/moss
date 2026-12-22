@@ -30,8 +30,8 @@ let serial = 0;
 const sparks = [[86,64,5],[251,47,7],[288,97,3],[120,29,3],[59,122,2],[275,153,4]] as const;
 export function sunrise(host: HTMLElement, product: Product, reaction: Reaction, still = false, preview?: { name: string; look: face.BotOptions & { material?: Material } }): () => void {
   const id = "dawn" + ++serial;
-  const dark = document.documentElement.dataset.theme === "dark" ||
-    (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+  const isDark = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && !!scheme?.matches);
   const calm = still || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const art = document.createElement("div");
   art.className = "day-art";
@@ -56,6 +56,7 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
   art.append(hero);
   host.replaceChildren(art);
   let frame = 0;
+  let repaint = () => {};
   if (product === "MOSS Code") {
     // The core root disallows inline styles. Isolate the kit's self-contained SVG in an image.
     const picture = document.createElement("img");
@@ -68,9 +69,14 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     const life = face.wake(bot, mood);
     for (let i = 0; i < 27; i++) face.step(bot, life, 1/30);
     const material = preview ? preview.look.material ?? "flat" : "glow";
-    const surface = dark ? "#1c1b19" : "#fcfbf7";
     hero.dataset.material = material;
-    hero.innerHTML = materialSVG(bot, { size: 150, scale: 1.04, life, label: "", dark: !!dark, surface }, material, id);
+    // Drawn again when the appearance changes: the neutral bot is black on one and white on the other.
+    repaint = () => {
+      const dark = isDark();
+      hero.innerHTML = materialSVG(bot, { size: 150, scale: 1.04, life, label: "", dark, surface: dark ? "#1c1b19" : "#fcfbf7" }, material, id);
+    };
+    repaint();
+    scheme?.addEventListener?.("change", repaint);
     const start = performance.now();
     let last = start;
     const tick = (now: number) => {
@@ -92,7 +98,7 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     if (!calm && typeof requestAnimationFrame === "function") frame = requestAnimationFrame(tick);
   }
   if (!calm && !preview) hero.classList.add("day-rise");
-  return () => { if (frame) cancelAnimationFrame(frame); art.remove(); };
+  return () => { if (frame) cancelAnimationFrame(frame); scheme?.removeEventListener?.("change", repaint); art.remove(); };
 }
 
 export const levels = [

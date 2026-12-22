@@ -886,7 +886,9 @@ describe("Settings", () => {
     const page = r.container.querySelector("[data-bot-page=juniper]")!;
     expect((page.querySelector("input[aria-label=\"The bot's name\"]") as HTMLInputElement).value).toBe("Juniper");
     expect(page.querySelectorAll("[data-shape]").length).toBe(10);
-    expect(page.querySelectorAll("[data-color]").length).toBe(10);
+    expect(page.querySelectorAll("[data-color]").length).toBe(11);
+    // The last is the neutral one, black in light mode and white in dark.
+    expect([...page.querySelectorAll("[data-color]")].at(-1)?.getAttribute("aria-label")).toBe("ink");
     expect(page.querySelectorAll("[data-eyes]").length).toBe(5);
     expect(page.querySelector("[data-eyes=capsule]")?.getAttribute("aria-label")).toBe("Capsule");
     expect(page.querySelectorAll("[data-temper]").length).toBe(4);

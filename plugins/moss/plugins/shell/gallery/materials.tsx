@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef } from "react";
-import { makeBot, MATERIALS, step, wake, type Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { makeBot, MATERIALS, step, wake, type Bot, type Mood, type Shape } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { renderFace, renderPaint, tones, type Material } from "../../../../../packages/plugin-sdk/src/ui/faces/materials";
 import type { Story } from "./story";
 
 const bots = ([
   ["tile", "coral"], ["drop", "gold"], ["dome", "mint"], ["loaf", "orchid"],
-] as const).map(([shape, color]) => makeBot(shape, { shape, color, eyes: "round", temper: "steady" }));
+] as const).map(look);
+// The neutral bot (black in light mode, white in dark) between two others.
+const beside = ([["tile", "coral"], ["dome", "ink"], ["drop", "sky"]] as const).map(look);
+function look([shape, color]: readonly [Shape, string]) { return makeBot(shape, { shape, color, eyes: "round", temper: "steady" }); }
 
 // Study only. Keep the horizon below the eyes, with a bright reflection against a dark cut.
 const metal: Parameters<typeof renderPaint>[4] = fill => {
@@ -18,7 +21,7 @@ const metal: Parameters<typeof renderPaint>[4] = fill => {
 };
 
 const finishes = [...MATERIALS, "metal"] as const;
-function Sheet({ mood }: { mood: Mood }) {
+function Sheet({ mood, bots: drawn = bots }: { mood: Mood; bots?: Bot[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const canvas = ref.current!;
@@ -29,7 +32,7 @@ function Sheet({ mood }: { mood: Mood }) {
       const ctx = canvas.getContext("2d")!;
       const dark = theme === "dark";
       // Pose each body once, then compare exactly the same frame across all finishes.
-      const poses = bots.map(bot => {
+      const poses = drawn.map(bot => {
         const life = wake(bot, mood);
         for (let i = 0; i < 82; i++) step(bot, life, 1 / 30);
         return { bot, life };
@@ -66,7 +69,7 @@ function Sheet({ mood }: { mood: Mood }) {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     canvas.addEventListener("measure-materials", measure);
     return () => { visibility.disconnect(); observer.disconnect(); canvas.removeEventListener("measure-materials", measure); };
-  }, [mood]);
+  }, [mood, drawn]);
   return <canvas ref={ref} width={1600} height={1648} style={{ display: "block", width: 800, height: 824 }} aria-label={`Bot materials, ${mood}`} />;
 }
 
@@ -100,4 +103,7 @@ function measure(event: Event) {
 export const materialStories: Story[] = (["idle", "thinking", "asleep"] as const).map(mood => ({
   id: `materials/${mood}`, title: `Bot materials · ${mood}`, width: 800, height: 824,
   subject: "canvas", render: () => <Sheet mood={mood} />,
-}));
+})).concat((["idle", "asleep", "done"] as const).map(mood => ({
+  id: `materials/neutral-${mood}`, title: `The neutral bot · ${mood}`, width: 800, height: 824,
+  subject: "canvas", render: () => <Sheet mood={mood} bots={beside} />,
+})));

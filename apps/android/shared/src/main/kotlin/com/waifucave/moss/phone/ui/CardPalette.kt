@@ -16,6 +16,9 @@ object CardPalette {
     /** The bots' ten face colours, in the faces kit's own order (a fixed order is what the further series follow). */
     val NAMES = listOf("gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris")
 
+    /** The bots' neutral colour, black in light mode and white in dark. A face brings it; an agent can't name it. */
+    const val NEUTRAL = LivingBots.NEUTRAL
+
     private class Tone(val light: Int, val dark: Int)
 
     private val VALUES = mapOf(
@@ -29,12 +32,13 @@ object CardPalette {
         "orchid" to Tone(0xBE54CE, 0xC86FD6),
         "ember" to Tone(0xD15F0C, 0xF4893A),
         "iris" to Tone(0x5F70E2, 0x6878E4),
+        NEUTRAL to Tone(0x141414, 0xFAFAFA),
     )
 
-    /** A value as a colour name, or null when it is none of the ten. */
+    /** A value as a colour name, or null when it is none of the ten nor the neutral one. */
     fun name(value: String?): String? {
         val n = value?.trim()?.lowercase() ?: return null
-        return if (n in NAMES) n else null
+        return if (n in NAMES || n == NEUTRAL) n else null
     }
 
     /** The name's value as the stylesheet writes it, `#RRGGBB`. */
@@ -47,7 +51,7 @@ object CardPalette {
 
     /** Only the face, never an authored colour property, can supply a hex pin. */
     fun replyAccent(name: String?, face: BotFaceSpec?): String? =
-        face?.color?.trim()?.takeIf(custom::matches) ?: botAccent(name, face)
+        face?.color?.trim()?.takeIf { custom.matches(it) && !LivingBots.neutralHex(it) } ?: botAccent(name, face)
 
     fun inkFor(fill: Color): Color {
         val light = fill.luminance() + 0.05f
@@ -62,6 +66,9 @@ object CardPalette {
 
     /** What a filled control's text wears on a named colour: black, as the desktop's stylesheet has it for all ten. */
     val INK: Color = Color(0xFF000000.toInt())
+
+    /** The same, with the neutral colour's: white on its black, black on its white. */
+    fun inkOn(name: String?, dark: Boolean): Color = if (name == NEUTRAL && !dark) Color.White else INK
 
     /**
      * The colour each series of a chart wears (the desktop's `seriesColours`).
