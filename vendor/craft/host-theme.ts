@@ -114,8 +114,8 @@ function pinsOf(tokens: Tokens, controlPin: string | null = "surface.control"): 
 }
 
 /** The theme file for the editor from the layer's tokens. The layer has one appearance's tokens; the other appearance's
- *  map holds only what the editor draws on its always-white sheet (its selection and focus), in a dark ink that reads
- *  there, so a sheet in dark mode never shows the upstream's own colours. */
+ *  map holds only what the editor draws on white paper (a page's selection and focus), in a dark ink that reads
+ *  there, so a page in dark mode never shows the upstream's own colours. */
 export function editorTheme(tokens: Tokens, o: { controlPin?: string | null } = {}): EditorTheme {
   const appearance = appearanceOf(tokens);
   const own = pinsOf(tokens, o.controlPin === undefined ? "surface.control" : o.controlPin);

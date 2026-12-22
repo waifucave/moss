@@ -56,6 +56,19 @@ index 9331f71..b007574 100644
      }
  }
  
+diff --git a/crates/engine/src/session/lifecycle.rs b/crates/engine/src/session/lifecycle.rs
+index 18a5e75..6046681 100644
+--- a/crates/engine/src/session/lifecycle.rs
++++ b/crates/engine/src/session/lifecycle.rs
+@@ -116,7 +116,7 @@ impl Session {
+             goal_x,
+             page_hint,
+             registry,
+-            author: "WordCraft User".into(),
++            author: "Author".into(),
+             initials: String::new(),
+             painter: None,
+             copied_format: None,
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index 498beb9..007c0c8 100644
 --- a/crates/ui-egui/src/app.rs

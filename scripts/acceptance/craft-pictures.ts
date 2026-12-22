@@ -881,13 +881,11 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       if (panel?.key === "sheets" && size !== undefined) {
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
-        // MOSS's look reached the editor: its body is drawn in MOSS's fills, mostly this appearance's. In dark the grid of cells stays
-        // white (it is the document's, rule 3), which counts as the light fill; with no ribbon it is a larger share (measured 0.21 to 0.24
-        // beside Files). At full height the grid is most of the body: there the fills are printed, not judged.
-        // In the side panel the grid is most of the body at every width, so in dark the editor's own bars are judged (mostly MOSS's
-        // dark fills) and the whole body only for holding MOSS's fills and nothing else.
+        // MOSS's look reached the editor: its body is drawn in this appearance's fills, the grid of cells included (in dark a cell with no
+        // colour of its own lies on the dark ground). At full height the fixture's own coloured cells are a larger share: there the fills
+        // are printed, not judged.
         const barsWrong = drawn.barsOwn < 0.6;
-        const bodyWrong = drawn.own + drawn.other < 0.85 || (scheme === "light" && (drawn.own < 0.6 || drawn.other > 0.15));
+        const bodyWrong = drawn.own + drawn.other < 0.85 || drawn.own < 0.6 || drawn.other > 0.15;
         if (width !== "full" && (barsWrong || bodyWrong)) into.problems.push(`${name}: the Sheets panel is not drawn in MOSS's ${scheme} fills (${drawn.own} of its body, ${drawn.other} in the other appearance's; its bars ${drawn.barsOwn})`);
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of the Sheets panel's body is blue`);
         // The DRAWN weight and slant of the style samples (A9 to A12: the same words regular, bold, italic, bold italic), read from the

@@ -53,6 +53,19 @@ index 188b6db..4b9ff59 100644
              bridge.sync(&mut self.app);
          }
      }
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 52a0c64..180b7f4 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -468,7 +468,7 @@ impl Default for Prefs {
+         Prefs {
+             enter_direction: "down".into(),
+             autocomplete: true,
+-            user_name: "GridCraft User".into(),
++            user_name: "Author".into(),
+             default_font: gridcraft_model::DEFAULT_FONT.into(),
+             default_font_size: gridcraft_model::DEFAULT_FONT_SIZE,
+             sheets_in_new_workbook: 1,
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index bfd42a6..9de03dc 100644
 --- a/crates/ui-egui/src/app.rs
@@ -148,7 +161,7 @@ index bd668d6..77bb1c4 100644
                      Page::Home => home(app, ui, &mut bs, &mut out),
                      Page::New => new_page(app, ui, &mut out),
 diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
-index b68f350..d4b7cd2 100644
+index b68f350..6a6294c 100644
 --- a/crates/ui-egui/src/backstage/print.rs
 +++ b/crates/ui-egui/src/backstage/print.rs
 @@ -29,9 +29,13 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
@@ -167,17 +180,41 @@ index b68f350..d4b7cd2 100644
              if let Some(discover) = &app.services.printers {
                  crate::printing::show(&mut app.printing, ui, discover, |label| lang.tr(label).to_owned());
              }
-@@ -77,7 +81,7 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
+@@ -77,14 +81,15 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
              // Paper proportions from the preview (points); hostile sizes fall back to Letter.
              let w = page.get("width").and_then(Json::as_f64).filter(|w| w.is_finite() && *w > 1.0).unwrap_or(612.0) as f32;
              let h = page.get("height").and_then(Json::as_f64).filter(|h| h.is_finite() && *h > 1.0).unwrap_or(792.0) as f32;
 -            let scale = (520.0 / h).min(440.0 / w);
 +            let scale = (520.0 / h).min(440.0_f32.min(ui.available_width()) / w);
              let (rect, _) = ui.allocate_exact_size(vec2(w * scale, h * scale), Sense::hover());
++            let paper = Tokens::paper(ui.ctx());
              let p = ui.painter();
              p.rect_filled(rect.translate(vec2(2.0, 3.0)), 2.0, t.shadow);
+-            p.rect_filled(rect, 2.0, t.grid_bg);
++            p.rect_filled(rect, 2.0, paper.grid_bg);
+             p.rect_stroke(rect, 2.0, Stroke::new(1.0, t.ribbon_border), StrokeKind::Inside);
+             if let Some(d) = app.session.active() {
+-                paint_page(p, rect, w, page, &d.wb, &t);
++                paint_page(p, rect, w, page, &d.wb, &paper);
+             }
+             let sheet = page.get("sheet").and_then(Json::as_str).unwrap_or("");
+             let range = page.get("range").and_then(Json::as_str).unwrap_or("");
+diff --git a/crates/ui-egui/src/chartview.rs b/crates/ui-egui/src/chartview.rs
+index 7d91d71..7c51278 100644
+--- a/crates/ui-egui/src/chartview.rs
++++ b/crates/ui-egui/src/chartview.rs
+@@ -414,7 +414,8 @@ pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Wor
+         let start = p.add(egui::Shape::Noop);
+         // Soft shadow + white card.
+         p.rect_filled(r.translate(vec2(0.0, 1.5)), 2.0, Color32::from_black_alpha(18));
+-        p.rect_filled(r, 0.0, Tokens::get(p.ctx()).grid_bg);
++        // (A chart keeps its own white in the dark, as any thing with a colour of its own.)
++        p.rect_filled(r, 0.0, Color32::WHITE);
+         let prims = chart_prims(app, p, geo.z, wb, si, ci, ch);
+         paint_prims(&p.with_clip_rect(r.intersect(p.clip_rect())), r.min, &prims, geo.z);
+         done(start, r);
 diff --git a/crates/ui-egui/src/formula_bar.rs b/crates/ui-egui/src/formula_bar.rs
-index 00ebf6c..14d7115 100644
+index 00ebf6c..13f662a 100644
 --- a/crates/ui-egui/src/formula_bar.rs
 +++ b/crates/ui-egui/src/formula_bar.rs
 @@ -30,6 +30,9 @@ const PAD: f32 = 14.0;
@@ -345,6 +382,41 @@ index 00ebf6c..14d7115 100644
      icons::paint(ui.painter(), mb, Icon::Chevron, t.text_dim);
      let r = ui.interact(mb, id.with("drop"), Sense::click());
      egui::Popup::menu(&r).show(|ui| {
+@@ -501,7 +546,15 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
+     let refs = formula_refs(&ed.text);
+     let t = Tokens::get(ui.ctx());
+     let on_sheet = id == egui::Id::unique("gridcraft.cell_editor");
+-    let cell_text_color = if on_sheet { t.cell_text } else { t.text };
++    // MOSS: on the cell's own colour the words are as dark or light as the caret the cell editor chose for it.
++    let caret = ui.visuals().text_cursor.stroke.color;
++    let cell_text_color = if on_sheet && crate::moss_quiet::hosted() {
++        caret
++    } else if on_sheet {
++        t.cell_text
++    } else {
++        t.text
++    };
+     let font2 = font.clone();
+     let reading_order = cell_reading_order(app, ed.sheet, ed.cell);
+     let mut layouter = move |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+diff --git a/crates/ui-egui/src/grid/editor.rs b/crates/ui-egui/src/grid/editor.rs
+index 28fb89f..bf986e0 100644
+--- a/crates/ui-egui/src/grid/editor.rs
++++ b/crates/ui-egui/src/grid/editor.rs
+@@ -51,9 +51,11 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
+     };
+     // Grows to the left on a right-to-left sheet.
+     let erect = geo.mirror_rect(Rect::from_min_size(rect.min, vec2(w, h)));
++    // What a cell with no colour of its own lies on.
++    let empty = if geo.paper.is_some() { Color32::WHITE } else { Tokens::get(ui.ctx()).grid_bg };
+     let fill = match st.fill.pattern {
+-        PatternType::Solid => st.fill.fg.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::WHITE),
+-        _ => Color32::WHITE,
++        PatternType::Solid => st.fill.fg.resolve(&wb.theme).map(theme::color32).unwrap_or(empty),
++        _ => empty,
+     };
+     let split = pos2(geo.cells.left() + geo.frozen_w, geo.cells.top() + geo.frozen_h);
+     let quadrant = Rect::from_min_max(
 diff --git a/crates/ui-egui/src/grid/geo.rs b/crates/ui-egui/src/grid/geo.rs
 index 7786f40..e43a18a 100644
 --- a/crates/ui-egui/src/grid/geo.rs
@@ -366,8 +438,122 @@ index 7786f40..e43a18a 100644
          let (fr, fc) = sh.freeze.unwrap_or((0, 0));
          let frozen_w = (ci.start(fc) as f32) * z;
          let frozen_h = (ri.start(fr) as f32) * z;
+diff --git a/crates/ui-egui/src/grid/quadrant.rs b/crates/ui-egui/src/grid/quadrant.rs
+index a222222..eb9ea5c 100644
+--- a/crates/ui-egui/src/grid/quadrant.rs
++++ b/crates/ui-egui/src/grid/quadrant.rs
+@@ -194,11 +194,12 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &[Ran
+             Some(m) => (geo.range_rect(sh, m), m.start),
+             None => (geo.cell_rect(sh, c), c),
+         };
+-        let (lk, cfl) = look(wb, si, sh, anchor, cf);
++        let (mut lk, cfl) = look(wb, si, sh, anchor, cf);
++        lk.text_color = crate::quiet::shown(lk.text_color, lk.fill, q.tokens);
+         if let Some(f) = lk.fill {
+             p.rect_filled(rect.expand(0.0), 0.0, f);
+         } else if in_merge(c).is_some() {
+-            p.rect_filled(rect.shrink(0.5), 0.0, Color32::WHITE);
++            p.rect_filled(rect.shrink(0.5), 0.0, q.tokens.grid_bg);
+         }
+         looks.push((anchor, rect, lk, cfl));
+     }
+@@ -223,7 +224,8 @@ fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &[RangeRef]) -> Vec<(Ce
+         let right = (c1.saturating_add(1)..=c1.saturating_add(20).min(MAX_COLS - 1)).map(|col| CellRef::new(r, col)).find(|&n| !empty_ok(n));
+         for n in [left, right].into_iter().flatten() {
+             if geo.same_col_pane(n.col, c0) && sh.col_width(n.col) > 0.0 && in_merge(n).is_none() {
+-                let (lk, cfl) = look(wb, si, sh, n, cf);
++                let (mut lk, cfl) = look(wb, si, sh, n, cf);
++                lk.text_color = crate::quiet::shown(lk.text_color, lk.fill, q.tokens);
+                 outside.push((n, geo.cell_rect(sh, n), lk, cfl));
+             }
+         }
+@@ -253,7 +255,7 @@ fn paint_cell_decorations(q: &QuadrantPaint<'_>, c: CellRef, rect: Rect, lk: &Lo
+     if let Some(l) = cfl
+         && let Some((frac, rgb, gradient)) = l.bar
+     {
+-        paint_data_bar(p, rect, frac, rgb, gradient);
++        paint_data_bar(p, rect, frac, crate::quiet::bar_colour(rgb, q.tokens), gradient, q.tokens.grid_bg);
+     }
+     if let Some(l) = cfl
+         && let Some((set, idx)) = &l.icon
+@@ -271,13 +273,13 @@ fn paint_cell_decorations(q: &QuadrantPaint<'_>, c: CellRef, rect: Rect, lk: &Lo
+ /// Most repeats of a fill character laid out in one cell.
+ const MAX_FILL_REPEATS: usize = 8192;
+ 
+-fn paint_data_bar(p: &egui::Painter, rect: Rect, frac: f32, rgb: [u8; 3], gradient: bool) {
++fn paint_data_bar(p: &egui::Painter, rect: Rect, frac: f32, rgb: [u8; 3], gradient: bool, ground: Color32) {
+     let bar = Rect::from_min_size(pos2(rect.left() + 2.0, rect.top() + 2.0), vec2((rect.width() - 4.0) * frac, rect.height() - 4.0));
+     let col = theme::color32(rgb);
+     if gradient {
+         let mut mesh = egui::Mesh::default();
+-        let light =
+-            Color32::from_rgb(((rgb[0] as u16 + 255 * 3) / 4) as u8, ((rgb[1] as u16 + 255 * 3) / 4) as u8, ((rgb[2] as u16 + 255 * 3) / 4) as u8);
++        let toward = |c: u8, g: u8| ((c as u16 + g as u16 * 3) / 4) as u8;
++        let light = Color32::from_rgb(toward(rgb[0], ground.r()), toward(rgb[1], ground.g()), toward(rgb[2], ground.b()));
+         let i = mesh.vertices.len() as u32;
+         for (pt, cc) in [(bar.left_top(), col), (bar.right_top(), light), (bar.right_bottom(), light), (bar.left_bottom(), col)] {
+             mesh.colored_vertex(pt, cc);
+@@ -367,7 +369,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
+     if text.is_empty() {
+         return;
+     }
+-    let color = ncolor.unwrap_or(lk.text_color);
++    let color = ncolor.map_or(lk.text_color, |c| crate::quiet::shown(c, lk.fill, t));
+     let direction = crate::text_direction::cell_direction(st.align.reading_order, &text);
+     let halign = match st.align.h {
+         HAlign::General => match v {
+@@ -601,14 +603,24 @@ fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Optio
+             if line.is_none() {
+                 continue;
+             }
+-            let col = col32(line.color, wb, Color32::BLACK);
++            let col = crate::quiet::shown(col32(line.color, wb, Color32::BLACK), lk.fill, t);
+             paint_border(p, pts, line.style, col);
+         }
+         if !b.diag_down.is_none() {
+-            paint_border(p, [rect.left_top(), rect.right_bottom()], b.diag_down.style, col32(b.diag_down.color, wb, Color32::BLACK));
++            paint_border(
++                p,
++                [rect.left_top(), rect.right_bottom()],
++                b.diag_down.style,
++                crate::quiet::shown(col32(b.diag_down.color, wb, Color32::BLACK), lk.fill, t),
++            );
+         }
+         if !b.diag_up.is_none() {
+-            paint_border(p, [rect.left_bottom(), rect.right_top()], b.diag_up.style, col32(b.diag_up.color, wb, Color32::BLACK));
++            paint_border(
++                p,
++                [rect.left_bottom(), rect.right_top()],
++                b.diag_up.style,
++                crate::quiet::shown(col32(b.diag_up.color, wb, Color32::BLACK), lk.fill, t),
++            );
+         }
+         // Comment / note indicator.
+         if let Some(cm) = sh.comments.get(c) {
+diff --git a/crates/ui-egui/src/grid/selection.rs b/crates/ui-egui/src/grid/selection.rs
+index 99bc3a0..666287d 100644
+--- a/crates/ui-egui/src/grid/selection.rs
++++ b/crates/ui-egui/src/grid/selection.rs
+@@ -114,7 +114,7 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
+                 continue;
+             }
+             let rr = geo.range_rect(sh, r);
+-            let col = Tokens::get(p.ctx()).ref_color(idx, true);
++            let col = t.ref_color(idx, true);
+             p.rect_filled(rr, 0.0, col.gamma_multiply(0.12));
+             p.rect_stroke(rr, 0.0, Stroke::new(1.5, col), StrokeKind::Inside);
+             for corner in [rr.left_top(), rr.right_top(), rr.left_bottom(), rr.right_bottom()] {
+@@ -133,7 +133,7 @@ pub(crate) fn paint_selection(input: SelectionPaintInput<'_>) {
+     // Fill handle (bottom-right of the current area).
+     if app.editor.is_none() && range_in_pane(RangeRef::cell(sel.current().end), rows, cols) {
+         let h = Rect::from_center_size(outline.right_bottom(), vec2(6.0, 6.0));
+-        p.rect_filled(h.expand(1.0), 0.0, Color32::WHITE);
++        p.rect_filled(h.expand(1.0), 0.0, t.grid_bg);
+         p.rect_filled(h, 0.0, t.sel_border);
+     }
+     // Fill-handle drag preview.
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index e1c5227..5ca08de 100644
+index e1c5227..fd5b19b 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
 @@ -47,7 +47,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
@@ -381,16 +567,26 @@ index e1c5227..5ca08de 100644
      let rect = if rtl {
          Rect::from_min_max(pos2(available.left() + bar, available.top()), available.max)
      } else {
-@@ -143,7 +145,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -143,7 +145,8 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      }
      update_zoom_glide(app, ui, place, sh.zoom, now);
      view.scroll = view.scroll.max(egui::Vec2::ZERO);
 -    let (mut max_x, mut max_y) = (lines.ci.start(MAX_COLS - 20) as f32, lines.ri.start(MAX_ROWS - 40) as f32);
-+    let (mut max_x, mut max_y) = (lines.ci.start(MAX_COLS - 20) as f32, lines.ri.start(MAX_ROWS - if crate::moss_quiet::hosted() { 10 } else { 40 }) as f32);
++    let (mut max_x, mut max_y) =
++        (lines.ci.start(MAX_COLS - 20) as f32, lines.ri.start(MAX_ROWS - if crate::moss_quiet::hosted() { 10 } else { 40 }) as f32);
      if paper {
          // Page layout units run past sheet units (margins and gaps); the end is known once the
          // pages reach the last row / column.
-@@ -237,6 +239,22 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -189,7 +192,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+                 sheet: sh,
+                 selection: &sel,
+                 outline,
+-                tokens: &t,
++                tokens: &Tokens::paper(ui.ctx()),
+             },
+             &mut cf,
+         )
+@@ -237,6 +240,25 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
          crate::paper_view::paint_rulers(app, &painter, rect, &geo, &t);
      }
      show_grid_interactions(app, ui, &resp, &geo, sh, &wb);
@@ -402,7 +598,10 @@ index e1c5227..5ca08de 100644
 +        }
 +        if shown.show_horizontal_scroll {
 +            let cells = geo.mirror_rect(geo.cells);
-+            let track = Rect::from_min_max(pos2(cells.left(), rect.bottom() - crate::quiet::SCROLL), pos2(cells.right() - crate::quiet::SCROLL, rect.bottom()));
++            let track = Rect::from_min_max(
++                pos2(cells.left(), rect.bottom() - crate::quiet::SCROLL),
++                pos2(cells.right() - crate::quiet::SCROLL, rect.bottom()),
++            );
 +            horizontal_scrollbar(app, ui, track, &t);
 +        } else {
 +            app.grid.hscroll = None;
@@ -413,7 +612,7 @@ index e1c5227..5ca08de 100644
      let track_x = vertical_scroll_track(available, rect, rtl);
      // The track starts below the column headings and frozen rows; the bar's column beside them
      // takes its colour too instead of showing a light square in dark mode.
-@@ -327,6 +345,7 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
+@@ -327,6 +349,7 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
          }
          let cr = geo.cell_rect(sh, target);
          let area = Rect::from_min_max(pos2(geo.cells.left() + geo.frozen_w, geo.cells.top() + geo.frozen_h), geo.cells.max);
@@ -421,7 +620,7 @@ index e1c5227..5ca08de 100644
          if target.row >= geo.fr {
              if cr.top() < area.top() {
                  view.scroll.y -= (area.top() - cr.top()) / geo.z;
-@@ -506,8 +525,12 @@ fn vertical_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, sh: &Sheet, geo: &G
+@@ -506,8 +529,12 @@ fn vertical_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, sh: &Sheet, geo: &G
      let travel = track.height() - thumb_h;
      let thumb_top = track.top() + if extent > 0.0 { travel * (scroll / extent).clamp(0.0, 1.0) } else { 0.0 };
      let thumb = Rect::from_min_size(pos2(track.left() + 3.0, thumb_top), vec2((track.width() - 6.0).max(0.0), thumb_h));
@@ -436,7 +635,7 @@ index e1c5227..5ca08de 100644
      let mut next = scroll;
      if resp.dragged() && travel > 0.0 {
          next += resp.drag_delta().y / travel * extent;
-@@ -520,7 +543,8 @@ fn vertical_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, sh: &Sheet, geo: &G
+@@ -520,7 +547,8 @@ fn vertical_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, sh: &Sheet, geo: &G
              next += visible;
          }
      }
@@ -446,7 +645,7 @@ index e1c5227..5ca08de 100644
          next -= ui.input(|i| i.smooth_scroll_delta.y) / geo.z;
      }
      next = next.clamp(0.0, limit);
-@@ -562,8 +586,12 @@ pub(crate) fn horizontal_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, track:
+@@ -562,8 +590,12 @@ pub(crate) fn horizontal_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, track:
      let dir = if geo.rtl { -1.0 } else { 1.0 };
      let thumb_left = if geo.rtl { track.right() - thumb_w - offset } else { track.left() + offset };
      let thumb = Rect::from_min_size(pos2(thumb_left, track.top() + 3.0), vec2(thumb_w, (track.height() - 6.0).max(0.0)));
@@ -461,7 +660,7 @@ index e1c5227..5ca08de 100644
      let mut next = scroll;
      if resp.dragged() && travel > 0.0 {
          next += dir * resp.drag_delta().x / travel * extent;
-@@ -576,7 +604,8 @@ pub(crate) fn horizontal_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, track:
+@@ -576,7 +608,8 @@ pub(crate) fn horizontal_scrollbar(app: &mut SheetApp, ui: &mut egui::Ui, track:
              next += dir * visible;
          }
      }
@@ -471,7 +670,7 @@ index e1c5227..5ca08de 100644
          let d = ui.input(|i| i.smooth_scroll_delta);
          next -= (if d.x != 0.0 { dir * d.x } else { d.y }) / geo.z;
      }
-@@ -628,7 +657,8 @@ pub(crate) fn paint_headers(
+@@ -628,7 +661,8 @@ pub(crate) fn paint_headers(
                  }
                  let x = geo.x(sh, c);
                  let cr = Rect::from_min_size(pos2(x, top.top()), vec2(w, top.height()));
@@ -481,7 +680,7 @@ index e1c5227..5ca08de 100644
                      pc.rect_filled(cr, 0.0, if full_col(c) { t.header_all_bg } else { t.header_sel_bg });
                      pc.line_segment([pos2(cr.left(), cr.bottom() - 1.0), pos2(cr.right(), cr.bottom() - 1.0)], Stroke::new(2.0, t.accent));
                  }
-@@ -669,7 +699,7 @@ pub(crate) fn paint_headers(
+@@ -669,7 +703,7 @@ pub(crate) fn paint_headers(
                  }
                  let y = geo.y(sh, rr);
                  let cr = Rect::from_min_size(pos2(left.left(), y), vec2(left.width(), h));
@@ -490,7 +689,7 @@ index e1c5227..5ca08de 100644
                      pr.rect_filled(cr, 0.0, if full_row(rr) { t.header_all_bg } else { t.header_sel_bg });
                      pr.line_segment([pos2(cr.right() - 1.0, cr.top()), pos2(cr.right() - 1.0, cr.bottom())], Stroke::new(2.0, t.accent));
                  }
-@@ -693,7 +723,10 @@ pub(crate) fn paint_headers(
+@@ -693,7 +727,10 @@ pub(crate) fn paint_headers(
          pos2(corner.right() - 3.0, corner.bottom() - 3.0),
          pos2(corner.left() + 7.0, corner.bottom() - 3.0),
      ];
@@ -502,6 +701,40 @@ index e1c5227..5ca08de 100644
      p.line_segment([pos2(r.left(), geo.cells.top() - 0.5), pos2(r.right(), geo.cells.top() - 0.5)], Stroke::new(1.0, t.header_line));
      p.line_segment([pos2(geo.cells.left() - 0.5, r.top()), pos2(geo.cells.left() - 0.5, r.bottom())], Stroke::new(1.0, t.header_line));
  }
+@@ -768,15 +805,24 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+         egui::Area::new(egui::Id::unique(("note", c.row, c.col))).fixed_pos(at).pivot(pivot).order(egui::Order::Tooltip).interactable(false).show(
+             ui.ctx(),
+             |ui| {
+-                egui::Frame::popup(ui.style()).fill(if cm.threaded { Color32::WHITE } else { Color32::from_rgb(0xFF, 0xFF, 0xE1) }).show(ui, |ui| {
+-                    ui.set_max_width(240.0);
+-                    ui.label(egui::RichText::new(format!("{}:", cm.author)).strong().color(Color32::BLACK));
+-                    ui.label(egui::RichText::new(&cm.text).color(Color32::BLACK));
+-                    for (a, t) in &cm.replies {
+-                        ui.separator();
+-                        ui.label(egui::RichText::new(format!("{a}: {t}")).color(Color32::BLACK));
+-                    }
+-                });
++                egui::Frame::popup(ui.style())
++                    .fill(if !cm.threaded {
++                        Color32::from_rgb(0xFF, 0xFF, 0xE1)
++                    } else if crate::moss_quiet::hosted() {
++                        Tokens::get(ui.ctx()).menu_bg
++                    } else {
++                        Color32::WHITE
++                    })
++                    .show(ui, |ui| {
++                        ui.set_max_width(240.0);
++                        let ink = if cm.threaded && crate::moss_quiet::hosted() { Tokens::get(ui.ctx()).text } else { Color32::BLACK };
++                        ui.label(egui::RichText::new(format!("{}:", cm.author)).strong().color(ink));
++                        ui.label(egui::RichText::new(&cm.text).color(ink));
++                        for (a, t) in &cm.replies {
++                            ui.separator();
++                            ui.label(egui::RichText::new(format!("{a}: {t}")).color(ink));
++                        }
++                    });
+             },
+         );
+     }
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
 index cee822b..43b76e7 100644
 --- a/crates/ui-egui/src/lib.rs
@@ -620,6 +853,19 @@ index 1e9544d..27b146f 100644
  /// Lists comments and replies, links each to its cell, and runs delete/resolve/reopen/reply commands.
  fn comments(app: &mut SheetApp, ui: &mut Ui) {
      let Some(d) = app.session.active() else { return };
+diff --git a/crates/ui-egui/src/paper_view.rs b/crates/ui-egui/src/paper_view.rs
+index eaf551e..8b6f99c 100644
+--- a/crates/ui-egui/src/paper_view.rs
++++ b/crates/ui-egui/src/paper_view.rs
+@@ -475,7 +475,7 @@ fn editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, pg: &PageGrid) {
+     }
+     let rects = section_rects(geo, pg, e.page, e.footer);
+     let p = ui.painter().with_clip_rect(geo.cells);
+-    let t = Tokens::get(ui.ctx());
++    let t = Tokens::paper(ui.ctx());
+     let font = hf_font(geo, pg, Some(10.0), false);
+     let mut switch_to = None;
+     for (k, r) in rects.iter().enumerate() {
 diff --git a/crates/ui-egui/src/pivot_pane.rs b/crates/ui-egui/src/pivot_pane.rs
 index 3f8d4e3..0b48361 100644
 --- a/crates/ui-egui/src/pivot_pane.rs
@@ -663,10 +909,10 @@ index 50cd7fc..027ecf2 100644
          egui::Area::new(Id::unique("quick_analysis_button")).fixed_pos(button.min).order(Order::Foreground).show(&ctx, |ui| {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..cd4f020
+index 0000000..a745ebb
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,935 @@
+@@ -0,0 +1,963 @@
 +//! MOSS: Sheets in the Quiet style (vendor/craft/README.md). The cells fill the panel under the formula; one bar of
 +//! tools, a bubble under what is selected, and the sheets, the options, the exports and each of the ribbon's tabs as
 +//! a card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -707,6 +953,35 @@ index 0000000..cd4f020
 +    if p.dark { p.ground } else { p.card }
 +}
 +
++/// How a colour of a cell is shown: as it is, but on the dark ground of a cell with no fill of its own dark words and
++/// lines turn light, and a colour that would not read there is lightened until it does. The file keeps what it has.
++pub(crate) fn shown(colour: Color32, fill: Option<Color32>, t: &Tokens) -> Color32 {
++    let ground = t.grid_bg;
++    if fill.is_some() || theme::luminance(ground) > 0.2 || theme::contrast(colour, ground) >= 4.5 {
++        return colour;
++    }
++    let (r, g, b) = (colour.r(), colour.g(), colour.b());
++    if r.max(g).max(b) - r.min(g).min(b) < 24 {
++        // Black is the ink; a dark grey a quieter one.
++        return mix(t.cell_text, ground, f32::from(g) / 255.0 * 0.7);
++    }
++    (1..=20).map(|i| mix(colour, Color32::WHITE, i as f32 / 20.0)).find(|c| theme::contrast(*c, ground) >= 4.5).unwrap_or(t.cell_text)
++}
++
++/// The bar behind a number: deeper on the dark ground, so the light number reads on it.
++pub(crate) fn bar_colour(rgb: [u8; 3], t: &Tokens) -> [u8; 3] {
++    if theme::luminance(t.grid_bg) > 0.2 {
++        return rgb;
++    }
++    let c = mix(Color32::from_rgb(rgb[0], rgb[1], rgb[2]), t.grid_bg, 0.5);
++    [c.r(), c.g(), c.b()]
++}
++
++fn mix(a: Color32, b: Color32, f: f32) -> Color32 {
++    let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * f).round() as u8;
++    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
++}
++
 +/// How far down a cell that is moved to may lie: above the bar.
 +pub(crate) fn clear_of_the_bar(area: Rect) -> f32 {
 +    let under = parts::FOOT + parts::BAR + 3.0 * parts::GAP;
@@ -720,7 +995,6 @@ index 0000000..cd4f020
 +
 +/// Before a frame draws: what the panel around the canvas asked for.
 +pub(crate) fn begin(app: &mut SheetApp, ctx: &egui::Context) {
-+    parts::on_paper();
 +    #[cfg(test)]
 +    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
 +    let p = parts::palette();
@@ -1604,10 +1878,10 @@ index 0000000..cd4f020
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..c8b7dd7
+index 0000000..f7068b7
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,228 @@
 +//! MOSS: Sheets in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1800,7 +2074,7 @@ index 0000000..c8b7dd7
 +}
 +
 +#[test]
-+fn it_wears_the_panels_colours_in_both_appearances_and_the_cells_stay_white() {
++fn it_wears_the_panels_colours_in_both_appearances_and_so_do_the_cells() {
 +    let mut p = Panel::new(1286.0);
 +    for dark in [true, false] {
 +        let q = parts::Palette::base(dark);
@@ -1808,9 +2082,33 @@ index 0000000..c8b7dd7
 +        p.frames(2);
 +        let t = theme::Tokens::get(&p.ctx);
 +        assert_eq!((t.dark, t.accent, t.header_bg), (dark, q.strong, crate::quiet::page(&q)));
-+        assert_eq!(t.grid_bg, egui::Color32::WHITE);
++        assert_eq!(t.grid_bg, if dark { q.ground } else { egui::Color32::WHITE });
++        assert_eq!(theme::Tokens::paper(&p.ctx).grid_bg, egui::Color32::WHITE, "a printed page is white in both");
 +        assert_eq!(p.ctx.global_style().visuals.dark_mode, dark);
 +    }
++}
++
++#[test]
++fn a_cells_own_colours_stay_and_read_on_the_dark_ground() {
++    use egui::Color32;
++    let p = Panel::new(1286.0);
++    let shown = |c: Color32, fill: Option<Color32>, dark: bool| {
++        parts::set_palette(parts::Palette::base(dark));
++        let t = if dark { theme::Tokens::dark() } else { theme::Tokens::light() };
++        (crate::quiet::shown(c, fill, &t), t)
++    };
++    let (red, navy) = (Color32::from_rgb(0xE0, 0x5A, 0x4E), Color32::from_rgb(0x1F, 0x38, 0x64));
++    // On light, and on a fill of its own, everything is as stored.
++    for c in [Color32::BLACK, navy, red] {
++        assert_eq!(shown(c, None, false).0, c);
++        assert_eq!(shown(c, Some(Color32::from_rgb(0xDD, 0xEB, 0xF7)), true).0, c);
++    }
++    let (ink, t) = shown(Color32::BLACK, None, true);
++    assert_eq!(ink, t.cell_text, "black words turn into the light ink");
++    assert_eq!(shown(red, None, true).0, red, "a colour that reads stays");
++    let (blue, t) = shown(navy, None, true);
++    assert!(theme::contrast(blue, t.grid_bg) >= 4.5 && blue.b() > blue.r(), "{blue:?} is still a blue, and reads");
++    drop(p);
 +}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
 index d42f912..2c1ae31 100644
@@ -2776,23 +3074,40 @@ index 684f951..bfcad12 100644
      let st = app.session.prefs.status_bar;
      for (key, label, mut on) in [
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index 8b9038e..eeb4c9b 100644
+index 8b9038e..9f7df3c 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
-@@ -218,9 +218,61 @@ impl Tokens {
+@@ -212,15 +212,91 @@ impl Tokens {
+         Tokens::palette(true)
+     }
+ 
++    /// MOSS: the colours for a sheet shown as printed pages, which are white paper in the dark too.
++    pub fn paper(ctx: &egui::Context) -> Tokens {
++        Tokens::palette_on(ctx.global_style().visuals.dark_mode, true)
++    }
++
+     /// One palette for both modes, with a hosting page's theme (`set_host_theme`) drawn over it.
+     fn palette(dark: bool) -> Tokens {
++        Tokens::palette_on(dark, false)
++    }
++
++    fn palette_on(dark: bool, paper: bool) -> Tokens {
+         let mut t = Tokens::own_palette(dark);
          if let Some(host) = host_theme() {
              host.paint(&mut t, dark);
          }
 +        if crate::moss_quiet::hosted() {
 +            let p = crate::moss_quiet::palette();
-+            t.moss(&if p.dark == dark { p } else { crate::moss_quiet::Palette::base(dark) });
++            t.moss(&if p.dark == dark { p } else { crate::moss_quiet::Palette::base(dark) }, paper);
 +        }
          t
      }
  
-+    /// MOSS's panel: its colours, and the one accent. The sheet stays white in the dark, so what is drawn on it is dark.
-+    fn moss(&mut self, p: &crate::moss_quiet::Palette) {
-+        let ink = Color32::from_gray(0x1F);
++    /// MOSS's panel: its colours, and the one accent. The cells fill the panel, so in the dark they lie on its dark
++    /// ground ([`crate::quiet::shown`] says what becomes of a cell's own colours); `paper` keeps them white.
++    fn moss(&mut self, p: &crate::moss_quiet::Palette, paper: bool) {
++        let dark_cells = p.dark && !paper;
++        let ink = if dark_cells { p.text } else { Color32::from_gray(0x1F) };
 +        let page = crate::quiet::page(p);
 +        *self = Tokens {
 +            window: page,
@@ -2828,20 +3143,33 @@ index 8b9038e..eeb4c9b 100644
 +            notice_info_bg: p.field,
 +            notice_info_border: p.line,
 +            cat: [p.muted; 8],
-+            sel_fill: Color32::from_black_alpha(14),
-+            active_row: Color32::from_black_alpha(18),
++            sel_fill: if dark_cells { Color32::from_white_alpha(18) } else { Color32::from_black_alpha(14) },
++            active_row: if dark_cells { Color32::from_white_alpha(12) } else { Color32::from_black_alpha(18) },
 +            sel_border: ink,
 +            sheet_fill: ink,
 +            sheet_focus: ink,
 +            shadow: Color32::from_black_alpha(if p.dark { 90 } else { 28 }),
 +            ..*self
 +        };
++        if dark_cells {
++            self.grid_bg = page;
++            self.gridline = p.line;
++            self.cell_text = p.text;
++            self.sheet_control_bg = p.card;
++            self.sheet_control_border = p.muted;
++            self.sheet_control_text = p.text;
++            self.sheet_control_hover = p.hover;
++            self.sheet_control_pressed = p.selected;
++            self.sheet_track = p.field;
++            self.sheet_thumb = p.muted;
++            self.sheet_ref_colors = self.ref_colors;
++        }
 +    }
 +
      /// GridCraft's own palette: each colour is written once, with its light and dark values.
      fn own_palette(dark: bool) -> Tokens {
          Tokens {
-@@ -490,6 +542,16 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
+@@ -490,6 +566,16 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
              v.menu_corner_radius = egui::CornerRadius::same(popup);
              v.window_corner_radius = egui::CornerRadius::same(window);
          }
