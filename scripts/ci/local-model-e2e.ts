@@ -1,0 +1,162 @@
+// The local model for real, on a GitHub runner (`.github/workflows/local-model.yml`): MOSS's engine from source on a throwaway home with
+// nothing set up, the pinned engine and model staged as a build stages them (scripts/local-model.ts), and a person's messages sent as an
+// app sends them. What comes back is judged by a plain check, and the times and sizes are printed as one JSON line.
+//
+//   bun scripts/ci/local-model-e2e.ts <staged folder> [--provider]
+//
+// `--provider`: the home has a provider and a default model of the person's (a dummy key that no service knows), for the run with no
+// network: each turn must be answered by the local model and say so, with their choice left as it was.
+// On a runner only: it starts the model. Never on a person's computer.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpus, tmpdir, totalmem } from "node:os";
+import { join, resolve } from "node:path";
+import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "../../packages/protocol/src/index";
+import { FileSecretStore } from "../../packages/core/src/auth/secret-store";
+import { startDaemon } from "../../packages/core/src/daemon";
+import { MemoryNetwork } from "../../packages/core/src/links/memory-wire";
+import { folderBytes } from "../local-model";
+
+if (process.env.GITHUB_ACTIONS !== "true") { console.error("local-model-e2e: runs on a GitHub runner only"); process.exit(2); }
+const dir = resolve(process.argv[2] ?? "");
+const withProvider = process.argv.includes("--provider");
+if (!existsSync(join(dir, "local-model.json"))) { console.error(`local-model-e2e: no staged local model at ${dir}`); process.exit(2); }
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-local-e2e-")));
+const home = join(root, "Studio"), userHome = join(root, "sam");
+mkdirSync(home); mkdirSync(join(userHome, "notes"), { recursive: true });
+writeFileSync(join(userHome, "notes", "shopping.txt"), "milk\neggs\nbread\ncoffee\n");
+process.env.HOME = userHome;
+process.env.USERPROFILE = userHome;
+const secrets = new FileSecretStore(join(root, "secrets.json"));
+const OWN = "anthropic/claude-opus-5-5";
+if (withProvider) {
+  await secrets.set("anthropic:default", "dummy-key-no-service-knows");
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: OWN } }));
+}
+
+const net = new MemoryNetwork();
+const daemon = await startDaemon({
+  home, localModelDir: dir, secrets, appPeer: "none",
+  links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
+  parts: { userHome },
+});
+await daemon.mossParts.ready;
+
+const decoder = new LineDecoder();
+const pending = new Map<number, (m: { result?: any; error?: { message: string } }) => void>();
+const events: { at: number; event: any }[] = [];
+let next = 1;
+const socket = await Bun.connect({ unix: daemon.socketPath, socket: {
+  data(_s, chunk) {
+    for (const l of decoder.push(chunk)) {
+      const m = JSON.parse(l);
+      if (typeof m.id === "number" && m.method === undefined) { pending.get(m.id)?.(m); pending.delete(m.id); }
+      else if (m.method === "app.ping") writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} }));
+      else events.push({ at: performance.now(), event: m.params?.event ?? m.params });
+    }
+  },
+  drain() { writer.onDrain(); },
+} });
+const writer = new ConnWriter(socket as unknown as WritableSocket);
+const request = async (method: string, params?: unknown): Promise<any> => {
+  const id = next++;
+  writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
+  const m = await new Promise<{ result?: any; error?: { message: string } }>((r) => pending.set(id, r));
+  if (m.error !== undefined) throw new Error(`${method}: ${m.error.message}`);
+  return m.result;
+};
+await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "local-model-e2e", features: [] });
+
+const failures: string[] = [];
+const check = (what: string, ok: boolean, saw?: unknown): void => { console.log(`${ok ? "ok   " : "FAIL "} ${what}${ok ? "" : `: ${JSON.stringify(saw)?.slice(0, 400)}`}`); if (!ok) failures.push(what); };
+
+interface Said { text: string; tools: string[]; notes: string[]; firstMs: number; ms: number; error?: string }
+/** One message, and all that came of it, as the app's events tell it. */
+async function say(session: string, text: string, images?: { n: number; path: string }[]): Promise<Said> {
+  const from = events.length, at = performance.now();
+  await request("session.send", { id: session, message: { text, clientMessageId: crypto.randomUUID(), ...(images === undefined ? {} : { images }) } });
+  const mine = () => events.slice(from).filter((e) => e.event?.sessionId === session);
+  const until = Date.now() + 240_000;
+  while (Date.now() < until && !mine().some((e) => e.event.type === "turn_completed")) await Bun.sleep(20);
+  const all = mine();
+  const first = all.find((e) => e.event.type === "assistant_delta" || e.event.type === "assistant_message" || e.event.type === "tool_call");
+  const error = all.find((e) => e.event.type === "agent_error")?.event.message as string | undefined;
+  const out: Said = {
+    text: all.filter((e) => e.event.type === "assistant_message").map((e) => e.event.text).join("\n"),
+    tools: all.filter((e) => e.event.type === "tool_call").map((e) => e.event.name),
+    notes: all.filter((e) => e.event.type === "continuity_warning" && e.event.warning === "local_model").map((e) => e.event.text),
+    firstMs: Math.round((first?.at ?? performance.now()) - at), ms: Math.round(performance.now() - at),
+    ...(error === undefined ? {} : { error }),
+  };
+  console.log(`     > ${text}\n     < [${out.firstMs} ms, ${out.ms} ms] ${out.tools.length > 0 ? `(${out.tools.join(", ")}) ` : ""}${out.text.replaceAll("\n", " ").slice(0, 300)}${error === undefined ? "" : ` ERROR ${error}`}`);
+  return out;
+}
+/** The engine's process memory now, in MB. */
+function engineMemory(): number | undefined {
+  if (process.platform === "win32") {
+    const r = spawnSync("powershell", ["-NoProfile", "-Command", "(Get-Process llama-server -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum"], { encoding: "utf8" });
+    return Number(r.stdout) > 0 ? Math.round(Number(r.stdout) / 1_048_576) : undefined;
+  }
+  const r = spawnSync("ps", ["-axo", "rss=,comm="], { encoding: "utf8" });
+  const line = r.stdout.split("\n").filter((l) => l.includes("llama-server"));
+  return line.length === 0 ? undefined : Math.round(line.reduce((n, l) => n + Number(l.trim().split(/\s+/)[0]), 0) / 1024);
+}
+
+try {
+  const state = await request("setup.state", {});
+  const model = state.localModel as { model: string; name: string } | undefined;
+  check("the engine says this computer has a local model", model !== undefined, state);
+  check(withProvider ? "the person's default model is theirs" : "nothing is set up", withProvider ? state.default?.model === OWN : state.ready === false && state.default === undefined, state);
+  const { bots } = await request("bot.list", {});
+  const bot = bots[0].mainSession as string;
+  await request("session.attach", { id: bot });
+
+  const cold = await say(bot, "Hello! Who are you, in one sentence?");
+  check("a bot answers", cold.text.length > 0 && cold.error === undefined, cold);
+  const fact = await say(bot, "What is the capital of Australia? One word.");
+  check("a fact", /canberra/i.test(fact.text), fact);
+  const read = await say(bot, `What is on my shopping list? It is in ${join(userHome, "notes", "shopping.txt")}`);
+  check("reads a file and says what is in it", read.tools.includes("Read") && /milk/i.test(read.text) && /coffee/i.test(read.text), read);
+  const thread = await say(bot, "How many things were on that list?");
+  check("follows the conversation", /\b(4|four)\b/i.test(thread.text), thread);
+  const picture = readFileSync(join(import.meta.dir, "..", "..", "packages", "core", "test", "local-model", "note.png"));
+  const { path } = await request("session.stageImage", { id: bot, mediaType: "image/png", dataBase64: picture.toString("base64") });
+  const seen = await say(bot, "What does the note in this picture say?", [{ n: 1, path }]);
+  check("reads a short text in a picture", /thursday/i.test(seen.text), seen);
+  const memoryMb = engineMemory();
+
+  const code = await request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/notes", prompt: "List the files in this folder." }).then((r) => r.session as string, (err: Error) => err);
+  let agent: Said | undefined;
+  if (typeof code === "string") {
+    await request("session.attach", { id: code });
+    const until = Date.now() + 240_000;
+    const done = async () => (await request("session.history", { id: code, limit: 200 })).events as { type: string; text?: string }[];
+    while (Date.now() < until && !(await done()).some((e) => e.type === "turn_completed")) await Bun.sleep(200);
+    const all = await done();
+    const text = all.filter((e) => e.type === "assistant_message").map((e) => e.text).join("\n");
+    console.log(`     MOSS's agent: ${text.replaceAll("\n", " ").slice(0, 300)}`);
+    check("MOSS's agent answers in a folder", /shopping/i.test(text), all.map((e) => e.type));
+    if (withProvider) check("and says the local model did", all.some((e) => e.type === "continuity_warning"), all.map((e) => e.type));
+  } else check("MOSS's agent starts", false, code.message);
+
+  const notes = [cold, fact, read, thread, seen].map((s) => s.notes.length);
+  check(withProvider ? "each turn without a connection says the local model answered" : "nothing is said about a connection", notes.every((n) => n === (withProvider ? 1 : 0)), notes);
+  const kept = existsSync(join(home, "settings.json")) ? (JSON.parse(readFileSync(join(home, "settings.json"), "utf8")) as { provider?: { model?: string } }).provider?.model : undefined;
+  check("the settings name the person's choice and no other", kept === (withProvider ? OWN : undefined), kept);
+  const listed = (await request("models.list", {})).default as string | undefined;
+  check("the default shown", listed === (withProvider ? OWN : model?.model), listed);
+  console.log(JSON.stringify({
+    model: model?.model, provider: withProvider, target: `${process.platform}-${process.arch}`, processors: cpus().length, totalGb: Math.round(totalmem() / 2 ** 30),
+    coldFirstMs: cold.firstMs, nextFirstMs: fact.firstMs, readFileMs: read.ms, pictureFirstMs: seen.firstMs, engineMemoryMb: memoryMb, stagedMb: Math.round(folderBytes(dir) / 1_048_576), failures,
+  }));
+} catch (err) {
+  failures.push(err instanceof Error ? err.stack ?? err.message : String(err));
+  console.error(failures.at(-1));
+} finally {
+  socket.end();
+  await daemon.stop();
+  check("nothing of the engine is left running", engineMemory() === undefined, engineMemory());
+  rmSync(root, { recursive: true, force: true });
+}
+process.exit(failures.length === 0 ? 0 : 1);
