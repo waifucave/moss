@@ -108,7 +108,7 @@ private fun joins(before: PieceKind, kind: PieceKind) = before == PieceKind.Head
  * whole. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
  * iPhone's `Markdown.pieces` hold the same rules.
  */
-internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
+internal fun replyPieces(segments: List<MarkdownParser.Segment>, always: Boolean = false): List<ReplyPiece>? {
     val out = ArrayList<ReplyPiece>()
     val run = ArrayList<MdBlock>()
     var drawn: MarkdownParser.Segment? = null
@@ -139,8 +139,12 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiec
         }
     }
     flush()
-    return out.takeIf { o -> o.size > 1 || o.any { it is ReplyPiece.Part } }
+    return out.takeIf { o -> always || o.size > 1 || o.any { it is ReplyPiece.Part } }
 }
+
+/** How many bubbles and components a message of the bot's stands as. */
+internal fun bubblesOf(m: ChatMessage): Int =
+    if (m.role != MessageRole.bot || m.markdownOnly) 1 else maxOf(1, replyPieces(MarkdownParser.segments(m.text), always = true)?.size ?: 1)
 
 /** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */
 internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }

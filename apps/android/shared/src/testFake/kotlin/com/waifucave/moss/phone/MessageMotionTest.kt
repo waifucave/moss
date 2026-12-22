@@ -1,62 +1,222 @@
 package com.waifucave.moss.phone
 
-import com.waifucave.moss.phone.ui.StepLine
-import com.waifucave.moss.phone.ui.StepTiming
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FakeLaunch
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.AppLaunch
+import com.waifucave.moss.phone.ui.MessageMotion
+import com.waifucave.moss.phone.ui.MossApp
+import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.ThinkingLine
+import com.waifucave.moss.phone.vm.Uptime
+import java.io.File
+import kotlin.math.min
+import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
-/** Plays steps that come at their times (ms) and looks when the line asks to be looked at: every line shown, with its time. */
-internal fun playSteps(steps: List<Pair<Double, String>>, until: Double, calm: Boolean = false): List<Pair<Double, String>> {
-    val out = mutableListOf<Pair<Double, String>>()
-    var line = StepLine.begin(steps.first().second, 0.0)
-    var now = 0.0
-    while (now <= until) {
-        val r = line.look(now, steps.last { it.first <= now }.second, calm)
-        line = r.line
-        if (out.lastOrNull()?.second != r.shown) out.add(now to r.shown)
-        val arrives = steps.firstOrNull { it.first > now }?.first ?: Double.POSITIVE_INFINITY
-        now = minOf(now + (r.next ?: Double.POSITIVE_INFINITY), arrives)
+/**
+ * How a bot's messages move and what its thinking bubble says, on a clock of its own; the desktop's `message-motion.test.ts` and the
+ * iPhone's `MessageMotionTests.swift` hold the same rows. The owner's values are not held by a row: they change in one place.
+ */
+class MessageMotionTest {
+    /** How far past its place a bubble swings, as a part of the way it had to go. */
+    private fun swing(between: Int) = (0..2000).minOf { MessageMotion.springAt(it / 1000.0, MessageMotion.near(between)) }.let { -min(it, 0.0) }
+
+    @Test fun theSwingFallsEvenlyWithTheDistance() {
+        val reach = MessageMotion.REACH.toInt()
+        val swings = (0..reach + 2).map(::swing)
+        assertTrue(swings[0] > 0)
+        for (i in 0 until reach) assertEquals("$i", swings[0] / reach, swings[i] - swings[i + 1], swings[0] * .02)
+        for (i in reach..reach + 2) assertEquals("from there on they only glide", 0.0, swings[i], 1e-4)
+        assertEquals(1 - MessageMotion.BOUNCE, MessageMotion.damping(1.0), 1e-9)
+        for (i in 0..reach) assertTrue("over by then", kotlin.math.abs(MessageMotion.springAt(MessageMotion.OVER, MessageMotion.near(i))) < .01)
     }
-    return out
+
+    /** Plays what a bot does at its times (no words: a message came) and looks when the line asks to be looked at. */
+    private fun play(vararg does: Pair<Long, String?>, until: Long = 10_000): List<Pair<Long, String?>> {
+        val line = ThinkingLine()
+        val out = ArrayList<Pair<Long, String?>>()
+        val rest = does.toMutableList()
+        var now = 0L
+        while (now <= until) {
+            var next = line.look(now)
+            while (rest.isNotEmpty() && rest[0].first <= now) next = rest.removeAt(0).second.let { if (it == null) line.said(now) else line.step(it, now) }
+            if (out.isEmpty() || out.last().second != line.shown) out.add(now to line.shown)
+            now = min(next?.let { now + it } ?: Long.MAX_VALUE, rest.firstOrNull()?.first ?: Long.MAX_VALUE)
+        }
+        return out
+    }
+
+    @Test fun aStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
+        assertEquals(listOf(0L to "Thinking", ThinkingLine.READS to "Starting OpenCode"),
+            play(0L to "Thinking", 200L to "Reading a page", 400L to "Looking for files", 600L to "Starting OpenCode"))
+        assertEquals(3000L to "Reading a page", play(0L to "Thinking", 3000L to "Reading a page")[1])
+    }
+
+    @Test fun aMessageTakesTheBubbleAtOnceAndTheNextOneComesOnlyWhenNothingDoes() {
+        assertEquals(listOf(0L to "Thinking", 100L to null, 100 + ThinkingLine.SOON to "Checking the cooking time"),
+            play(0L to "Thinking", 100L to null, 110L to "Checking the cooking time"))
+        assertEquals(listOf("Thinking", null, "Thinking"), play(0L to "Thinking", 1000L to null, 1400L to null, 1800L to null).map { it.second })
+    }
+
+    @Test fun nothingIsDueWhileItStandsAndNoneOnceTheBotAnswered() {
+        val line = ThinkingLine()
+        assertNull(line.step("Thinking", 0))
+        assertNull(line.look(60_000))
+        line.step(null, 60_001)
+        assertNull(line.shown)
+        assertNull(line.look(90_000))
+    }
 }
 
-/** A chat with Cook, as the engine says its steps. */
-internal val cookSteps = listOf(0.0 to "Thinking", 1700.0 to "Listing OpenCode's models", 5000.0 to "Starting OpenCode")
+/** What the open conversation makes of an answer that comes bubble by bubble. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ComingAnswerTest {
+    private val s = SampleData.bots.first().mainSession
+    private fun alpha() = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first()), FakeEngineClient(FakeEngineClient.Scenario.quiet))
 
-/** The written line of a bot's steps on a clock of its own; the desktop's `step-line.test.ts` holds the same rows. */
-class StepLineTest {
-    private fun whole(shown: List<Pair<Double, String>>, steps: List<Pair<Double, String>>) = shown.map { it.second }.filter { s -> steps.any { it.second == s } }
-
-    @Test fun eachStepIsWrittenStandsIsDeletedAndTheNextIsWritten() {
-        val r = playSteps(cookSteps, 9000.0)
-        assertEquals(cookSteps.map { it.second }, whole(r, cookSteps))
-        assertTrue(r.all { (_, shown) -> cookSteps.any { it.second.startsWith(shown) } })
-        assertEquals("the line is empty at its start and between two steps", 3, r.count { it.second.isEmpty() })
+    @Test fun anAnswerComesBubbleByBubbleAndWhatStandsStaysTheSameRow() = runTest {
+        val model = alpha()
+        model.apply(EngineEvent.StatusLine(s, "Alpha is thinking"))
+        model.apply(EngineEvent.ReplyBubble(s, "Cut off before it began.", false))
+        assertTrue(model.messages.isEmpty())
+        model.apply(EngineEvent.ReplyBubble(s, "Egg fried rice.\n\n", true))
+        assertNull("the thinking bubble is the message", model.stepLine)
+        assertEquals("Thinking", model.messages.last().became)
+        val row = model.messages.last().rowId
+        model.apply(EngineEvent.TurnStep(s, "Writing"))
+        model.apply(EngineEvent.ReplyBubble(s, "Beat two eggs.\n\n", false))
+        model.apply(EngineEvent.ReplyBubble("another", "Not here.", false))
+        assertEquals(listOf("Egg fried rice.\n\nBeat two eggs.\n\n"), model.messages.map { it.text })
+        assertEquals(1, model.messages.last().stood)
+        assertNull("it came soon enough: no thinking bubble between them", model.messages.last().became)
+        model.apply(EngineEvent.Message(s, ChatMessage("a1", MessageRole.bot, "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?", 5)))
+        assertEquals(listOf("a1"), model.messages.map { it.id })
+        assertEquals(row, model.messages.last().rowId)
+        assertEquals(2, model.messages.last().stood)
+        assertFalse(model.messages.last().coming)
+        // A turn that ended without its answer: the next one's bubbles begin anew.
+        model.apply(EngineEvent.ReplyBubble(s, "Half.\n\n", true))
+        model.apply(EngineEvent.StatusLine(s, null))
+        model.apply(EngineEvent.StatusLine(s, "Alpha is thinking"))
+        model.apply(EngineEvent.ReplyBubble(s, "Whole.\n\n", true))
+        assertEquals("Whole.\n\n", model.messages.last().text)
+        assertEquals(2, model.messages.size)
     }
 
-    @Test fun thirtyChangesASecondAtMostAndNothingIsDueWhileALineStands() {
-        val r = playSteps(listOf(0.0 to "Thinking", 3000.0 to "Checking the environments"), 6000.0)
-        r.zipWithNext { a, b -> assertTrue(b.first - a.first >= StepTiming.FRAME - .001) }
-        assertNull(StepLine.standing("Thinking", 0.0).look(60_000.0, "Thinking").next)
+    @Test fun bubblesThatWereThereStand() = runTest {
+        val model = alpha()
+        model.apply(EngineEvent.ReplyBubble(s, "One.\n\nTwo.\n\n", true))
+        assertNull(model.messages.last().cameAt)
+        model.apply(EngineEvent.ReplyBubble(s, "Three.\n\n", false))
+        assertNotNull(model.messages.last().cameAt)
+        assertEquals(2, model.messages.last().stood)
     }
 
-    @Test fun aFinishedLineStandsAtLeastItsHold() {
-        val r = playSteps(listOf(0.0 to "Thinking", 50.0 to "Searching the web"), 3000.0)
-        val at = r.indexOfFirst { it.second == "Thinking" }
-        assertTrue(r[at + 1].first - r[at].first >= StepTiming.HOLD)
+    @Test fun onlyThePersonsOwnMessageFromHereComesOutOfTheField() = runTest {
+        val model = alpha()
+        model.draft = "Yes, a spring onion"
+        assertTrue(model.send())
+        model.apply(EngineEvent.Message(s, ChatMessage("u1", MessageRole.user, "Yes, a spring onion", 5)))
+        model.apply(EngineEvent.Message(s, ChatMessage("u2", MessageRole.user, "And rice", 6, device = "Laptop")))
+        assertEquals(listOf(true, false), model.messages.map { it.sent })
     }
 
-    @Test fun ofFiveStepsWithinASecondTheLastIsShown() {
-        val steps = listOf(0.0 to "Thinking", 200.0 to "Reading a page", 400.0 to "Looking for files", 600.0 to "Running commands", 700.0 to "Starting OpenCode")
-        assertEquals(listOf("Thinking", "Starting OpenCode"), whole(playSteps(steps, 4000.0), steps))
+    @Test fun aCodingSessionStaysAsItIs() = runTest {
+        val session = SampleData.sessions.first()
+        val model = ConversationModel(ConversationModel.Source.OfSession(session), FakeEngineClient(FakeEngineClient.Scenario.quiet))
+        model.apply(EngineEvent.StatusLine(session.id, "Working"))
+        assertNull(model.stepLine)
+        model.apply(EngineEvent.Message(session.id, ChatMessage("a1", MessageRole.agent, "Done.", 5)))
+        model.apply(EngineEvent.Message(session.id, ChatMessage("u1", MessageRole.user, "Thanks", 6)))
+        assertTrue(model.messages.all { it.cameAt == null && !it.sent && it.became == null })
+    }
+}
+
+/**
+ * The page the owner chose the motion on, played in the app: a message sent, two steps, an answer in three bubbles. Its frames, 30 a
+ * second, stand on one sheet (`moss-motion-film-light.png`, ten in a row) beside the pictures; the rows hold what a still can tell.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class MessageMotionFilm(private val dark: Boolean) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{index}")
+        fun looks(): List<Array<Any>> = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+        private const val ROW = 10
+        private const val WIDE = 206
+        private const val HIGH = 457
     }
 
-    @Test fun aStepThatComesWhileAnotherIsDeletedIsTheNextOneWritten() {
-        val steps = listOf(0.0 to "Checking the environments", 2000.0 to "Reading a page", 2100.0 to "Starting OpenCode")
-        assertEquals(listOf("Checking the environments", "Starting OpenCode"), whole(playSteps(steps, 5000.0), steps))
-    }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val clock = Uptime.now
+    @Before fun ownClock() { Uptime.now = { compose.mainClock.currentTime } }
+    @After fun clockBack() { Uptime.now = clock }
 
-    @Test fun withReducedMotionTheWordsChangeWhole() {
-        assertEquals(listOf("Thinking", "Starting OpenCode"), playSteps(listOf(0.0 to "Thinking", 2000.0 to "Starting OpenCode"), 4000.0, calm = true).map { it.second })
+    @Test fun film() {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(AppLaunch.Screen.conversation, scenario = FakeEngineClient.Scenario.quiet, openID = "alpha")
+        val c = launch.client()
+        val s = "s_alpha"
+        val talk = listOf(MessageRole.user to "What can I cook with eggs and rice?",
+            MessageRole.bot to "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?",
+            MessageRole.user to "No need, I have everything", MessageRole.bot to "Perfect. Do you want something green in it?")
+        val now = System.currentTimeMillis()
+        c.setConversation(s, (0 until 3).flatMap { round -> talk.mapIndexed { i, (who, words) -> ChatMessage("$s#${round * 4 + i + 1}", who, words, now - 60_000 + round * 4_000 + i * 1_000) } })
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(dark, 1f) { MossApp(c, launch.launch, dark) } }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(1_000)
+        val frames = ArrayList<Bitmap>()
+        fun play(ms: Int, first: () -> Unit) {
+            compose.runOnUiThread(first)
+            repeat(ms / 33) {
+                compose.mainClock.advanceTimeBy(33)
+                val whole = compose.onRoot().captureToImage().asAndroidBitmap()
+                frames.add(Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+            }
+        }
+        val said = listOf("Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?")
+        play(200) { }
+        play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
+        play(900) { c.startTurn(s) }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        play(1_500) { c.step(s, "Looking at what goes with it") }
+        play(300) { c.bubble(s, said[0] + "\n\n", first = true); c.step(s, "Checking the cooking time") }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        play(1_900) { }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        play(420) { c.bubble(s, said[1] + "\n\n") }
+        play(1_200) { c.finishTurn(s, said.joinToString("\n\n")) }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        compose.onNodeWithText(said[2]).assertIsDisplayed()
+        val sheet = Bitmap.createBitmap(ROW * WIDE, (frames.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        frames.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * WIDE).toFloat(), (i / ROW * HIGH).toFloat(), null) }
+        val out = File("build/outputs/roborazzi").apply { mkdirs() }
+        File(out, "moss-motion-film-${if (dark) "dark" else "light"}.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

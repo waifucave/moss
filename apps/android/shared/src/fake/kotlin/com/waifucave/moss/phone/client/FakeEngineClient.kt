@@ -958,6 +958,9 @@ class FakeEngineClient(
     /** What a bot is doing right now; `null` once it answered. */
     fun step(session: String, text: String?) = emit(EngineEvent.TurnStep(session, text))
 
+    /** The next whole bubbles of the answer it is writing. */
+    fun bubble(session: String, text: String, first: Boolean = false) = emit(EngineEvent.ReplyBubble(session, text, first))
+
     /** A reply in the middle of a turn, which goes on. */
     fun reply(session: String, text: String) {
         val m = ChatMessage("reply-${conversations[session]?.size ?: 0}", MessageRole.bot, text, clock())
