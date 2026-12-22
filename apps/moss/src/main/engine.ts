@@ -9,7 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
-import { pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
@@ -398,7 +398,7 @@ export class MossEngine {
   private summaries = new Map<string, BotSummary>();
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -541,7 +541,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -999,11 +999,15 @@ export class MossEngine {
     if (set.size > 512) set.delete(set.values().next().value!);
   }
 
+  /** The icons of the apps cards ask about, from the environment whose card it is (`settings.icon`). */
+  readonly appIcons = new AccessIcons(async (computer, id) => (await this.ask<{ png?: unknown }>("settings.icon", { computer, id }))?.png);
+
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
+    this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
     // Placement can arrive before card_requested. The snapshot deliberately
     // skips event-owned placements, so finish the notification decision here.
     const place = this.placements.get(c.id);

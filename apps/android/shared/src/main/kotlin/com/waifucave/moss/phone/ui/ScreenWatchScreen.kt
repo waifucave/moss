@@ -1,9 +1,15 @@
 package com.waifucave.moss.phone.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -19,15 +26,22 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedIconToggleButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -48,8 +62,13 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -61,11 +80,15 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
@@ -74,7 +97,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -106,7 +131,7 @@ fun ScreenFlow(client: EngineClient, computerName: String, openDisplay: Long? = 
     val open = watching
     if (open != null) {
         BackHandler { watching = null }
-        ScreenWatchScreen(open, computerName) { watching = null }
+        ScreenWatchScreen(open, computerName, displays.displays, onShow = { next -> watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch) } }) { watching = null }
     } else {
         ScreenDisplaysScreen(displays, computerName, onOpen = { watching = displays.watchModel(it) }, onBack = onBack)
     }
@@ -166,11 +191,14 @@ internal fun ScreenHeader(title: String, onBack: () -> Unit) {
     }
 }
 
-/** The live view of one display of the person's computer, with the person's touches and keys going to it. */
+/**
+ * The live view of a display of the person's computer, with the person's touches and keys going to it: upright with its controls below, and on its side with
+ * the picture over the whole phone. [displays] are all the computer's displays, and [onShow] shows another one in the same place.
+ */
 @Composable
-fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, onDone: () -> Unit) {
-    val c = MossTheme.colors
+fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: List<ComputerDisplay> = emptyList(), onShow: (ComputerDisplay) -> Unit = {}, onDone: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
+    val c = MossTheme.colors
     DisposableEffect(model) {
         model.start()
         // Leaving the screen lets go of every button and key held, then stops the watch.
@@ -179,32 +207,153 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, onDone: () 
             model.video.release()
         }
     }
-    Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-        ScreenHeader(computerName, onDone)
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (model.relayed) {
-                Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
+    val activity = LocalContext.current.activity()
+    // Leaving the page leaves the phone as the person holds it.
+    DisposableEffect(activity) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.background)) {
+        val wide = maxWidth > maxHeight + 80.dp
+        // Turns the page itself, for a phone whose rotation is locked.
+        val turn = { activity?.requestedOrientation = if (wide) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+        WholePhone(wide)
+        // The picture keeps its place in the page when the phone is turned, so its surface and the keyboard stay.
+        val scale = remember(model) { mutableDoubleStateOf(1.0) }
+        val room = remember(model) { movableContentOf<Boolean, Color, () -> Unit> { keys, ground, onWork -> ScreenRoom(model, computerName, keys, ground, onWork) { scale.doubleValue = it } } }
+        val display = model.display.size
+        if (wide) MossTheme(dark = true) {
+            // The buttons that lie over the picture's edge are there.
+            var over by remember { mutableStateOf(true) }
+            val d = LocalDensity.current
+            val cut = WindowInsets.displayCutout
+            val side = with(d) {
+                ScreenSide.of(Dim(maxWidth.value.toDouble(), maxHeight.value.toDouble()), cut.getLeft(d, LayoutDirection.Ltr).toDp().value.toDouble(), cut.getRight(d, LayoutDirection.Ltr).toDp().value.toDouble(), display)
             }
-            model.computerNotice?.let {
-                Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
-            }
-            val d = model.display
-            val aspect = if (d.width > 0 && d.height > 0) (d.width / d.height).toFloat() else 16f / 10f
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.aspectRatio(aspect).clip(RoundedCornerShape(8.dp)).background(Color.Black).testTag("screen-picture"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ScreenPictureArea(model, computerName)
-                    ScreenCursor(model)
-                    ScreenTouchSurface(model.canControl, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
+            val column: @Composable (Modifier) -> Unit = { at ->
+                Column(at.fillMaxHeight(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    RoundButton(MossIcon.Close.vector, "Done", onClick = onDone)
                     if (model.canControl) {
-                        if (typing) SoftKeys(model) else HardwareKeys(model)
+                        KeyboardButton(typing) { typing = it }
+                        // While he types only what the little height needs.
+                        if (!typing) ScreenButtons(model, displays, onShow, turn)
                     }
                 }
             }
-            ScreenStatus(model)
-            ScreenControls(model, typing) { typing = it }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        if (side.beside && side.onLeft) column(Modifier.width(side.left.dp)) else Spacer(Modifier.width(side.left.dp))
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            room(typing, Color.Black) { over = false }
+                            if (!side.beside) {
+                                val edge = if (side.onLeft) Alignment.CenterStart else Alignment.CenterEnd
+                                androidx.compose.animation.AnimatedVisibility(over, Modifier.align(edge), enter = fadeIn(), exit = fadeOut()) { column(Modifier.padding(8.dp)) }
+                                if (!over) EdgeTap(Modifier.align(edge)) { over = true }
+                            }
+                            Column(Modifier.align(Alignment.BottomCenter).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (model.state != ScreenWatchModel.State.Live) ScreenStatus(model)
+                                ScreenNote(model)
+                            }
+                        }
+                        if (side.beside && !side.onLeft) column(Modifier.width(side.right.dp)) else Spacer(Modifier.width(side.right.dp))
+                    }
+                    if (model.canControl && typing) ScreenKeyRow(model)
+                }
+            }
+        } else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            ScreenHeader(computerName, onDone)
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (model.relayed) {
+                    Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
+                }
+                model.computerNotice?.let {
+                    Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
+                }
+                // The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().pictureHeight(display) { scale.doubleValue }.clip(RoundedCornerShape(8.dp))) { room(typing, Color.Transparent) {} }
+                ScreenStatus(model)
+                if (model.canControl) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        KeyboardButton(typing) { typing = it }
+                        ScreenButtons(model, displays, onShow, turn)
+                    }
+                    if (!typing) ScreenHelp(model)
+                }
+                ScreenNote(model)
+            }
+            if (model.canControl && typing) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { ScreenKeyRow(model) }
+        }
+    }
+}
+
+/** As high as the display's shape makes it at this width, times how much larger the person made it, and never higher than there is room. */
+private fun Modifier.pictureHeight(display: Dim, scale: () -> Double) = layout { measurable, c ->
+    val wanted = if (display.width > 0) c.maxWidth * display.height / display.width * scale() else c.maxHeight.toDouble()
+    val high = min(c.maxHeight.toDouble(), max(1.0, wanted)).roundToInt()
+    val p = measurable.measure(Constraints.fixed(c.maxWidth, high))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/** Where the buttons were: a tap at the edge brings them back. */
+@Composable
+private fun EdgeTap(modifier: Modifier, onTap: () -> Unit) {
+    Box(
+        modifier.fillMaxHeight().width(16.dp).clickable(interactionSource = null, indication = null, onClickLabel = null, onClick = onTap)
+            .testTag("screen-edge").semantics { contentDescription = "Show the buttons" },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(4.dp, 40.dp).background(Color.White.copy(alpha = 0.45f), CircleShape)) }
+}
+
+// The phone on its side
+
+private tailrec fun Context.activity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
+
+/** On its side the picture has the whole phone: the bars go away and come back with a swipe from the edge. */
+@Composable
+private fun WholePhone(on: Boolean) {
+    val view = LocalView.current
+    val window = LocalContext.current.activity()?.window ?: return
+    DisposableEffect(on, window) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        if (on) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (on) bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+// The picture
+
+/**
+ * The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too; [onWork] hears of each,
+ * and [onScale] of how much larger the picture is than it fits.
+ */
+@Composable
+private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean, ground: Color, onWork: () -> Unit, onScale: (Double) -> Unit) {
+    var zoom by remember { mutableStateOf(ScreenZoom()) }
+    val margin = with(LocalDensity.current) { 80.dp.toPx() }.toDouble()
+    val display = model.display.size
+    Box(Modifier.fillMaxSize().clipToBounds().background(ground).onSizeChanged { zoom = zoom.lay(Dim(it.width.toDouble(), it.height.toDouble()), display) }) {
+        Box(
+            Modifier.layout { measurable, room ->
+                val picture = measurable.measure(Constraints.fixed(max(1, zoom.size.width.roundToInt()), max(1, zoom.size.height.roundToInt())))
+                layout(room.maxWidth, room.maxHeight) { picture.place(zoom.origin.x.roundToInt(), zoom.origin.y.roundToInt()) }
+            }.background(Color.Black).testTag("screen-picture"),
+            contentAlignment = Alignment.Center,
+        ) {
+            ScreenPictureArea(model, computerName)
+            ScreenCursor(model)
+        }
+        ScreenTouchSurface(model.canControl, model.framesShown > 0, Modifier.fillMaxSize().testTag("screen-touches"), { factor, at, by ->
+            onWork()
+            zoom = zoom.pinch(factor, at, by)
+            onScale(zoom.scale)
+        }) { g, _ ->
+            onWork()
+            model.handle(zoom.onPicture(g), zoom.size)
+            if (!model.directTouch) zoom = zoom.follow(model.pointer.position, display, margin)
+        }
+        if (model.canControl) {
+            if (typing) SoftKeys(model) else HardwareKeys(model)
         }
     }
 }
@@ -261,12 +410,15 @@ private fun ScreenSurface(model: ScreenWatchModel) {
     )
 }
 
+/** The least a point of the pointer's picture is on the phone, in dp: an arrow then stands about 14 dp high. */
+private const val POINTER_LEAST = 0.75
+
 /** The computer's pointer, drawn from its shape at its hotspot, scaled with the picture. */
 @Composable
 private fun ScreenCursor(model: ScreenWatchModel) {
     Canvas(Modifier.fillMaxSize()) {
         val image = model.cursorShape?.image ?: return@Canvas
-        val f = model.cursorFrame(Dim(size.width.toDouble(), size.height.toDouble())) ?: return@Canvas
+        val f = model.cursorFrame(Dim(size.width.toDouble(), size.height.toDouble()), POINTER_LEAST * density) ?: return@Canvas
         drawImage(
             image,
             dstOffset = IntOffset(f.left.roundToInt(), f.top.roundToInt()),
@@ -300,81 +452,118 @@ private fun ScreenEnded(model: ScreenWatchModel, words: String) {
     }
 }
 
-/** Direct touch, the keyboard and, over it, the keys a software keyboard lacks; a plain line says what the touches do. */
 @Composable
-private fun ScreenControls(model: ScreenWatchModel, typing: Boolean, setTyping: (Boolean) -> Unit) {
+private fun ScreenNote(model: ScreenWatchModel) {
+    model.controlNote?.let { Text(it, style = MossType.footnote, color = MossTheme.colors.secondary, textAlign = TextAlign.Center) }
+}
+
+/** What the touches do, in a plain line. */
+@Composable
+private fun ScreenHelp(model: ScreenWatchModel) {
+    Text(
+        if (model.directTouch) "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom."
+        else "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag.",
+        style = MossType.footnote, color = MossTheme.colors.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun KeyboardButton(typing: Boolean, setTyping: (Boolean) -> Unit) {
+    Box(Modifier.testTag("screen-keyboard")) { RoundButton((if (typing) MossIcon.HideKeyboard else MossIcon.Keyboard).vector, if (typing) "Hide keyboard" else "Keyboard") { setTyping(!typing) } }
+}
+
+/** Turning, the computer's other displays, and direct touch. */
+@Composable
+private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDisplay>, onShow: (ComputerDisplay) -> Unit, turn: () -> Unit) {
     val c = MossTheme.colors
-    if (model.canControl) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Direct touch", style = MossType.body, color = c.text)
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = model.directTouch, onCheckedChange = { model.useDirectTouch(it) },
-                    modifier = Modifier.testTag("screen-direct-touch").semantics { contentDescription = "Direct touch" },
-                )
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(onClick = { setTyping(!typing) }, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-keyboard")) {
-                    Text(if (typing) "Hide keyboard" else "Keyboard", color = c.text)
-                }
-            }
-            if (typing) {
-                // Hardware arrows always point in their physical directions.
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (k in ScreenKeys.Soft.entries) {
-                            val symbol = when (k) {
-                                ScreenKeys.Soft.escape, ScreenKeys.Soft.tab -> null
-                                ScreenKeys.Soft.left -> MossIcon.ArrowLeft
-                                ScreenKeys.Soft.up -> MossIcon.ArrowUp
-                                ScreenKeys.Soft.down -> MossIcon.ArrowDown
-                                ScreenKeys.Soft.right -> MossIcon.ArrowRight
-                            }
-                            OutlinedButton(
-                                onClick = { model.press(k) },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = k.accessibilityName },
-                                contentPadding = PaddingValues(horizontal = 4.dp),
-                            ) {
-                                if (symbol == null) Text(k.label, color = c.text)
-                                else Icon(symbol.vector, null, modifier = Modifier.size(18.dp), tint = c.text)
-                            }
-                        }
-                    }
-                }
-            }
-            Text(
-                if (model.directTouch) "Touch where you want to click. Drag with two fingers to scroll."
-                else "Drag to move the pointer, tap to click, tap with two fingers to right-click, drag with two fingers to scroll. Hold, then drag, to drag.",
-                style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+    var choosing by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    RoundButton(MossIcon.RotateDevice.vector, "Turn the picture", onClick = turn)
+    if (displays.size > 1) Box {
+        RoundButton(MossIcon.Monitor.vector, "Display") { choosing = true }
+        DropdownMenu(choosing, { choosing = false }) {
+            for (d in displays) DropdownMenuItem(
+                text = { Text("${d.name}, ${d.sizeText}", style = MossType.body, color = c.text) },
+                trailingIcon = { RadioButton(selected = d.id == model.display.id, onClick = null) },
+                onClick = { choosing = false; if (d.id != model.display.id) onShow(d) },
+                modifier = Modifier.testTag("screen-show-${d.id}"),
             )
         }
     }
-    model.controlNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+    Box {
+        RoundButton(MossIcon.More.vector, "More") { more = true }
+        DropdownMenu(more, { more = false }) {
+            DropdownMenuItem(
+                text = { Text("Direct touch", style = MossType.body, color = c.text) },
+                trailingIcon = { Checkbox(checked = model.directTouch, onCheckedChange = null) },
+                onClick = { model.useDirectTouch(!model.directTouch); more = false },
+                modifier = Modifier.testTag("screen-direct-touch"),
+            )
+        }
+    }
+}
+
+/** The keys the phone's keyboard lacks, in one row that scrolls. A modifier is held for the next key. */
+@Composable
+private fun ScreenKeyRow(model: ScreenWatchModel) {
+    val c = MossTheme.colors
+    @Composable fun key(k: ScreenKeys.Soft) {
+        val symbol = when (k) {
+            ScreenKeys.Soft.left -> MossIcon.ArrowLeft
+            ScreenKeys.Soft.up -> MossIcon.ArrowUp
+            ScreenKeys.Soft.down -> MossIcon.ArrowDown
+            ScreenKeys.Soft.right -> MossIcon.ArrowRight
+            else -> null
+        }
+        OutlinedButton(
+            onClick = { model.press(k) }, contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = k.accessibilityName },
+        ) {
+            if (symbol == null) Text(k.label, color = c.text, maxLines = 1)
+            else Icon(symbol.vector, null, modifier = Modifier.size(18.dp), tint = c.text)
+        }
+    }
+    // Hardware arrows always point in their physical directions.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("screen-keys"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            key(ScreenKeys.Soft.escape)
+            key(ScreenKeys.Soft.tab)
+            for (m in ScreenKeys.modifiers(model.display.os)) OutlinedIconToggleButton(
+                checked = m.modifier in model.heldForNext, onCheckedChange = { model.toggle(m.modifier) },
+                colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = c.text, checkedContainerColor = c.inverse, checkedContentColor = c.onInverse),
+                border = ButtonDefaults.outlinedButtonBorder(),
+                modifier = Modifier.width(56.dp).height(48.dp).testTag("screen-key-${m.modifier.name}").semantics { contentDescription = m.name },
+            ) { Text(m.label, maxLines = 1) }
+            ScreenKeys.Soft.entries.drop(2).forEach { key(it) }
+        }
+    }
 }
 
 // Touches and the mouse
 
 private fun Offset.pt() = Pt(x.toDouble(), y.toDouble())
 
-private enum class TouchMode { Undecided, Pan, Press, Scroll }
+private enum class TouchMode { Undecided, Pan, Press, Scroll, Zoom }
 
 /**
  * The touches and the mouse over the picture, as [ScreenGesture]s in the surface's own pixels: a one-finger tap, a two-finger
  * tap, a one-finger drag, a finger held and then dragged, a two-finger drag, and a mouse's or trackpad's pointer, buttons and
  * wheel. A gesture that is cancelled (the system took the touches, the screen went) is reported as cancelled, so every button
- * held is let go. While the screen can't be driven it takes none.
+ * held is let go. While the screen can't be driven ([active]) it takes none of these. Two fingers apart or together make the picture larger or smaller while
+ * there is one ([zooms]): [onPinch] gets the factor since the last report, where, and how far both moved.
  */
 @Composable
-private fun ScreenTouchSurface(active: Boolean, modifier: Modifier, onGesture: (ScreenGesture, Dim) -> Unit) {
+private fun ScreenTouchSurface(active: Boolean, zooms: Boolean, modifier: Modifier, onPinch: (Double, Pt, Pt) -> Unit, onGesture: (ScreenGesture, Dim) -> Unit) {
     val report by rememberUpdatedState(onGesture)
+    val pinch by rememberUpdatedState(onPinch)
     Box(
         modifier
-            .pointerInput(active) { if (active) watchTouches { g, s -> report(g, s) } }
+            .pointerInput(active, zooms) { if (active || zooms) watchTouches({ factor, at, by -> if (zooms) pinch(factor, at, by) }) { g, s -> if (active) report(g, s) } }
             .pointerInput(active) { if (active) watchMouse { g, s -> report(g, s) } },
     )
 }
 
-private suspend fun PointerInputScope.watchTouches(report: (ScreenGesture, Dim) -> Unit) {
+private suspend fun PointerInputScope.watchTouches(pinch: (Double, Pt, Pt) -> Unit, report: (ScreenGesture, Dim) -> Unit) {
     val slop = viewConfiguration.touchSlop.toDouble()
     val holdMs = viewConfiguration.longPressTimeoutMillis
     fun surface() = Dim(size.width.toDouble(), size.height.toDouble())
@@ -390,6 +579,8 @@ private suspend fun PointerInputScope.watchTouches(report: (ScreenGesture, Dim) 
         var lastCentroid: Pt? = null
         var twoStart: Pt? = null
         var scrolled = false
+        var apart = 0.0
+        var lastApart = 0.0
         var twoFingers = false
         try {
             while (true) {
@@ -428,14 +619,25 @@ private suspend fun PointerInputScope.watchTouches(report: (ScreenGesture, Dim) 
                         mode = TouchMode.Scroll
                         twoFingers = true
                         val start = centroid(pressed.map { it.position })
+                        apart = distance(pressed[0].position.pt(), pressed[1].position.pt())
+                        lastApart = apart
                         twoStart = start
                         lastCentroid = start
                     } else {
                         val now = centroid(pressed.map { it.position })
                         val start = twoStart ?: now
-                        if (!scrolled && distance(now, start) > slop) scrolled = true
                         val before = lastCentroid
-                        if (scrolled && before != null) {
+                        val nowApart = distance(pressed[0].position.pt(), pressed[1].position.pt())
+                        // Which of the two it is, is decided by what passes its limit first, and stays.
+                        if (!scrolled && mode == TouchMode.Scroll && abs(nowApart - apart) > slop) {
+                            mode = TouchMode.Zoom
+                            scrolled = true
+                        } else if (!scrolled && distance(now, start) > slop) scrolled = true
+                        if (mode == TouchMode.Zoom) {
+                            if (before != null && lastApart > 0 && nowApart > 0) pinch(nowApart / lastApart, now, Pt(now.x - before.x, now.y - before.y))
+                            lastApart = nowApart
+                            lastCentroid = now
+                        } else if (scrolled && before != null) {
                             report(ScreenGesture.Scroll(now, now.x - before.x, now.y - before.y), surface())
                             lastCentroid = now
                         }

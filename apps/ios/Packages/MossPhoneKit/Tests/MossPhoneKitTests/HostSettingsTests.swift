@@ -19,7 +19,7 @@ final class HostSettingsTests: XCTestCase {
     func testTheTabsAreTheDesktopsWithPluginFieldsUnderPlugins() async {
         for app in [PhoneApp.moss, .code] {
             let (_, model) = await make(app)
-            XCTAssertEqual(model.tabs.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Private files", "Approval level", "Voice"])
+            XCTAssertEqual(model.tabs.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "OpenSky", "Private files", "Approval level", "Voice"])
             XCTAssertEqual(model.fields(ofPlugin: "weather").map { SettingsModel.nameInTab($0) }, ["Units", "Home town", "Severe weather only"])
             let ids = model.tabs.flatMap(\.entries).map(\.id)
             XCTAssertEqual(ids.count, Set(ids).count, "each setting is under one tab")

@@ -40,6 +40,11 @@ public struct AppLaunch {
             case "loading": l.scenario = .loading
             case "cardStates": l.scenario = .cardStates
             case "sendFails": l.scenario = .sendFails
+            case "startAgentOld": l.scenario = .startAgentOld
+            case "startAgent": l.scenario = .startAgent
+            case "inventedCard": l.scenario = .inventedCard
+            case "appAccess": l.scenario = .appAccess
+            case "appAccessAll": l.scenario = .appAccessAll
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
@@ -74,6 +79,7 @@ public struct AppLaunch {
         l.cycleDrawer = args.contains("-cycleDrawer")
         l.searchOpen = args.contains("-searchOpen")
         l.reconnecting = args.contains("-reconnecting")
+        l.moreOptions = args.contains("-moreOptions")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
         if let i = args.firstIndex(of: "-environmentScreen"), i + 1 < args.count { l.environmentScreen = args[i + 1] }
@@ -118,6 +124,8 @@ public struct AppLaunch {
     /// The fake's link drops once the screen is drawn and the computer doesn't answer yet: the "Reconnecting…" line stays (for
     /// its picture).
     public var reconnecting = false
+    /// A card about an app starts with its other answers shown.
+    public var moreOptions = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
@@ -185,7 +193,6 @@ public struct MossRoot: View {
     @State private var showSearch = false
     @State private var botTab: BotTab = .chat
     @State private var settingsBot: Bot?
-    @State private var metrics: [String: CGFloat] = [:]
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
@@ -298,8 +305,8 @@ public struct MossRoot: View {
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
+        SideDrawer(open: $railOpen, width: HostRail.width, ground: Theme.drawer) {
+            HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
@@ -333,13 +340,12 @@ public struct MossRoot: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
-                                SidebarButton { railOpen = true }
+                                SidebarButton(rail: true) { railOpen = true }
                             }
                         }
                     }
                 }
             }.id(host.id)
-            .onPreferenceChange(RailMetrics.self) { if !$0.isEmpty { metrics = $0 } }
         }
     }
 
@@ -410,7 +416,8 @@ public struct MossRoot: View {
                     )
                 }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id }?.name } ?? "A bot" }, onDone: { showCards = false })
+                    NeedsYouSheet(cards: cards, who: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id }?.name } ?? "A bot" },
+                                  accent: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } }.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) } }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -452,6 +459,7 @@ public struct MossRoot: View {
         }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
+        .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)
@@ -888,6 +896,7 @@ public struct MossCodeRoot: View {
         }
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
+        .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)

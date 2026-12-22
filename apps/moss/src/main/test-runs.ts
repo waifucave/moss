@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -196,7 +196,9 @@ export interface Scene {
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
   models?: "long";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
-  cards?: "three" | "long";
+  cards?: Exclude<CardSet, "default">;
+  /** Page script run in the showing card's own page (its "More options" opened), before the picture. */
+  card?: string;
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
@@ -566,6 +568,10 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
+  // The card a bot raises to start a coding agent, in the engine's words and as an older engine sent it, and a card of unknown things.
+  { name: "approval-start-old", cards: "start-old", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-start", cards: "start", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-invented", cards: "invented", go: { bot: "juniper", panel: false, strip: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
   { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
@@ -659,6 +665,12 @@ export const SCENES: readonly Scene[] = [
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
+  // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
+  { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
+  { name: "app-access-mouse", cards: "app", go: { bot: "cobalt", panel: false, strip: false } },
+  { name: "app-access-list", cards: "app", go: { page: "settings", section: "opensky", strip: false } },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
   // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
@@ -885,7 +897,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
-    if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
+    if (scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
     // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
     await win.webContents.executeJavaScript(`(() => {
       const t = document.querySelector("[data-composer] textarea");
@@ -1083,6 +1095,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
           if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
+          if (scene.card !== undefined) {
+            const pages = win.webContents.mainFrame.framesInSubtree.filter((f) => !f.detached && f.url.startsWith("moss-sealed://card/"));
+            for (const f of pages) await f.executeJavaScript(scene.card).catch(() => undefined);
+            if (pages.length === 0) { scriptFailed = true; console.error("A card scene found no card page"); }
+            await sleep(800);
+          }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }

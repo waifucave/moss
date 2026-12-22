@@ -78,6 +78,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
+      screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
       picture_names+=("$name")
@@ -237,6 +238,7 @@ for AP in light dark; do
   shoot $AP code $CODE chat-environments -screen environments
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
   shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
+  for n in upright zoomed keys side side-keys; do shoot $AP code $CODE screen-watch-$n; done
   shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
   shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
   shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'
@@ -271,6 +273,16 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
+    shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
+    shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
+    shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
+    shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
+  fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
   # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
@@ -373,6 +385,7 @@ for AP in light dark; do
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
+  if [ "$AP" = light ]; then shoot $AP code $CODE visual-reply-largest -screen session -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL; fi
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
   shoot $AP code $CODE under-composer-half -screen session -scenario visualReply -scrollTo v5 -scrollBy -600
   shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2

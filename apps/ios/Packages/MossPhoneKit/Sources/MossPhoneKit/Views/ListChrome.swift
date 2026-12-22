@@ -5,10 +5,11 @@ struct RoundButton: View {
     let icon: MossIcon
     let label: String
     var badge: Int = 0
+    var size: CGFloat = 22
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            MossGlyph(icon, size: 22)
+            MossGlyph(icon, size: size)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
@@ -81,7 +82,7 @@ struct UnreadDot: View {
     let size: CGFloat
     var body: some View {
         Circle().fill(Theme.unreadDot).frame(width: size, height: size)
-            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
+            .overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
             .accessibilityHidden(true)
     }
 }
@@ -157,10 +158,11 @@ struct NeedsYouSheet: View {
     let cards: CardsModel
     let who: (Card) -> String
     var only: String?
+    var accent: (Card) -> String? = { _ in nil }
     let onDone: () -> Void
     var body: some View {
         NavigationStack {
-            CardsScreen(model: cards, who: who, only: only)
+            CardsScreen(model: cards, who: who, only: only, accent: accent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
         }

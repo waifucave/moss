@@ -6,7 +6,6 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSocket } from "node:dgram";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { verifyAccountToken } from "@waifucave/moss-service-shared/account-token";
 import { startSignInStub } from "@waifucave/moss-test-harness/signin-stub";
@@ -25,6 +24,7 @@ import { DeviceKey } from "../../identity/device-key";
 import type { MainComputerOptions } from "../../lease/main";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
 import { HANDSHAKE_AUDIENCE, HandshakeClient } from "../handshake";
+import { boundLinkPort } from "../link-port";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { harnessReady, startHandshake, type HandshakeHarness } from "../../../../../services/handshake/test/node/harness";
 import { MemoryRendezvous } from "../pairing";
@@ -93,12 +93,11 @@ const until = async <T>(what: string, f: () => Promise<T | undefined> | T | unde
   }
 };
 
-/** A UDP port free now on loopback, so an engine started again on the same home comes back where its peer last reached it. */
-async function freePort(): Promise<number> {
-  const sock = createSocket("udp4");
-  await new Promise<void>((r) => sock.bind(0, "127.0.0.1", () => r()));
-  const port = sock.address().port;
-  await new Promise<void>((r) => sock.close(() => r()));
+/** The port a running engine's link is on, so the engine started again on the same home comes back where its peer last reached it. The first
+ *  start takes any port and keeps it from then on: one looked up free beforehand could be taken by the time the link asks for it. */
+function linkPortOf(e: { daemon: RunningDaemon }): number {
+  const port = boundLinkPort(e.daemon.mossParts.links()?.localAddresses().direct ?? []);
+  if (port === undefined) throw new Error("the engine's link has no bound loopback address");
   return port;
 }
 
@@ -475,11 +474,11 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
 
   test("a message to a session on an engine that is off is refused Not delivered within the window and never lands; a report held for it waits through the sender's restart and lands once when it starts; its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
-    const [portA, portB] = [await freePort(), await freePort()];
     const keysA = keptSecrets(join(root, "Alpha"));
     const keysB = keptSecrets(join(root, "Beta"));
-    let a = await engine(root, "Alpha", portA, keysA);
-    let b = await engine(root, "Beta", portB, keysB);
+    let a = await engine(root, "Alpha", 0, keysA);
+    let b = await engine(root, "Beta", 0, keysB);
+    const [portA, portB] = [linkPortOf(a), linkPortOf(b)];
     const stopEngine = async (e: Engine) => {
       e.app.close();
       e.terminal.close();
@@ -777,7 +776,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     stops.push(stopService);
     const names = ["Alpha", "Beta"] as const;
     type Name = (typeof names)[number];
-    const ports: Record<Name, number> = { Alpha: await freePort(), Beta: await freePort() };
+    const ports: Record<Name, number> = { Alpha: 0, Beta: 0 };
     const keys: Record<Name, MossSecretStore> = { Alpha: keptSecrets(join(root, "Alpha")), Beta: keptSecrets(join(root, "Beta")) };
     // The ids' order is the row's: Beta, the computer that joins, has the lower id or the higher.
     if (o.newerLowerId !== undefined) {
@@ -796,6 +795,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
         timings: LEASE_TIMINGS, ...(withService ? { handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }) } : {}),
       }));
       engines.set(n, e);
+      ports[n] = linkPortOf(e);
       return e;
     };
     const stop = async (n: Name) => {

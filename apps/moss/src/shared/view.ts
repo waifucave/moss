@@ -39,6 +39,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
+  small?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }

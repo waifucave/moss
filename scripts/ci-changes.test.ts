@@ -236,7 +236,7 @@ describe("ci-changes", () => {
 
   test("every CI step that runs the link tests requires the sidecar, so a missing build fails instead of skipping", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ run?: string; env?: Record<string, string> }> }> }).jobs;
-    const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b/.test(s.run ?? ""));
+    const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b|scripts\/ci\/link-tests\.ts/.test(s.run ?? ""));
     // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor), and the transfer speed job's three (fast on Linux and macOS, fast on Windows, shaped on Linux).
     expect(steps.length).toBe(6);
     for (const s of steps) expect(s.env?.MOSS_LINK_REQUIRE_BINARY).toBe("1");
@@ -507,7 +507,8 @@ describe("CI for the lanes", () => {
   test("the macOS job's legs deal the core's tests in thirds and between them run every part the one job ran", () => {
     const legs = (ci.jobs.macos as unknown as { strategy: { matrix: { include: Array<{ shard: number; parts: string }> } } }).strategy.matrix.include;
     expect(legs.map((l) => l.shard)).toEqual([1, 2, 3]);
-    expect(legs.flatMap((l) => l.parts.split(" ").filter(Boolean)).sort()).toEqual(["cli", "link", "scripts", "verify"]);
+    // (the link tests on two legs, each its own part of them: scripts/ci/link-tests.test.ts)
+    expect(legs.map((l) => l.parts)).toEqual(["cli scripts verify", "link", "link"]);
     const run = JSON.stringify(ci.jobs.macos);
     expect(run).toContain("--darwin --shard ${{ matrix.shard }}/3");
   });

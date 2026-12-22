@@ -27,11 +27,15 @@ export function settingsListMethods(list: () => SettingsList | undefined): Recor
       callerOf(ctx);
       return { choices: await must().choices(p) };
     }),
+    [M.settingsIcon.name]: handler(M.settingsIcon, async (p, ctx) => {
+      callerOf(ctx);
+      return { png: await must().icon(p) };
+    }),
     [M.settingsSet.name]: handler(M.settingsSet, async (p, ctx) => must().set(callerOf(ctx), p)),
   };
 }
 
-/** The two link methods, for another of the person's environments (a paired environment that runs MOSS, not revoked).
+/** The link methods, for another of the person's environments (a paired environment that runs MOSS, not revoked).
  *  This engine names `settings-1` in its link hello (links/node.ts) so the other side knows to call them. */
 export function mountSettingsLink(
   transport: Pick<LinkTransport, "handle">,
@@ -49,6 +53,7 @@ export function mountSettingsLink(
     transport.handle("settings.setSecret", (raw, from) => guard(from).peerSet(raw, from, true)),
     transport.handle("settings.set", (raw, from) => guard(from).peerSet(raw, from)),
     transport.handle("settings.choices", (raw, from) => guard(from).peerChoices(raw)),
+    transport.handle("settings.icon", (raw, from) => guard(from).peerIcon(raw)),
   ];
   return () => { for (const off of offs) off(); };
 }

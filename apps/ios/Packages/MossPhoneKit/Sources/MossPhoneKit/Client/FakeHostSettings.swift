@@ -99,6 +99,7 @@ struct FakeHostSettings {
                 if let bot = p["bot"] as? String { tools[g].tools[t].rules.removeAll { $0.bot == bot } }
             }
             return .json(ok)
+        case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : NSNull()]))
         case "reads.list": return .json(ruleList)
         case "reads.deny":
             let typed = p["rule"] as? String ?? ""

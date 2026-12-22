@@ -309,20 +309,46 @@ data class SessionRow(
 
 // Cards
 
-/** A sealed field's content (`SealedValue`). The phone draws what the card hash covers and cuts nothing silently. */
+/**
+ * A field's content as the phone draws it: one of the four the protocol has (`SealedValue`), or a picture. What a card holds in any
+ * other shape is read into one of these with nothing left out (`CardReadable` in the engine module).
+ */
 sealed class SealedValue {
     data class Text(val text: String) : SealedValue()
     data class Code(val code: String, val language: String? = null) : SealedValue()
     data class ListOf(val items: List<String>) : SealedValue()
     data class Rows(val rows: List<Row>) : SealedValue()
     data class Row(val label: String, val value: String)
-    /** A value of a kind this build can't draw: the card is answered on the computer, never here. */
-    data object Unsupported : SealedValue()
+    /** A picture the card carries: its kind and its bytes in base64. */
+    data class Picture(val mime: String, val data: String) : SealedValue()
+    /** Words though they came as code (a task a bot wrote for an agent, a bot's instructions): drawn as ordinary text. */
+    val isProse: Boolean get() = this is Code && (language == "text" || language == "markdown")
 }
 
-/** A sealed button. The label is a plain string or a map by language on the wire; the phone keeps the one it shows. */
-data class CardOption(val id: String, val kind: Kind, val label: String, val rememberAlways: Boolean = false) {
-    enum class Kind { approve, deny }
+/** A name from a program as words: `old_string` and `oldString` read "Old string". */
+fun humanLabel(name: String): String {
+    val words = name.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replace(Regex("[_\\-.]+"), " ").trim().replace(Regex("\\s+"), " ").lowercase()
+    return if (words.isEmpty()) "Value" else words.replaceFirstChar { it.uppercase() }
+}
+
+/** How the engine describes a card to a screen that knows nothing about its kind (`Card.say`). */
+data class CardSay(
+    /** The one sentence of what is asked ("Cook wants to start OpenCode on Beta"). */
+    val ask: String,
+    /** A heading for each field, by its name. */
+    val labels: Map<String, String> = emptyMap(),
+    /** What the "always" answer would keep, in one line. */
+    val always: String? = null,
+    /** The fields those sentences already say in full: kept behind "Show everything". */
+    val said: Set<String> = emptySet(),
+)
+
+/**
+ * A sealed button. The label is a plain string or a map by language on the wire; the phone keeps the one it shows. An answer of a
+ * kind this phone has never heard of (`other`) is held back like an approval until the card was read, and answers with its own id.
+ */
+data class CardOption(val id: String, val kind: Kind, val label: String, val rememberAlways: Boolean = false, /** Behind the card's "More options". */ val more: Boolean = false) {
+    enum class Kind { approve, deny, other }
 }
 
 /** A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card. */
@@ -343,7 +369,26 @@ data class Card(
      * (signed with it), as the desktop's card does. `checked` is the engine's own default.
      */
     val children: List<CardChild> = emptyList(),
+    /** The card in the engine's own words, when it sent them. */
+    val say: CardSay? = null,
+    /** Something of the card that couldn't be read at all, said in a few words; the card then can't be approved. */
+    val unreadable: String? = null,
+    /** The card asks whether an app ("app"), or the person's mouse and keyboard ("foreground"), may be used, and the app's row in Settings
+     *  (`AccessCard`). */
+    val access: String? = null,
+    val accessRow: String? = null,
 ) {
+    /**
+     * Why this card can't be approved here, in one line, or null. Only a card that is broken: no answer to give, an answer or a box
+     * with nothing to call it by, two that are one and the same. Everything else is drawn and answered.
+     */
+    val broken: String? get() = when {
+        unreadable != null -> unreadable
+        options.isEmpty() -> "It came without any answers."
+        options.map { it.id }.toSet().size != options.size -> "Two of its answers are one and the same."
+        children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
+        else -> null
+    }
     val title: String get() = text("title") ?: "Needs your answer"
     val what: String? get() = text("what")
     private fun text(name: String): String? = (fields[name] as? SealedValue.Text)?.text
@@ -620,11 +665,6 @@ data class AskQuestion(val callId: String, val questions: List<Part>) {
     data class Option(val label: String, val detail: String? = null, val preview: String? = null)
     val id: String get() = callId
 
-    /**
-     * Each answer is keyed by its question's text, so two questions with one text would share one answer: such a call (an
-     * older engine may still send one; a new one refuses it when asked) is answered on the computer, never here.
-     */
-    val answerableHere: Boolean get() = questions.isNotEmpty() && questions.map { it.text }.toSet().size == questions.size
 }
 
 /**
@@ -661,9 +701,17 @@ data class QuestionDraft(
     /** How many of the call's questions still have no answer. */
     val unanswered: Int get() = question.questions.indices.count { answer(it).isEmpty() }
 
-    /** Every question's answer, keyed by its own text exactly as the engine sent it; `null` while one has none. */
+    /**
+     * Every question's answer, keyed by its own text exactly as the engine sent it; `null` while one has none. Questions that read
+     * the same share a key: its value then says each one's answer, by the question's header or its place ("Question 2: Blue").
+     */
     val answers: Map<String, String>?
-        get() = if (unanswered == 0 && question.answerableHere) question.questions.withIndex().associate { (i, p) -> p.text to answer(i) } else null
+        get() = if (unanswered > 0 || question.questions.isEmpty()) null else question.questions.indices.groupBy { question.questions[it].text }.mapValues { (_, places) ->
+            if (places.size == 1) return@mapValues answer(places[0])
+            val headers = places.map { question.questions[it].header ?: "" }
+            val named = headers.none { it.isEmpty() } && headers.toSet().size == headers.size
+            places.withIndex().joinToString("\n") { (n, i) -> "${if (named) headers[n] else "Question ${i + 1}"}: ${answer(i)}" }
+        }
 }
 
 /** A file staged for the next message: what the engine wrote, and how it reads in the chip. */

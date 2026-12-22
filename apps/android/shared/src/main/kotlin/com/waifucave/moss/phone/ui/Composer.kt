@@ -54,7 +54,6 @@ import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.model.QuestionDraft
 import com.waifucave.moss.phone.vm.ConversationModel
-import com.waifucave.moss.phone.vm.SAME_TEXT
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 
@@ -142,7 +141,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     else Icon(MossIcon.Stop.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
                 }
                 ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
-                    scope.launch { if (model.send()) focusManager.clearFocus() }
+                    // The keyboard and the field's focus stay as they are (the owner, 2026-12-22: "sending a message shouldnt close the keyboard").
+                    scope.launch { model.send() }
                 }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
                 ComposerRules.Primary.microphone -> Icon(MossIcon.Microphone.vector, null, tint = c.text,
                     modifier = Modifier.size(44.dp).padding(10.dp).clearAndSetSemantics {})
@@ -437,10 +437,7 @@ fun QuestionComposer(
                 QuestionPart(p, part, draft, onToggle = { o -> draft = draft.toggle(o, part) }, onType = { w -> draft = draft.typed(part, w) })
             }
         }
-        if (!question.answerableHere) {
-            // Two of its questions read the same: one answer would stand for both, so it is answered on the computer.
-            Text(SAME_TEXT, style = MossType.footnote, color = c.secondary)
-        } else if (several && draft.unanswered > 0) {
+        if (several && draft.unanswered > 0) {
             Text(if (draft.unanswered == 1) "1 question still needs an answer." else "${draft.unanswered} questions still need an answer.",
                 style = MossType.footnote, color = c.secondary)
         }
@@ -454,7 +451,7 @@ fun QuestionComposer(
             }
             Spacer(Modifier.weight(1f))
             val answers = draft.answers
-            if (question.answerableHere) Button(
+            Button(
                 onClick = {
                     val a = answers ?: return@Button
                     submitting = true
@@ -477,7 +474,7 @@ private fun QuestionPart(p: AskQuestion.Part, part: Int, draft: QuestionDraft, o
         p.header?.let { Text(it, style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary) }
         // The computer's text, plain (no markup), each part in its own container and capped with its own scroll, so a tall
         // question or preview can never push the options or Submit off the screen, nor read as one of the options.
-        ScrollCapped(160.dp) { Text(p.text, style = MossType.body, color = c.text) }
+        ScrollCapped(160.dp) { Text(Sealed.visible(p.text), style = MossType.body, color = c.text) }
         Column {
             p.options.forEachIndexed { i, o ->
                 if (i > 0) HorizontalDivider(color = c.stroke)
