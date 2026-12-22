@@ -177,6 +177,7 @@ class BasicReplyActionsTest {
     @get:org.junit.Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     /** The options stand one under the other, all as wide as the widest, and a long one keeps the height its lines need. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun theOptionsAreOneColumnOfOneWidth() {
         val words = listOf("Before lunch", "Soup", "Vegetable curry with rice, and enough left for lunch")
         val picked = mutableListOf<String>()
