@@ -38,6 +38,8 @@ export interface BrowserAttachDeps {
   socketPaths: readonly string[];
   log?: (line: string) => void;
   retryMs?: number;
+  /** How long one act's gate answer is kept for its remaining requests (tests scale it down). */
+  actCacheMs?: number;
 }
 
 /** The pipe name a socket path maps to on Windows, hashed from the path string both ends compute
@@ -92,20 +94,21 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
   // One act of the model is at most one card, decided before anything of it is sent: the client tags
   // every DevTools request of one click/type/press with the same act number, and the gate's answer
   // for that act is kept here (a mover, a press and a release are one act, never three cards; a
-  // refusal at its first request means its press is never sent, so no button is left down).
+  // refusal at its first request means its press is never sent, so no button is left down). The
+  // entry's time is when the answer was given, never when the act started — a card can wait on the
+  // person past any window. The key carries this connection's generation: act numbers start again
+  // when the plugin process or the connection does, and an old run's answer must never answer a new
+  // run's act.
   const actsSeen = new Map<string, { refusal: string | undefined; at: number }>();
+  let connectionGen = 0;
+  const actCacheMs = deps.actCacheMs ?? 60_000;
   const gateAct = async (session: string, bot: string | undefined, host: string | undefined, actId: number | undefined, actWord: string): Promise<void> => {
     if (deps.gate === undefined) return;
     if (actId === undefined) {
       await gate(session, bot, "act", host, actWord);
       return;
     }
-    const key = `${session}\0${actId}`;
-    const now = Date.now();
-    for (const [seenKey, seen] of actsSeen) {
-      if (now - seen.at > 60_000 || actsSeen.size > 512) actsSeen.delete(seenKey);
-      else break;
-    }
+    const key = `${connectionGen}\0${session}\0${actId}`;
     const cached = actsSeen.get(key);
     if (cached !== undefined) {
       if (cached.refusal !== undefined) throw new BrowserError("not_yours", cached.refusal);
@@ -116,10 +119,15 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
       await gate(session, bot, "act", host, actWord);
     } catch (e) {
       refusal = e instanceof Error ? e.message : String(e);
-      actsSeen.set(key, { refusal, at: now });
+      actsSeen.set(key, { refusal, at: Date.now() });
       throw e;
     }
-    actsSeen.set(key, { refusal, at: now });
+    actsSeen.set(key, { refusal, at: Date.now() });
+    const now = Date.now();
+    for (const [seenKey, seen] of actsSeen) {
+      if (now - seen.at > actCacheMs || actsSeen.size > 512) actsSeen.delete(seenKey);
+      else break;
+    }
   };
 
   const dangerous = (url: string): void => {
@@ -285,6 +293,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
   };
 
   const serve = (conn: Socket): void => {
+    connectionGen++;
     socket = conn;
     conn.setEncoding("utf8");
     let buffer = "";

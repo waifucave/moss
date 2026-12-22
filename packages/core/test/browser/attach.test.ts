@@ -18,6 +18,8 @@ interface World {
   server: Server;
   conn: Socket;
   send: (req: Record<string, unknown>) => Promise<{ ok: boolean; result?: any; error?: { code: string; message: string } }>;
+  /** Drops the broker's connection and waits for its next one (a plugin process that starts again). */
+  reconnect(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -25,7 +27,7 @@ let current: World | undefined;
 
 afterEach(async () => { await current?.close(); current = undefined; });
 
-async function world(gate?: BrowserAttachGate): Promise<World> {
+async function world(gate?: BrowserAttachGate, opts: { actCacheMs?: number } = {}): Promise<World> {
   const app = new FakeApp();
   app.cdpAnswer = (method) =>
     method === "Page.getFrameTree" ? { frameTree: { frame: { id: "f1", loaderId: "l1" } } }
@@ -43,28 +45,32 @@ async function world(gate?: BrowserAttachGate): Promise<World> {
     service: () => service,
     botOf: (session) => bots[session],
     ...(gate !== undefined ? { gate } : {}),
+    ...(opts.actCacheMs !== undefined ? { actCacheMs: opts.actCacheMs } : {}),
     socketPaths: [sock],
     retryMs: 50,
   });
   // The plugin side: the broker connects into this listener, as the real plugin's listener takes it;
   // lines go out and back on that one connection, by id.
-  const plugin = await accepted;
-  plugin.setEncoding("utf8");
+  let plugin = await accepted;
   let seq = 0;
   let buffer = "";
   const waiters = new Map<string, (v: { ok: boolean; result?: any; error?: { code: string; message: string } }) => void>();
-  plugin.on("data", (chunk: string) => {
-    buffer += chunk;
-    let at: number;
-    while ((at = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, at).trim();
-      buffer = buffer.slice(at + 1);
-      if (!line) continue;
-      const msg = JSON.parse(line) as { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
-      waiters.get(msg.id)?.(msg);
-      waiters.delete(msg.id);
-    }
-  });
+  const wire = (conn: Socket) => {
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk: string) => {
+      buffer += chunk;
+      let at: number;
+      while ((at = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, at).trim();
+        buffer = buffer.slice(at + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line) as { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
+        waiters.get(msg.id)?.(msg);
+        waiters.delete(msg.id);
+      }
+    });
+  };
+  wire(plugin);
   const send = (req: Record<string, unknown>) => {
     const id = `t${++seq}`;
     return new Promise<{ ok: boolean; result?: any; error?: { code: string; message: string } }>((resolve) => {
@@ -74,6 +80,14 @@ async function world(gate?: BrowserAttachGate): Promise<World> {
   };
   const w: World = {
     app, service, sock, server, conn: plugin, send,
+    async reconnect() {
+      const next = new Promise<Socket>((resolve) => server.once("connection", (s) => resolve(s)));
+      plugin.destroy();
+      plugin = await next;
+      buffer = "";
+      wire(plugin);
+      w.conn = plugin;
+    },
     async close() {
       await broker.close();
       plugin.destroy();
@@ -165,6 +179,38 @@ describe("the built-in browser attach", () => {
     const refused = await w.send({ method: "cdp", session: "s-luna", tab: lunaTab, act: 3, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 1, y: 2 } });
     expect(refused.ok).toBe(false);
     expect(w.app.commands.length).toBe(before);
+  });
+
+  test("a slow card answer still covers the rest of its click: the kept time starts at the answer", async () => {
+    let actGates = 0;
+    const w = await world(async (q) => {
+      if (q.action === "act") {
+        actGates++;
+        await Bun.sleep(450);
+      }
+      return undefined;
+    }, { actCacheMs: 300 });
+    const tab = (await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" })).result.tab as string;
+    const moved = await w.send({ method: "cdp", session: "s-alpha", tab, act: 5, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 1, y: 2 } });
+    expect(moved.ok).toBe(true);
+    const pressed = await w.send({ method: "cdp", session: "s-alpha", tab, act: 5, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: 1, y: 2 } });
+    expect(pressed.ok).toBe(true);
+    expect(actGates).toBe(1);
+  });
+
+  test("act numbers starting again on a new connection never inherit the old run's answer", async () => {
+    let actGates = 0;
+    const w = await world(async (q) => {
+      if (q.action === "act") actGates++;
+      return q.session === "s-alpha" && actGates > 1 ? "Refused: the person declined it." : undefined;
+    });
+    const tab = (await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" })).result.tab as string;
+    const first = await w.send({ method: "cdp", session: "s-alpha", tab, act: 1, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: 1, y: 2 } });
+    expect(first.ok).toBe(true);
+    await w.reconnect();
+    const again = await w.send({ method: "cdp", session: "s-alpha", tab, act: 1, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: 1, y: 2 } });
+    expect(actGates).toBe(2);
+    expect(again.ok).toBe(false);
   });
 
   test("a request with no session is refused", async () => {
