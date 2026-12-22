@@ -583,8 +583,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
-                    DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") }, { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
-                    DropdownMenuItem({ Text("Rename") }, { menu = false; action = CodeAction.Rename })
+                    DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
+                        leadingIcon = { Icon((if (session.pinned) MossIcon.Unpin else MossIcon.Pin).vector, null) },
+                        onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
+                    DropdownMenuItem({ Text("Rename") }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
                     menu = false
@@ -592,14 +594,15 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
                 })
                 if (sessions != null) {
-                    if (session.isProjectLead) DropdownMenuItem({ Text("Finish project") }, {
+                    if (session.isProjectLead) DropdownMenuItem({ Text("Finish project") }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
                         menu = false
                         action = CodeAction.FinishProject
                     })
-                    DropdownMenuItem({ Text("Archive", color = c.destructive) }, { menu = false; action = CodeAction.Archive })
+                    DropdownMenuItem({ Text("Archive", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
+                        onClick = { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
-                    DropdownMenuItem({ Text("Changes") }, { menu = false; action = CodeAction.Changes })
-                    DropdownMenuItem({ Text("Files") }, { menu = false; action = CodeAction.Files })
+                    DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
+                    DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                 }
             }
         }
