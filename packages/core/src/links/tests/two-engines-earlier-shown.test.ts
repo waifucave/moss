@@ -21,7 +21,6 @@ import type { MainComputerOptions } from "../../lease/main";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
 import { HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
-import { freePort } from "./free-port";
 
 setDefaultTimeout(300_000);
 
@@ -89,7 +88,7 @@ const LEASE_TIMINGS: NonNullable<MainComputerOptions["timings"]> = {
 };
 
 type Name = "Alpha" | "Beta";
-interface Slot { name: Name; port: number; keys: MossSecretStore; drivers: Drivers }
+interface Slot { name: Name; keys: MossSecretStore; drivers: Drivers }
 
 /** An engine on `root/<name>` whose bots are records, its sessions on the slot's drivers; started again on the same slot it
  *  comes back as the same paired device (its contract secrets are kept in memory across the restart). */
@@ -104,7 +103,7 @@ async function engine(root: string, slot: Slot, handshake: FakeHandshake): Promi
     daemon = await startDaemon({
       home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none", contractSecrets: slot.keys,
       links: {
-        binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${slot.port}` }, publicTime: null,
+        binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: "127.0.0.1:0" }, publicTime: null,
         handshake: new HandshakeClient({ baseUrl: handshake.url, clock: { now: () => Date.now() } }),
         mainComputer: { watchSleep: false, monotonic: () => performance.now(), timings: LEASE_TIMINGS }, watch: () => () => {}, self: { name: slot.name, os: process.platform === "linux" ? "linux" : "macos" },
       },
@@ -188,8 +187,8 @@ async function pairWithHistory(prefix: string, runnerName: Name, own: { Alpha: s
   const hs = startFakeHandshake({ registrationsPerMinute: 100 });
   services.push(hs);
   const slots: Record<Name, Slot> = {
-    Alpha: { name: "Alpha", port: await freePort(), keys: new MossSecretStore({ home: join(root, "Alpha"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
-    Beta: { name: "Beta", port: await freePort(), keys: new MossSecretStore({ home: join(root, "Beta"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
+    Alpha: { name: "Alpha", keys: new MossSecretStore({ home: join(root, "Alpha"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
+    Beta: { name: "Beta", keys: new MossSecretStore({ home: join(root, "Beta"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
   };
   const engines: Record<Name, Engine> = { Alpha: await engine(root, slots.Alpha, hs), Beta: await engine(root, slots.Beta, hs) };
   for (const n of ["Alpha", "Beta"] as const) for (const t of own[n]) await chat(engines[n], t);

@@ -178,7 +178,8 @@ struct ComposerView: View {
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
+        // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
+        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -645,7 +646,6 @@ struct QuestionComposerView: View {
                 // waiting label to a grey the contrast audit fails.
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
             }
-            .railBaseline("question-actions")
         }
         .padding(16)
         // The computer's words read on a solid ground, whatever the conversation behind the glass shows.

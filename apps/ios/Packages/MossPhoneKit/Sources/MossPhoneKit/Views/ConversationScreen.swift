@@ -194,6 +194,8 @@ public struct ConversationScreen: View {
                 .background {
                     if sessionControls?.row.codingProject != nil {
                         Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    } else if sessionControls != nil {
+                        SessionTitleGround()
                     }
                 }
             }
@@ -323,7 +325,6 @@ public struct ConversationScreen: View {
                         // Keep VoiceOver on the actual bar after the multiline editor folds.
                         .contentShape(.accessibility, Rectangle())
                         .accessibilityIdentifier("chrome-composer")
-                        .railBaseline("bottom")
                         #if DEBUG
                         .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
                         #endif
