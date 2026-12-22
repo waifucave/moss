@@ -100,7 +100,8 @@ export function QuietTop(p: QuietTopProps) {
       <div className="moss-quiet__name">
         {p.left !== undefined ? button("sidebar", p.left.label, p.left.press, { on: p.state.left }) : null}
         <button ref={opener} type="button" className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open} title={p.title ?? p.name} data-quiet-file="" onClick={() => setOpen(!open)}>
-          <span ref={label} className="moss-quiet__label" data-cut={cut || undefined}>{p.name}</span>
+          {/* `creative__name`: where the acceptance rows read which file is open. */}
+          <span ref={label} className="moss-quiet__label creative__name" data-cut={cut || undefined}>{p.name}</span>
           {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" data-creative-dirty="" /> : null}
           <MossIcon name="chevron-down" size={18} />
         </button>

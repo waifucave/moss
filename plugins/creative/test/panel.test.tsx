@@ -214,6 +214,7 @@ describe("Design commands", () => {
     expect(container.querySelectorAll("header")).toHaveLength(1);
     const strip = container.querySelector("[data-creative-toolbar]")!;
     expect(strip.querySelector("[data-quiet-file]")?.textContent).toBe("Board.figcraft");
+    expect(container.querySelector("[data-creative-toolbar] .creative__name")?.textContent).toBe("Board.figcraft");
     expect(strip.querySelector("[data-creative-dirty]")).toBeTruthy();
     // At rest: the layers, the name, undo, all options and Share, and nothing else.
     expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Layers", "Board.figcraft", "Undo", "All options", "Share"]);
