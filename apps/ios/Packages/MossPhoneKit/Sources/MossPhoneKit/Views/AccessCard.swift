@@ -83,6 +83,8 @@ struct AppMark: View {
 public extension EnvironmentValues {
     /// Whether such a card starts with its other answers shown (a picture's).
     @Entry var moreOptionsOpen = false
+    /// The person opened its other answers: the screen brings the card wholly into view.
+    @Entry var cardOpened: () -> Void = {}
 }
 
 /// The small card: the icon, one question, "Always allow", and the other answers behind "More options".
@@ -100,6 +102,7 @@ struct AccessCard: View {
     var accent: String?
     @State private var pressed: Bool?
     @Environment(\.moreOptionsOpen) private var startsOpen
+    @Environment(\.cardOpened) private var cardOpened
     private var more: Bool { pressed ?? startsOpen }
     /// The buttons still wait after the moment every new card has: then it says why.
     @State private var sayWhy = false
@@ -131,7 +134,11 @@ struct AccessCard: View {
                 }
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     if !rest.isEmpty {
-                        Button { withAnimation(.snappy(duration: 0.2)) { pressed = !more } } label: {
+                        Button {
+                            let open = !more
+                            withAnimation(.snappy(duration: 0.2)) { pressed = open }
+                            if open { cardOpened() }
+                        } label: {
                             HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
                                 .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
                         }
