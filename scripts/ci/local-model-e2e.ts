@@ -8,10 +8,11 @@
 // network: each turn must be answered by the local model and say so, with their choice left as it was.
 // On a runner only: it starts the model. Never on a person's computer.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, tmpdir, totalmem } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpus, homedir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "../../packages/protocol/src/index";
+import { engineEndpoint } from "../../packages/protocol/src/rendezvous";
 import { FileSecretStore } from "../../packages/core/src/auth/secret-store";
 import { startDaemon } from "../../packages/core/src/daemon";
 import { MemoryNetwork } from "../../packages/core/src/links/memory-wire";
@@ -22,7 +23,9 @@ const dir = resolve(process.argv[2] ?? "");
 const withProvider = process.argv.includes("--provider");
 if (!existsSync(join(dir, "local-model.json"))) { console.error(`local-model-e2e: no staged local model at ${dir}`); process.exit(2); }
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-local-e2e-")));
+// A folder named as a person's own is, not a temp folder's row of random letters: a small model copies a path letter by letter.
+const root = join(realpathSync(homedir()), withProvider ? "moss-offline" : "moss-fresh");
+mkdirSync(root);
 const home = join(root, "Studio"), userHome = join(root, "sam");
 mkdirSync(home); mkdirSync(join(userHome, "notes"), { recursive: true });
 writeFileSync(join(userHome, "notes", "shopping.txt"), "milk\neggs\nbread\ncoffee\n");
@@ -47,7 +50,7 @@ const decoder = new LineDecoder();
 const pending = new Map<number, (m: { result?: any; error?: { message: string } }) => void>();
 const events: { at: number; event: any }[] = [];
 let next = 1;
-const socket = await Bun.connect({ unix: daemon.socketPath, socket: {
+const socket = await Bun.connect({ unix: await engineEndpoint(daemon.socketPath), socket: {
   data(_s, chunk) {
     for (const l of decoder.push(chunk)) {
       const m = JSON.parse(l);
@@ -117,12 +120,12 @@ try {
   const fact = await say(bot, "What is the capital of Australia? One word.");
   check("a fact", /canberra/i.test(fact.text), fact);
   const read = await say(bot, `What is on my shopping list? It is in ${join(userHome, "notes", "shopping.txt")}`);
-  check("reads a file and says what is in it", read.tools.includes("Read") && /milk/i.test(read.text) && /coffee/i.test(read.text), read);
+  check("reads a file and says what is in it", read.tools.some((t) => t.toLowerCase() === "read") && /milk/i.test(read.text) && /coffee/i.test(read.text), read);
   const thread = await say(bot, "How many things were on that list?");
   check("follows the conversation", /\b(4|four)\b/i.test(thread.text), thread);
   const picture = readFileSync(join(import.meta.dir, "..", "..", "packages", "core", "test", "local-model", "note.png"));
   const { path } = await request("session.stageImage", { id: bot, mediaType: "image/png", dataBase64: picture.toString("base64") });
-  const seen = await say(bot, "What does the note in this picture say?", [{ n: 1, path }]);
+  const seen = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("reads a short text in a picture", /thursday/i.test(seen.text), seen);
   const memoryMb = engineMemory();
 

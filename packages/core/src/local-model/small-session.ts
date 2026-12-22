@@ -1,19 +1,15 @@
 // A bot's session on the local model, as its driver is told of it (`SmallSession`): the short prompt with the bot's own
 // words and its memory's index, the few tools, and the last messages of the conversation when a runtime opens.
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { readMemoryIndex } from "../bots/prompt";
 import type { SmallSession } from "../runtime-sdk/turn-loop/driver";
 import { earlierBlock, earlierMessages, fittedResult, RENEW_AT_TOKENS, SMALL_CORE_TOOLS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "./profile";
 
 export function smallSession(o: { home: string; os: "macos" | "windows" | "linux"; records(sessionId: string): readonly { type: string }[] }): SmallSession {
-  const memoryOf = (folder: string): string | undefined => {
-    try { return readFileSync(join(folder, "MEMORY.md"), "utf8"); } catch { return undefined; }
-  };
   return {
     prompt: (ctx) => {
       const bot = ctx.current();
-      const memory = memoryOf(ctx.paths.memory);
+      const memory = readMemoryIndex(ctx.paths)?.text;
       return smallPrompt({
         name: typeof bot.name === "string" ? bot.name : bot.name.en,
         instructions: bot.instructions,

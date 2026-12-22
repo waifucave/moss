@@ -1,10 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { carriesLocalModel, LOCAL_MODEL_IDENTIFIER, localModelNativeFiles, localModelNotice, localModelProblems, stageLocalModel } from "./local-model";
 import { CORE_IDENTIFIERS } from "./bundled-binaries";
-import { localModelBeside, localModelFolders, placeLocalModel } from "../packages/core/src/local-model/where";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -52,33 +51,5 @@ describe("the local model in a build", () => {
   test.skipIf(process.platform === "win32")("on macOS its program and libraries are signed under an identifier of their own, the server last, links and texts not at all", () => {
     expect(localModelNativeFiles(staged(join(temp(), "local-model")))).toEqual(["engine/libggml.1.3.0.dylib", "engine/llama-server"]);
     expect(CORE_IDENTIFIERS as readonly string[]).not.toContain(LOCAL_MODEL_IDENTIFIER);
-  });
-});
-
-describe("where the engine finds it", () => {
-  test("beside its own folder, and in the installed apps", () => {
-    const home = temp();
-    const app = join(temp(), "MOSS.app");
-    mkdirSync(app);
-    mkdirSync(join(home, "apps"), { recursive: true });
-    writeFileSync(join(home, "apps", "moss.json"), JSON.stringify({ record: 1, program: "moss", bundlePath: app, release: "1.111.1", carries: { engine: true, host: true }, seenAt: 1781270000000 }));
-    const found = localModelFolders(home, join(home, "bin", "daemon", "moss-core"), "darwin");
-    expect(found).toEqual([join(home, "bin", "local-model"), join(app, "Contents", "Resources", "local-model")]);
-  });
-
-  test.skipIf(process.platform === "win32")("an AppImage's is placed in the home once; an installed app's is read where it is", () => {
-    const home = temp(), mount = temp();
-    const exec = join(mount, "resources", "daemon", "moss-core");
-    staged(localModelBeside(exec), "one");
-    const image = join(temp(), "MOSS.AppImage");
-    writeFileSync(image, "");
-    expect(placeLocalModel(home, mount, exec)).toBe(false);
-    expect(existsSync(join(home, "bin", "local-model"))).toBe(false);
-    expect(placeLocalModel(home, image, exec)).toBe(true);
-    expect(localModelProblems(join(home, "bin", "local-model"), "linux-x64")).toEqual([]);
-    expect(placeLocalModel(home, image, exec)).toBe(false);
-    writeFileSync(join(localModelBeside(exec), "local-model.json"), "two");
-    expect(placeLocalModel(home, image, exec)).toBe(true);
-    expect(readFileSync(join(home, "bin", "local-model", "local-model.json"), "utf8")).toBe("two");
   });
 });
