@@ -1,5 +1,6 @@
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, WANTED_BY } from "../approvals/wanted-by";
+import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
 import type { TurnInput } from "../contracts/session-host";
 import { SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
@@ -23,6 +24,8 @@ export interface SettingsTools {
   origin(): TurnOrigin;
   /** What started the turn, for the card of a change nobody but another bot, an agent, a plugin or a routine asked for. */
   started?(): TurnInput | undefined;
+  /** The name the person knows a bot, an agent, a session or a plugin by. */
+  nameOf?(kind: "bot" | "session" | "plugin", id: string): string | undefined;
   granted(): boolean;
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
@@ -100,16 +103,17 @@ type Params = Record<string, unknown>;
 
 /** Who wanted a change in a turn the person's own message didn't start; undefined in the person's. A routine counts among them: its file is
  *  one a bot can write too, so its words can't be told from the person's. */
-export function wisher(d: Pick<SettingsTools, "origin" | "started">): string | undefined {
+export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">): string | undefined {
   if (d.origin() === "user") return undefined;
   const from = d.started?.();
+  const name = (kind: "bot" | "session" | "plugin", id: string) => d.nameOf?.(kind, id) ?? id;
   switch (from?.from) {
-    case "bot": return `The bot ${from.bot}`;
-    case "agent": return `The agent ${from.agent}`;
-    case "session": return "Another session";
+    case "bot": return `The bot ${name("bot", from.bot)}`;
+    case "agent": return `The agent ${name("session", from.agent)}`;
+    case "session": return `The session ${name("session", from.session)}`;
     case "task-notification": return `The report of ${from.backend}`;
     case "routine": return `The routine ${from.name}`;
-    case "plugin": return `The plugin ${from.pluginId}`;
+    case "plugin": return `The plugin ${name("plugin", from.pluginId)}`;
     case "task": return "A background command";
     case "user": return "A message from another environment";
     default: return "MOSS, not a message of yours";
@@ -137,12 +141,6 @@ const denied = { text: "No change made.", isError: true };
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
 /** The list's rows that stand for a step of the person's own. */
 const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
-/** The actions that only read. */
-const READ_ACTIONS: ReadonlySet<Action> = new Set((Object.keys(actions) as Action[]).filter((a) => /\.(list|get)$/.test(a) || a === "tool.permissions" || a === "notify.mutes"));
-/** What the engine asks about on its own card, whoever wanted it: never one of ours beside it. */
-const engineAsks = (a: Action, p: Params) => CARDED.has(a) || a === "plugin.install" || a === "plugin.field" || (a === "plugin.update" && p.id !== undefined) || (a !== "device.pair.begin" && (changePolicy as Record<string, unknown>)[a] === "owner");
-/** What we ask about already. */
-const weAsk = (a: Action, p: Params) => a === "reads.remove" || (a === "tool.setPermission" && changePolicy[a](p));
 const HAND_ROWS: Readonly<Record<string, ByHand>> = { "sandbox.bash": BY_HAND.sandboxSetup, "screen.permissions": BY_HAND.screenPermission, "push.setup": BY_HAND.phoneAlerts };
 const url = z.string().url().max(2048).startsWith("https://");
 /** The newer actions' params: no other field reaches the engine as the person's. */
@@ -177,16 +175,24 @@ const CARDED: ReadonlySet<Action> = new Set(["plugin.auth.signOut", "plugin.remo
 const NEIGHBOURS: ReadonlySet<Action> = new Set(["cli.path.set", "device.relay.set", "point.active.set", "plugin.index.add", "plugin.index.remove", "plugin.pin", "plugin.grant.remove", "plugin.dev.renew", "plugin.dev.remove", "signins.renewHere"]);
 const ok = (text: string) => ({ text, isError: false });
 const show = (v: unknown) => ok(JSON.stringify(v));
+/** What a setting is and would be, in the words its control shows. */
+const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; title: string }[] }, to: SettingValue) => {
+  const words = (v: unknown) => e.choices?.find((c) => c.value === v)?.title ?? said(v);
+  return { Now: words(e.value ?? null), To: words(to) };
+};
 
 /** One named action. In a turn the person's own message didn't start, a change waits for the person's yes: on the engine's own card where it
  *  has one, which then says who wanted it, else on ours. */
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
   const who = wisher(d);
-  const reads = READ_ACTIONS.has(a) || (a === "plugin.update" && p.id === undefined);
+  const reads = ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
   if (who === undefined || reads) return act(d, a, p, signal);
-  if (engineAsks(a, p)) return underWish(who, () => act(d, a, p, signal));
-  if (weAsk(a, p)) return act(d, a, p, signal);
-  return act(d, a, p, signal, () => confirmChange(d, "Make this change?", { Change: actions[a].split(/[.;]/)[0]!.slice(0, 200), Action: a, With: JSON.stringify(p).slice(0, 1000) }, signal));
+  if (await engineAsks(d, a, p)) return underWish(who, () => act(d, a, p, signal));
+  // One card: a change that has one of ours in any turn (`act`) gets this one instead of it.
+  return act(d, a, p, signal, async () => {
+    const { title, rows } = await changeWords(d, a, p);
+    return confirmChange(d, title, rows, signal);
+  });
 }
 
 async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal, mayI?: () => Promise<boolean>) {
@@ -198,6 +204,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     face: z.record(z.string(), z.unknown()).optional(), visualAnswers: z.boolean().optional() }).parse(p.patch);
   if (a === "plugin.field") {
     const { id, field, value } = z.strictObject({ id: key, field: key, value: SettingValue }).parse(p);
+    if (mayI !== undefined && !await mayI()) return denied;
     const r = await d.dispatch("plugin.settings.set", { id, key: field, value, noSecret: true }) as { applied: boolean };
     return ok(r.applied ? "Field changed. Restore the previous value to undo." : "Waiting for the person's plugin card.");
   }
@@ -217,10 +224,10 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     const r = await d.dispatch(a, p.id === undefined ? { list: true } : { id: p.id, card: true }) as { offered?: unknown[] };
     return show({ ...r, ...(p.id !== undefined && r.offered?.length ? { waiting: "The person's card. Check the result after they answer." } : {}) });
   }
-  if (a === "reads.remove" && changePolicy[a] === "ask") {
+  if (a === "reads.remove" && changePolicy[a] === "ask" && mayI === undefined) {
     if (!await confirmChange(d, "Remove this read restriction?", { Rule: readRule.parse(p.rule) }, signal)) return denied;
   }
-  if (a === "tool.setPermission" && changePolicy[a](p)) {
+  if (a === "tool.setPermission" && changePolicy[a](p) && mayI === undefined) {
     const server = key.parse(p.server);
     const tool = p.tool === undefined ? undefined : key.parse(p.tool);
     const current = await d.dispatch("tool.permissions", {}) as { plugins?: { server: string; tools: { name: string; permission: string }[] }[] };
@@ -307,7 +314,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         const before = (await inWindow(c)).find(x => x.id === p.id);
         if (before === undefined) return { text: "No change made. MOSS keeps this in its own window: open MOSS on this environment first.", isError: true };
         if (typeof p.value !== typeof before.value || (before.choices && !before.choices.some(x => x.value === p.value))) return { text: "No change made. Choose one of its values.", isError: true };
-        if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ID: p.id, To: String(p.value) }, signal)) return denied;
+        if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ...fromTo(before, p.value) }, signal)) return denied;
         if (!d.granted() || signal?.aborted) return denied;
         const after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id);
         if (after?.value !== p.value) return denied;
@@ -325,7 +332,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
       if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : "Always allow these tools?",
-        { Environment: c.computer, Setting: e.title, ID: e.id, To: String(p.value) }, signal)) return denied;
+        { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. Supply it again through Secrets to restore." :

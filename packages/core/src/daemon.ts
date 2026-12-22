@@ -5698,7 +5698,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
           const deps: SettingsTools = {
-            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}), granted: () => granted(ctx),
+            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
+            nameOf: (kind, id) => {
+              const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
+              return typeof n === "string" ? n.trim() || undefined : n?.en;
+            },
+            granted: () => granted(ctx),
             list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),

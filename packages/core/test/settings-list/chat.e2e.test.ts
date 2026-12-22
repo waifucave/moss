@@ -227,6 +227,21 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     await say("SettingsSet", { id, value: "attached" });
   }, 120_000);
 
+  test("a deletion an agent's report brings on has the engine's one card, which says who wanted it; until the person answers, nothing is deleted", async () => {
+    const made = (await app.request("bot.create", { name: "Fern" })) as { bot?: { id: string }; id?: string };
+    const id = made.bot?.id ?? made.id!;
+    const bots = async () => ((await app.request("bot.records")) as { bots: { id: string }[] }).bots.map((b) => b.id);
+    expect(await bots()).toContain(id);
+    await daemon.mossParts.bots()!.host.deliver(session, { from: "agent", agent: "a_report", text: `CALL SettingsAction ${JSON.stringify({ action: "bot.delete", params: { id } })}` });
+    const cards = async () => ((await app.request("card.list")) as { cards: Card[] }).cards;
+    const card = await until("the card", async () => (await cards()).find((c) => (c.fields.title as { text?: string } | undefined)?.text === "Delete this bot?"));
+    expect((card.fields.detail as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Wanted by")?.value).toBe("The agent a_report");
+    expect(await cards()).toHaveLength(1);
+    expect(await bots()).toContain(id);
+    await yes("Delete this bot?");
+    await until("the bot gone", async () => ((await bots()).includes(id) ? undefined : true));
+  }, 120_000);
+
   test("giving a private folder back to the bots waits for the person's one card, and nothing changes before it", async () => {
     const rule = "Read(~/Journal/**)";
     const asked = async () => ((await app.request("card.list")) as { cards: { fields: { title?: { text?: string } } }[] }).cards.filter((c) => c.fields.title?.text === "Remove this read restriction?");

@@ -1,4 +1,4 @@
-// What one look at the settings list costs the engine's main thread, with every plugin MOSS ships, twelve bots and the real settings
+// What one look at the settings list costs the engine's main thread, with every plugin MOSS ships, 2,400 tools, forty themes, twelve bots and the real settings
 // store: a build past its limit fails here, and so does one that waits in line once per plugin or is made for an event that changed nothing.
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,6 +33,9 @@ function shipped() {
   const wire = settingsListWiring({
     home, node: () => ({ registry }), now: Date.now, log() {}, emit(e) { if ((e as { type: string }).type === "settings_changed") did.published++; },
     plugins: () => { did.copies++; return records.map((r) => structuredClone(r)); },
+    // As many tools as three full servers a plugin with tools brings, and a theme and a language from forty plugins.
+    toolRows: () => records.slice(0, 60).map((r, i) => ({ pluginId: r.id, name: String(r.name), server: `server-${i}`, tools: Array.from({ length: 40 }, (_, t) => ({ name: `tool-${t}`, permission: t % 3 === 0 ? "allow" : "ask" })) })),
+    appearance: () => records.slice(0, 40).map((r) => ({ pluginId: r.id, name: String(r.name), themes: [{ id: "dark" }, { id: "light" }], locales: [{ lang: "de" }] })),
     attach: () => attach, setAttach: async (m: string) => { attach = m; },
     dispatch: async (method, params) => {
       const p = params as { id: string; bot?: string };

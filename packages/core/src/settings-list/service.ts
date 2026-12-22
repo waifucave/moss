@@ -147,7 +147,7 @@ export class SettingsList {
   #read(): Promise<OwnSetting[]> {
     if (this.#building) return this.#building;
     this.stop();
-    this.#building = (async () => {
+    this.#building = during("settings list: look", async () => {
       try {
         const s = this.#o.sources;
         do {
@@ -170,7 +170,7 @@ export class SettingsList {
       } finally {
         this.#building = undefined;
       }
-    })();
+    });
     return this.#building;
   }
 

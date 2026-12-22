@@ -10,6 +10,8 @@ import { PLACES } from "../../../../plugins/moss/plugins/settings/client/places"
 import { TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
 import { SETTINGS_ACTIONS, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { BY_HAND } from "../../src/settings-list/by-hand";
+import { ACTION_ASKS } from "../../src/settings-list/change-words";
+import { underWish, withWish } from "../../src/approvals/wanted-by";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { brokerCardOpener } from "../../src/devices/rpc";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -289,14 +291,59 @@ describe("who started the turn", () => {
       const t = chat({ origin: () => origin, started: () => input as never, request: async (r) => { cards.push(r); return yes; } });
       expect([origin, (await t.act("plugin.pin", { id: "weather", pinned: true })).isError, (await t.act("cli.path.set", { on: true })).isError]).toEqual([origin, true, true]);
       expect((await t.call("SettingsSet", { id: "window.menuBar", value: false })).isError).toBe(true);
-      expect([origin, t.calls]).toEqual([origin, []]);
+      expect([origin, t.calls.filter((c) => !c.method.endsWith(".list"))]).toEqual([origin, []]);
       expect(cards.map((c) => rows(c)["Wanted by"])).toEqual([who, who, who]);
-      expect(rows(cards[0]).Action).toBe("plugin.pin");
       yes = true;
       expect((await t.act("plugin.pin", { id: "weather", pinned: true })).isError).toBe(false);
-      expect(t.calls).toEqual([{ method: "plugin.pin", params: { id: "weather", pinned: true } }]);
+      expect(t.calls.filter((c) => !c.method.endsWith(".list"))).toEqual([{ method: "plugin.pin", params: { id: "weather", pinned: true } }]);
       expect(cards).toHaveLength(4);
     }
+  });
+
+  test("the card is in plain words: what would change, under the name the person knows it by, and who wanted it", async () => {
+    const card = async (action: string, params: object, answers: Record<string, unknown> = {}) => {
+      const t = chat({ origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }), nameOf: (kind, id) => (kind === "bot" && id === "luna" ? "Luna" : undefined) }, (method) => answers[method] ?? { ok: true });
+      expect((await t.act(action, params)).isError).toBe(true);
+      expect(t.cards).toHaveLength(1);
+      return [(t.cards[0] as { fields: { title: { text: string } } }).fields.title.text, rows(t.cards[0])];
+    };
+    const by = { "Wanted by": "The bot Luna" };
+    expect(await card("plugin.pin", { id: "acme/weather", pinned: true }, { "plugin.list": { plugins: [{ id: "acme/weather", name: "Weather" }] } }))
+      .toEqual(["Stop updating this plugin?", { Plugin: "Weather", ID: "acme/weather", ...by }]);
+    expect(await card("bot.edit", { id: "pip", patch: { name: "Juniper", visualAnswers: false, face: { color: "mint" } } }, { "bot.records": { bots: [{ id: "pip", name: "Pip" }] } }))
+      .toEqual(["Change this bot?", { Bot: "Pip", ID: "pip", "New name": "Juniper", "Visual answers": "Off", Color: "mint", ...by }]);
+    expect(await card("device.relay.set", { mode: "custom", url: "https://relay.example.com" })).toEqual(["Change the relay your devices use?", { Relay: "Your own server", Address: "https://relay.example.com", ...by }]);
+    // One that has a card of ours in any turn has one here too, not two.
+    expect(await card("tool.setPermission", { server: "files", permission: "allow" })).toEqual(["Always allow these tools?", { "Tools of": "files", ...by }]);
+    expect(await card("reads.remove", { rule: "Read(~/Private/**)" })).toEqual(["Remove this read restriction?", { Rule: "Read(~/Private/**)", ...by }]);
+  });
+
+  test("every action says who asks: none when it reads, the engine, or a question of ours; one the engine would make with no card of its own waits for ours", async () => {
+    expect(Object.keys(ACTION_ASKS).sort()).toEqual(Object.keys(SETTINGS_ACTIONS).sort());
+    const read = Object.entries(ACTION_ASKS).filter(([, asks]) => asks === "reads").map(([a]) => a);
+    expect(read.filter((a) => !/\.(list|get|records|search|permissions|mutes)$/.test(a))).toEqual([]);
+    const other = (answers: Record<string, unknown>) => chat({ origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }) }, (method) => answers[method] ?? { applied: true });
+    const made = (t: ReturnType<typeof chat>) => t.calls.map((c) => c.method).filter((m) => m === "plugin.settings.set" || m === "plugin.index.remove");
+    const url = "https://plugins.example.com/index.json";
+    // Nothing came from this index, and this field feeds no host: the engine makes both at once.
+    const plain = other({ "plugin.list": { plugins: [{ id: "a", source: "index" }] }, "plugin.get": { plugin: { id: "a", provenance: {} } }, "plugin.settings.get": { settings: [{ key: "lines" }] } });
+    expect([(await plain.act("plugin.index.remove", { url })).isError, (await plain.act("plugin.field", { id: "a", field: "lines", value: 3 })).isError]).toEqual([true, true]);
+    expect([plain.cards.length, made(plain)]).toEqual([2, []]);
+    // Here it asks itself.
+    const own = other({ "plugin.list": { plugins: [{ id: "a", source: "index" }] }, "plugin.get": { plugin: { id: "a", provenance: { index: { url } } } }, "plugin.settings.get": { settings: [{ key: "host", asks: true }] }, "plugin.index.remove": { applied: false, card: "card_1" }, "plugin.settings.set": { applied: false, card: "card_2" } });
+    expect([(await own.act("plugin.index.remove", { url })).isError, (await own.act("plugin.field", { id: "a", field: "host", value: "x" })).isError]).toEqual([false, false]);
+    expect([own.cards.length, made(own)]).toEqual([0, ["plugin.index.remove", "plugin.settings.set"]]);
+  });
+
+  test("a card of the engine's whose detail is a list, or that has none, says who wanted it too", () => {
+    const text = { type: "text", text: "?" } as const, list = { type: "list", items: ["One"] } as const;
+    const by = { type: "rows", rows: [{ label: "Wanted by", value: "The bot Luna", name: true }] };
+    const wish = (fields: object, kind = "change") => underWish("The bot Luna", () => withWish({ kind, origin: "user", computers: [], effect: "other", fields } as never)).fields as Record<string, unknown>;
+    expect(wish({ title: text, detail: list })).toEqual({ title: text, detail: list, source: by });
+    expect(wish({ title: text, source: { type: "rows", rows: [] }, detail: list })).toEqual({ title: text, detail: list, source: by });
+    expect(wish({ title: text, what: list, source: text }, "plugin-ok")).toEqual({ title: text, what: list, source: text, detail: by });
+    expect(wish({ title: text, source: text, detail: list })).toEqual({ title: text, source: text, detail: { type: "list", items: ["One", "Wanted by: The bot Luna"] } });
+    expect(wish({ title: text }, "tool")).toEqual({ title: text });
   });
 
   test("reading asks nothing, and what the engine asks about itself gets no second card: its own says who wanted it", async () => {
