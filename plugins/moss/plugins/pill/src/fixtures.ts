@@ -52,8 +52,9 @@ export const APP_ACCESS: ApprovalCard = {
 export const SEALED: SealedFixtures = {
   "ask-7": {
     summary: "Allow Alpha to use Notebook?",
+    reach: "Always allow counts for all bots and agents.",
     icon: APP_ICON,
-    options: { always: "Always allow", session: "Allow this session", once: "Allow once", refuse: "Refuse" },
+    options: { always: "Always allow", session: "Allow until MOSS restarts", once: "Allow once", refuse: "Refuse" },
   },
   "ask-1": {
     source: "Alpha · Bash",

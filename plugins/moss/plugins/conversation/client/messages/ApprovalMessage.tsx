@@ -19,7 +19,7 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 type SealedField = CardFieldProps["name"];
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
-import { IconCheck, IconClock, IconCross, IconDash, IconShield } from "../icons";
+import { IconCheck, IconChevron, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
@@ -193,6 +193,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                 {options.some((o) => o.more) ? (
                   <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
                     {S.approvalMoreOptions}
+                    <span className="cl-conv-chevron" aria-hidden="true"><IconChevron /></span>
                   </button>
                 ) : null}
               </>}

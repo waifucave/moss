@@ -19,7 +19,7 @@ import { PluginMcp } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-const caller = (session: string, bot = "alpha"): Caller => ({ kind: "session", sessionId: session, sessionKind: "bot", bot }) as unknown as Caller;
+const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"): Caller => ({ kind: "session", sessionId: session, sessionKind: "bot", bot }) as unknown as Caller;
 
 /** A server that says it asks (or not), and before it answers a `js` call asks whether the session in the call's input, or the
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */

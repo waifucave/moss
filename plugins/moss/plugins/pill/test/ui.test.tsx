@@ -323,7 +323,7 @@ describe("glyphs", () => {
 test("a card about an app: its question, Always allow, and the other three answers once More options is pressed", () => {
   const { container } = render(<SealedKitContext.Provider value={mockSealedKit(SEALED)}><CardBody card={APP_ACCESS} draft={emptyDraft()} /></SealedKitContext.Provider>);
   const answers = () => [...container.querySelectorAll("[data-option]")].map((b) => b.getAttribute("data-option"));
-  expect(container.querySelector('[data-field="summary"]')?.textContent).toBe("Allow Alpha to use Notebook?");
+  expect(container.querySelector('[data-field="summary"]')?.textContent).toBe("Allow Alpha to use Notebook?Always allow counts for all bots and agents.");
   expect(answers()).toEqual(["always"]);
   fireEvent.click(screen.getByRole("button", { name: "More options" }));
   expect(answers()).toEqual(["always", "session", "once", "refuse"]);

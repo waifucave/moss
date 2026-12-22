@@ -416,7 +416,7 @@ export class MossApprovalBroker implements ApprovalBroker {
       card, effect: req.effect, computers: req.computers, ...(req.paths === undefined ? {} : { paths: req.paths }),
       ...(req.bot === undefined ? {} : { bot: req.bot, name: botDisplayName(name, req.bot) }), ...(req.session === undefined ? {} : { session: req.session }),
       ...(shape === undefined ? {} : { rule: { kind: shape.kind, target: shape.kind === "file" ? shortFolder(ruleDisplay(shape.target)) : ruleDisplay(shape.target) } }),
-      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.words === undefined ? {} : { words: req.words }),
+      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.access !== undefined ? { words: { labels: { reason: "Good to know" }, ...req.words, ask: this.#accessQuestion(req, req.access), said: ["title", "computer"] } } : req.words === undefined ? {} : { words: req.words }),
     });
   }
 

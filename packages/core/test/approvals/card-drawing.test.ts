@@ -97,7 +97,7 @@ const COLLECTED = [
   "src/devices/tests/main-methods.test.ts", "src/devices/tests/peer-program-keys.test.ts", "src/devices/tests/program-key-card.test.ts",
   "src/links/tests/group.test.ts", "src/registry/tests/ok-cards.test.ts", "src/plugin-host/tests/registry-methods.test.ts",
   "src/plugin-host/tests/layer-confirm-install.test.ts", "src/surfaces/tests/answers.test.ts", "src/surfaces/tests/key-loss.test.ts",
-  "test/approvals/answer-key-rotation.test.ts", "test/approvals/ask-less.test.ts", "test/approvals/browser-classing.test.ts",
+  "test/approvals/answer-key-rotation.test.ts", "test/approvals/app-access.test.ts", "test/approvals/ask-less.test.ts", "test/approvals/browser-classing.test.ts",
   "test/approvals/cloud-cards.test.ts", "test/approvals/edit-folder-offer.test.ts", "test/approvals/outside-sandbox.test.ts",
   "test/approvals/own-cards.test.ts", "test/approvals/shell-access.test.ts", "test/computers/ask-user.test.ts", "test/computers/node-parts.test.ts",
 ];
@@ -186,7 +186,8 @@ describe("the engine's cards, as every screen draws them", () => {
       const say = (card as unknown as Card).say!;
       expect(say.ask).not.toBe("");
       expect(Object.keys(say.labels).sort()).toEqual(Object.keys(card.fields).sort());
-      expect(say.always !== undefined).toBe(card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined);
+      // One line for "always": the saved rule's, or on a card about an app how far that answer reaches.
+      expect(say.always !== undefined).toBe((card as { access?: string }).access !== undefined || (card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined));
       // No sentence speaks the machine's language.
       expect(`${say.ask} ${say.always ?? ""}`).not.toMatch(/\bkind\b|\btarget\b|agent-start:|builtin:|undefined|\[object/);
     }

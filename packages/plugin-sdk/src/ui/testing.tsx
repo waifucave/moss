@@ -305,8 +305,8 @@ export function sealedTextOf(frame: Element): string | undefined {
   if (!src.startsWith("data:text/html")) return undefined;
   const html = decodeURIComponent(src.slice(src.indexOf(",") + 1));
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
-  // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question.
-  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? /<p class="access-ask">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question and its lines.
+  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
   return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
@@ -633,12 +633,13 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const text = runtime.sealedText?.(cardId, element) ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
       const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
-      // Whether an app may be used: the app draws the icon, the question and the note in its one line.
+      // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.
       const about = runtime.approvals?.cards().find((c) => c.id === cardId);
       if (element === "field:summary" && about?.access !== undefined) {
         const note = runtime.sealedText?.(cardId, "field:reason");
         const icon = runtime.sealedIcon?.(cardId);
-        const said = accessCardOf({ access: about.access, fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
+        const reach = runtime.sealedText?.(cardId, "say:always");
+        const said = accessCardOf({ access: about.access, ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
         return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
       }
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;

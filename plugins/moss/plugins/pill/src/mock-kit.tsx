@@ -8,7 +8,7 @@ import { Glyph } from "./ui/glyphs";
 import { MIN_SEALED_BUTTON, SealedCardIdProvider, tokenProperty, useSealedCardId, type SealedButtonProps, type SealedCardKit, type SealedField, type SealedFieldProps } from "./ui/sealed";
 
 /** Each card's field text, and its options' labels by id (what the core's frames would draw). */
-export type SealedFixtures = Readonly<Record<string, Partial<Record<SealedField, string>> & { readonly options?: Readonly<Record<string, string>>; /** The app's icon on a card about it (a small PNG, base64). */ readonly icon?: string }>>;
+export type SealedFixtures = Readonly<Record<string, Partial<Record<SealedField, string>> & { readonly options?: Readonly<Record<string, string>>; /** The app's icon on a card about it (a small PNG, base64). */ readonly icon?: string; /** The line under its question. */ readonly reach?: string }>>;
 
 export function mockSealedKit(fixtures: SealedFixtures, onAnswer?: (cardId: string, approved: boolean) => void): SealedCardKit {
   function Field({ name, lines, className }: SealedFieldProps): ReactElement | null {
@@ -22,7 +22,10 @@ export function mockSealedKit(fixtures: SealedFixtures, onAnswer?: (cardId: stri
       return (
         <span className={className} data-sealed="field" data-field={name} style={{ display: "flex", alignItems: "center", gap: 12, fontWeight: 600 }}>
           <img alt="" width={36} height={36} src={`data:image/png;base64,${icon}`} />
-          {text}
+          <span>
+            {text}
+            <span style={{ display: "block", marginTop: 2, fontSize: "0.88em", fontWeight: 400, opacity: 0.7 }}>{fixtures[id!]?.reach}</span>
+          </span>
         </span>
       );
     }

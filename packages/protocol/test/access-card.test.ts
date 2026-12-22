@@ -13,6 +13,7 @@ describe("the access card's drawing", () => {
     expect(accessCardOf({ access: "app", fields: {} })).toBeUndefined();
     expect(accessCardOf(card())).toEqual({ kind: "app", title: "Allow Alpha to use TextEdit?", mark: "app", letter: "T" });
     expect(accessCardOf(card({}, { reason: { type: "text", text: "This app can run commands." } }))!.note).toBe("This app can run commands.");
+    expect(accessCardOf(card({ say: { ask: "Allow Alpha to use TextEdit?", labels: {}, always: "Always allow counts for all bots and agents.", said: [] } }))!.reach).toBe("Always allow counts for all bots and agents.");
   });
 
   test("the app's icon where there is one, else its first letter; the mouse and keyboard and the person's own browser have their marks", () => {
@@ -27,6 +28,12 @@ describe("the access card's drawing", () => {
   test("the marks are the ones of MOSS's icon set", async () => {
     const { paths } = await Bun.file(`${import.meta.dir}/../../plugin-sdk/src/ui/icons/icons.json`).json() as { paths: Record<string, string> };
     expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, globe: paths.globe! });
+  });
+
+  test("the note comes before the line on how far Always allow reaches, each a line of its own", () => {
+    const both = html(card({ say: { ask: "", labels: {}, always: "Counts for <all>.", said: [] } }, { reason: { type: "text", text: "This app can run commands." } }));
+    expect(both).toContain('<p class="access-note">This app can run commands.</p><p class="access-note">Counts for &lt;all>.</p>');
+    expect(html(card())).not.toContain("access-note");
   });
 
   test("a name in the question stays text", () => {

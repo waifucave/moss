@@ -10,9 +10,10 @@ import { SealedFrames as MossFrames } from "../../moss/src/main/sealed";
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const CARD = {
   id: "card_app", kind: "tool", access: "app" as const, accessRow: "opensky:com.apple.TextEdit", computer: "Studio", session: "s_alpha", bot: "alpha", origin: "bot", issuedAt: 0, expiresAt: null, hash: "h",
+  say: { ask: "Allow Alpha to use TextEdit?", labels: {}, always: "Always allow counts for all bots and agents.", said: [] },
   fields: { title: { type: "text", text: "Allow Alpha to use TextEdit?" }, computer: { type: "text", text: "Studio" }, reason: { type: "text", text: "This app can run commands." } },
   options: [
-    { id: "always", kind: "approve" as const, label: "Always allow" }, { id: "session", kind: "approve" as const, label: "Allow this session", more: true as const },
+    { id: "always", kind: "approve" as const, label: "Always allow" }, { id: "session", kind: "approve" as const, label: "Allow until MOSS restarts", more: true as const },
     { id: "once", kind: "approve" as const, label: "Allow once", more: true as const }, { id: "refuse", kind: "deny" as const, label: "Refuse", more: true as const },
   ],
 };
@@ -28,6 +29,7 @@ for (const [app, p] of Object.entries(pages)) {
       expect(html).toContain(`data:image/png;base64,${PNG}`);
       expect(html).toContain("Allow Alpha to use TextEdit?");
       expect(html).toContain("This app can run commands.");
+      expect(html).toContain("Always allow counts for all bots and agents.");
       const body = html.slice(html.indexOf("<main"));
       expect(body).toMatch(/<details class="access-more"><summary>More options<\/summary>/);
       const behind = body.slice(body.indexOf("<details"), body.indexOf("</details>"));
@@ -74,5 +76,6 @@ test("the one frame a part places in MOSS Code: the icon, the question and the n
   const html = codePages.accessFieldPage({ cardId: CARD.id, token: "t".repeat(43), access: accessCardOf(CARD)!, icon: PNG });
   expect(html).toContain('class="access"');
   expect(html).toContain("This app can run commands.");
+  expect(html).toContain("Always allow counts for all bots and agents.");
   expect(html).not.toContain('class="seal-button"');
 });

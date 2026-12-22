@@ -89,8 +89,9 @@ export const QUESTIONS_2: QuestionCard = {
 export const SEALED: SealedFixtures = {
   "approval-4": {
     summary: "Allow Alpha to use Notebook?",
+    reach: "Always allow counts for all bots and agents.",
     icon: APP_ICON,
-    options: { always: "Always allow", session: "Allow this session", once: "Allow once", refuse: "Refuse" },
+    options: { always: "Always allow", session: "Allow until MOSS restarts", once: "Allow once", refuse: "Refuse" },
   },
   "approval-1": {
     source: "Alpha · Bash",

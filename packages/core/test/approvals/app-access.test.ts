@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Card, cardHashInput, type AppAccessAnswer, type Level } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
-import { AccessQuestion, AppAccess, RUNS_COMMANDS_NOTE, accessRowId, fileAccessStore, fileIconStore, type AccessAsker } from "../../src/approvals/app-access";
+import { ALWAYS_REACH_LINE, AccessQuestion, AppAccess, RUNS_COMMANDS_NOTE, accessRowId, fileAccessStore, fileIconStore, type AccessAsker } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { cardMetaOf } from "../../src/contracts/approval-broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -56,13 +56,22 @@ describe("the card", () => {
       expect(c.fields.title).toEqual({ type: "text", text: "Allow Alpha to use TextEdit?" });
       expect(c.options).toEqual([
         { id: "always", kind: "approve", label: "Always allow" },
-        { id: "session", kind: "approve", label: "Allow this session", more: true },
+        { id: "session", kind: "approve", label: "Allow until MOSS restarts", more: true },
         { id: "once", kind: "approve", label: "Allow once", more: true },
         { id: "refuse", kind: "deny", label: "Refuse", more: true },
       ]);
       expect(c).toMatchObject({ kind: "tool", computer: "Studio", session: "s_alpha", bot: "alpha", access: "app", accessRow: "opensky:com.apple.TextEdit", expiresAt: null });
       expect(Object.keys(c.fields).sort()).toEqual(["computer", "title"]);
+      expect(c.say).toMatchObject({ ask: "Allow Alpha to use TextEdit?", always: ALWAYS_REACH_LINE, said: ["computer", "title"] });
     }
+  });
+
+  test("a coding session is offered its session, a bot the time until MOSS restarts; every card says how far Always allow reaches", async () => {
+    const w = world();
+    await w.access.ask(question(), agent());
+    await w.access.ask(mouse(), bot());
+    expect(w.cards.map((c) => c.options[1]!.label)).toEqual(["Allow this session", "Allow until MOSS restarts"]);
+    expect(w.cards.map((c) => c.say?.always)).toEqual([ALWAYS_REACH_LINE, ALWAYS_REACH_LINE]);
   });
 
   test("the whole card passes the protocol's own shape unchanged, so a phone counts the same hash", async () => {
@@ -105,17 +114,33 @@ describe("what each answer keeps", () => {
     if (process.platform !== "win32") expect(statSync(join(w.dir, "rules", "app-access.json")).mode & 0o777).toBe(0o600);
   });
 
-  test("Allow this session holds for that conversation only, and ends with it", async () => {
-    const w = world();
-    await w.access.ask(question(), bot());
+  test("Allow this session holds for that coding session only, and ends with it", async () => {
+    const w = world({ wait: 1 });
+    await w.access.ask(question(), agent());
     await w.answer(w.cards[0]!, "session");
-    w.access.turnEnded("s_alpha");
-    expect(await w.access.ask(question(), bot())).toBe("accept");
-    expect(await w.access.ask(question({ session: "s_beta" }), bot({ session: "s_beta", bot: "beta" }))).toBe("cancel");
+    w.access.turnEnded("s_code");
+    expect(await w.access.ask(question(), agent())).toBe("accept");
+    expect(await w.access.ask(question(), agent({ session: "s_other" }))).toBe("cancel");
     expect(w.cards).toHaveLength(2);
-    w.access.sessionEnded("s_alpha");
-    expect(await w.access.ask(question(), bot())).toBe("cancel");
+    w.access.sessionEnded("s_code");
+    expect(await w.access.ask(question(), agent())).toBe("cancel");
     expect(w.cards).toHaveLength(3);
+  });
+
+  test("Allow until MOSS restarts holds for that bot wherever it works, and is over with a restart or the bot", async () => {
+    const w = world();
+    const routine = bot({ session: "s_alpha_routine" });
+    await w.access.ask(question(), bot());
+    await w.access.ask(question(), routine);
+    await w.answer(w.cards[0]!, "session");
+    // One answer settles the card its routine left open, and holds once either conversation has ended.
+    expect(w.settled).toEqual(["approved session", "withdrawn"]);
+    w.access.sessionEnded("s_alpha_routine");
+    expect(await w.access.ask(question(), bot())).toBe("accept");
+    expect(await w.access.ask(question(), bot({ session: "s_beta", bot: "beta" }))).toBe("cancel");
+    expect(await world({ home: w.dir }).access.ask(question(), bot())).toBe("cancel");
+    w.access.botGone("alpha");
+    expect(await w.access.ask(question(), bot())).toBe("cancel");
   });
 
   test("Allow once lasts to the end of the turn that uses it, also when the answer came after the turn that asked", async () => {
@@ -174,7 +199,7 @@ describe("waiting for the person", () => {
     expect(await w.access.ask(question(), bot())).toBe("cancel");
     expect(w.told).toEqual([]);
     await w.answer(w.cards[0]!, "session");
-    expect(w.told).toEqual([["s_alpha", "The person lets you use TextEdit in this conversation. Go on with what you needed it for."]]);
+    expect(w.told).toEqual([["s_alpha", "The person lets you use TextEdit until MOSS restarts. Go on with what you needed it for."]]);
     await w.access.ask(question({ id: "com.apple.Notes", name: "Notes" }), bot());
     await w.answer(w.cards[1]!, "refuse");
     expect(w.told[1]).toEqual(["s_alpha", "The person doesn't want you to use Notes. Go on without it, or tell them what you can't do."]);

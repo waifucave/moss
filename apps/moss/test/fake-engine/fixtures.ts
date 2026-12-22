@@ -84,9 +84,10 @@ export function appCardsAt(now: number): Card[] {
     id: `card_${bot}_app`, kind: "tool", access: "app", accessRow: row, computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
     fields: { title: { type: "text", text: title }, computer: { type: "text", text: "Studio" }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) },
     options: [
-      { id: "always", kind: "approve", label: "Always allow" }, { id: "session", kind: "approve", label: "Allow this session", more: true },
+      { id: "always", kind: "approve", label: "Always allow" }, { id: "session", kind: "approve", label: "Allow until MOSS restarts", more: true },
       { id: "once", kind: "approve", label: "Allow once", more: true }, { id: "refuse", kind: "deny", label: "Refuse", more: true },
     ],
+    say: { ask: title, labels: { title: "Request", computer: "Environment", ...(note === undefined ? {} : { reason: "Good to know" }) }, always: "Always allow counts for all bots and agents.", said: ["computer", "title"] },
     ...over,
   } as Omit<Card, "hash">);
   return [

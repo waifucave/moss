@@ -7,8 +7,9 @@ import { APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER } f
 /** The control over the card's other answers. It answers nothing, so a part draws it itself. */
 export const MORE_OPTIONS_TEXT = "More options";
 
-/** What such a card says: its question, its one note, and what stands for the app where the system gives no icon. */
-export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; mark: "app" | "pointer" | "globe"; letter: string }
+/** What such a card says: its question, its one note, how far its first answer reaches (`Card.say.always`), and what stands for the app
+ *  where the system gives no icon. */
+export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "globe"; letter: string }
 
 const textOf = (v: unknown): string | undefined => {
   const f = v as { type?: unknown; text?: unknown } | undefined | null;
@@ -23,14 +24,14 @@ const letterOf = (title: string): string => {
 };
 
 /** An access card's words, or `undefined` for any other card (it keeps its ordinary drawing). */
-export function accessCardOf(card: { access?: unknown; accessRow?: unknown; fields: Readonly<Record<string, unknown>> }): AccessCardSaid | undefined {
+export function accessCardOf(card: { access?: unknown; accessRow?: unknown; say?: { always?: unknown }; fields: Readonly<Record<string, unknown>> }): AccessCardSaid | undefined {
   if (card.access !== "app" && card.access !== "foreground") return undefined;
   const title = textOf(card.fields.title);
   if (title === undefined) return undefined;
-  const note = textOf(card.fields.reason);
+  const note = textOf(card.fields.reason), reach = card.say?.always;
   const mark = card.access === "foreground" || card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_FOREGROUND}` ? "pointer"
     : card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_OWN_BROWSER}` ? "globe" : "app";
-  return { kind: card.access, title, ...(note !== undefined && note !== "" ? { note } : {}), mark, letter: letterOf(title) };
+  return { kind: card.access, title, ...(note !== undefined && note !== "" ? { note } : {}), ...(typeof reach === "string" && reach !== "" ? { reach } : {}), mark, letter: letterOf(title) };
 }
 
 /** The card's answers in view and the ones behind "More options" (`CardOption.more`), each in the engine's order. */
@@ -53,10 +54,10 @@ const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: strin
   isIconPng(icon) ? `<img class="access-icon" alt="" src="data:image/png;base64,${icon}">`
     : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark])}</span>`;
 
-/** The icon, the question and the note: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
+/** The icon, the question, the note and how far Always allow reaches: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
 export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
   const text = (t: string): string => input.esc(input.escape(t));
-  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.note === undefined ? "" : `<p class="access-note">${text(said.note)}</p>`}</div></section>`;
+  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${[said.note, said.reach].map((line) => (line === undefined ? "" : `<p class="access-note">${text(line)}</p>`)).join("")}</div></section>`;
 }
 
 /** The look, in the page's own tokens (`--seal-*`, the card's own `--moss-card-*`). The other answers sit in a closed `details`, whose summary

@@ -5,8 +5,9 @@
 //   `_meta["opensky/access"]`; runtime-sdk/turn-loop/plugin-mcp.ts hands it here, only from a server of the build's own copy
 //   and only while the session it names has a call running there). OpenSky keeps nothing: this is the one list of answers.
 // * **The answers:** "always" and "refuse" are the person's for every bot and agent on this environment, until they change
-//   them in Settings. "session" holds for the asking conversation, "once" until the turn that used it ends; both live in
-//   memory. In Settings an app answered with either stands as Ask.
+//   them in Settings, and the card says so. "session" is a coding session's until it ends; a bot's chat never ends, so for a bot
+//   it is that bot's (its chat, its routines, its agents) until MOSS restarts, and the button says that. "once" holds until the
+//   turn that used it ends. Both live in memory. In Settings an app answered with either stands as Ask.
 // * **The card** shows at every level, fully automatic included, until "Always allow" (the owner's word). At read-only an app
 //   may be looked at (its card asks for that), and every act is refused with no card.
 // * **Waiting:** a bot's turn never waits on it (the bots' rule): the bot is told at once that the answer is still open,
@@ -43,6 +44,8 @@ const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 
 /** The one line a card adds for an app that can run commands (a terminal): MOSS's own words. */
 export const RUNS_COMMANDS_NOTE = "This app can run commands.";
+/** How far the first answer reaches, on every such card: it is no answer to this bot alone. */
+export const ALWAYS_REACH_LINE = "Always allow counts for all bots and agents.";
 
 const AppRef = z.object({ id: z.string().min(1).max(512), name: z.string().max(512) });
 /** One question, as OpenSky sends it. */
@@ -194,21 +197,25 @@ function shownName(name: string, id: string): string {
 const cardName = (id: string, name: string): string => OWN_NAMES[id]?.card ?? shownName(name, id);
 
 /** What the conversation is told when the answer comes after its call went on without it. */
-export function lateAnswerText(name: string, allowed: boolean, answer: "always" | "session" | "once" | "refuse"): string {
+export function lateAnswerText(name: string, allowed: boolean, answer: "always" | "session" | "once" | "refuse", bot = false): string {
   if (!allowed) return `The person doesn't want you to use ${name}. Go on without it, or tell them what you can't do.`;
-  return `The person lets you use ${name}${answer === "once" ? " this once" : answer === "session" ? " in this conversation" : ""}. Go on with what you needed it for.`;
+  return `The person lets you use ${name}${answer === "once" ? " this once" : answer === "session" ? (bot ? " until MOSS restarts" : " in this session") : ""}. Go on with what you needed it for.`;
 }
 
 type Choice = "always" | "session" | "once" | "refuse";
 const CHOICES: readonly Choice[] = ["always", "session", "once", "refuse"];
 
-/** A card's options: the first in view, the rest behind "More options". */
-export const ACCESS_OPTIONS: NonNullable<MossApprovalRequest["options"]> = [
+/** A card's options: the first in view, the rest behind "More options". Each says what it does for the one who asks: a coding session
+ *  ends, a bot's chat doesn't. */
+export const accessOptions = (bot: boolean): NonNullable<MossApprovalRequest["options"]> => [
   { id: "always", kind: "approve", label: "Always allow" },
-  { id: "session", kind: "approve", label: "Allow this session", more: true },
+  { id: "session", kind: "approve", label: bot ? "Allow until MOSS restarts" : "Allow this session", more: true },
   { id: "once", kind: "approve", label: "Allow once", more: true },
   { id: "refuse", kind: "deny", label: "Refuse", more: true },
 ];
+
+/** Whose a "session" answer is: the bot's, wherever it works, or the one coding session's. */
+const holderOf = (who: { session: string; bot?: string }): string => (who.bot === undefined ? `session:${who.session}` : `bot:${who.bot}`);
 
 interface Open {
   session: string;
@@ -244,7 +251,7 @@ export interface AppAccessOptions {
 export class AppAccess {
   readonly #o: AppAccessOptions;
   readonly #rows = new Map<string, AccessRow>();
-  /** Per conversation: the ids allowed for it, and those allowed once (whether a call used the answer yet). */
+  /** The ids allowed for a coding session or a bot (`holderOf`), and those allowed once in a conversation (whether a call used the answer yet). */
   readonly #session = new Map<string, Set<string>>();
   readonly #once = new Map<string, Map<string, boolean>>();
   readonly #open = new Map<string, Open>();
@@ -303,10 +310,10 @@ export class AppAccess {
     if (this.#readOnly.has(who.session) && !ACCESS_READ_ACTIONS.includes(q.action)) return "decline";
     if (q.kind === "foreground" && q.app) {
       // An app the person refused stays refused; one they allowed needs no question of its own for the mouse and keyboard.
-      const app = this.#known(who.session, q.app.id);
+      const app = this.#known(who, q.app.id);
       if (app !== undefined) return app;
     }
-    const known = this.#known(who.session, q.id);
+    const known = this.#known(who, q.id);
     if (known !== undefined) return known;
     const key = `${who.session}\u0000${q.id}`;
     let open = this.#open.get(key);
@@ -315,10 +322,10 @@ export class AppAccess {
       this.#open.set(key, open);
       await this.#loadIcon(q, who);
       // Answered in Settings, or the conversation gone, while the icon was read.
-      if (this.#open.get(key) !== open) return this.#known(who.session, q.id) ?? "cancel";
+      if (this.#open.get(key) !== open) return this.#known(who, q.id) ?? "cancel";
       if (!this.#raise(key, open, q, who)) { this.#open.delete(key); return "cancel"; }
       // The broker may have settled it at once (it is stopping).
-      if (this.#open.get(key) !== open) return this.#known(who.session, q.id) ?? "cancel";
+      if (this.#open.get(key) !== open) return this.#known(who, q.id) ?? "cancel";
     }
     if (!who.waits) { open.tell = true; return "cancel"; }
     return this.#wait(open);
@@ -350,7 +357,8 @@ export class AppAccess {
       effect: "screen", cardAlways: true,
       access: { kind: q.kind, row: accessRowId(q.id), name: cardName(q.id, q.name), ...(who.agent === undefined ? {} : { who: who.agent }) },
       fields: { ...(q.note === undefined ? {} : { reason: { type: "text", text: RUNS_COMMANDS_NOTE } }), computer: { type: "text", text: plainOf(computer) } },
-      options: ACCESS_OPTIONS.map((o) => ({ ...o })),
+      options: accessOptions(who.bot !== undefined),
+      words: { always: ALWAYS_REACH_LINE },
     };
     const cardId = broker.raiseHeld(req, (d) => this.#settled(key, open, q, d));
     if (cardId === undefined) return false;
@@ -363,11 +371,12 @@ export class AppAccess {
     const choice = d.by === "card" ? CHOICES.find((c) => c === d.optionId) : undefined;
     if (choice === undefined || (choice !== "refuse") !== d.allowed) { this.#finish(key, open, "cancel"); return; }
     this.#keep({ id: q.id, kind: q.kind, name: q.name, answer: choice === "always" || choice === "refuse" ? choice : "ask", at: this.#o.now() });
-    if (choice === "session") this.#of(this.#session, open.session, () => new Set<string>()).add(q.id);
+    if (choice === "session") this.#of(this.#session, holderOf(open), () => new Set<string>()).add(q.id);
     if (choice === "once") this.#of(this.#once, open.session, () => new Map<string, boolean>()).set(q.id, false);
     this.#finish(key, open, choice);
     if (choice === "refuse") this.#dropGrants(q.id);
     if (choice === "always" || choice === "refuse") this.#closeOthers(q.id, choice);
+    if (choice === "session") this.#closeOthers(q.id, choice, holderOf(open));
   }
 
   /** Ends an open question: its waiting calls hear the answer, and a conversation that went on without it is told. */
@@ -377,23 +386,23 @@ export class AppAccess {
     if (how === "once" && open.waiting.size > 0) this.#once.get(open.session)?.set(open.id, true);
     for (const w of [...open.waiting]) w(a);
     if (how === "cancel" || !open.tell) return;
-    try { this.#o.tell?.(open.session, lateAnswerText(cardName(open.id, open.name), how !== "refuse", how)); } catch (err) { this.#o.log?.(`[app access] ${open.session} couldn't be told of an answer: ${err instanceof Error ? err.message : String(err)}`); }
+    try { this.#o.tell?.(open.session, lateAnswerText(cardName(open.id, open.name), how !== "refuse", how, open.bot !== undefined)); } catch (err) { this.#o.log?.(`[app access] ${open.session} couldn't be told of an answer: ${err instanceof Error ? err.message : String(err)}`); }
   }
 
-  /** An answer for every conversation settles the other cards open for the same app. */
-  #closeOthers(id: string, how: "always" | "refuse"): void {
+  /** An answer that counts for others settles their cards open for the same app: every conversation's, or one bot's (`holder`). */
+  #closeOthers(id: string, how: "always" | "refuse" | "session", holder?: string): void {
     for (const [key, open] of [...this.#open]) {
-      if (open.id !== id) continue;
+      if (open.id !== id || (holder !== undefined && holderOf(open) !== holder)) continue;
       this.#finish(key, open, how);
       if (open.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: open.cardId });
     }
   }
 
-  #known(session: string, id: string): "accept" | "decline" | undefined {
+  #known(who: { session: string; bot?: string }, id: string): "accept" | "decline" | undefined {
     const answer = this.#rows.get(id)?.answer;
     if (answer === "refuse") return "decline";
-    if (answer === "always" || this.#session.get(session)?.has(id) === true) return "accept";
-    const once = this.#once.get(session);
+    if (answer === "always" || this.#session.get(holderOf(who))?.has(id) === true) return "accept";
+    const once = this.#once.get(who.session);
     if (once?.has(id) !== true) return undefined;
     once.set(id, true);
     return "accept";
@@ -430,16 +439,17 @@ export class AppAccess {
     if (once.size === 0) this.#once.delete(session);
   }
 
-  /** A conversation is over (stopped, deleted): its answers go, and its open cards with them. */
+  /** A conversation is over (stopped, deleted): its own answers go, and its open cards with them. */
   sessionEnded(session: string): void {
-    this.#session.delete(session);
+    this.#session.delete(holderOf({ session }));
     this.#once.delete(session);
     this.#readOnly.delete(session);
     this.#withdraw((open) => open.session === session);
   }
 
-  /** A bot was removed, archived or deleted: its open cards go. */
+  /** A bot was removed, archived or deleted: its answers and its open cards go. */
   botGone(bot: string): void {
+    this.#session.delete(holderOf({ session: "", bot }));
     this.#withdraw((open) => open.bot === bot);
   }
 
