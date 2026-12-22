@@ -7,6 +7,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 
@@ -25,6 +26,17 @@ if (!present && onCi) {
   });
 }
 const row = present ? test : test.skip;
+
+row("the pinned runtime imports only what ships with it: files of its own and what the runtime has built in", () => {
+  const scan = new Bun.Transpiler({ loader: "js" });
+  const others: string[] = [];
+  for (const file of new Bun.Glob("src/**/*.mjs").scanSync({ cwd: RUNTIME_DIR })) {
+    const text = readFileSync(join(RUNTIME_DIR, file), "utf8").replace(/^#!.*/, "");
+    for (const i of scan.scanImports(text)) if (!i.path.startsWith(".") && !isBuiltin(i.path)) others.push(`${file}: ${i.path}`);
+  }
+  // The plugin's build refuses any other package, for a release and for a development copy.
+  expect(others).toEqual([]);
+});
 // The engine puts its plugin Bun first on the PATH, so the launcher's `bun` is it; here, the Bun running this test.
 const PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(":");
 const fillBase = (data: string) => ({ plugin: root, data, setting: () => undefined, secret: () => undefined });

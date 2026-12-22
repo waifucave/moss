@@ -4,10 +4,11 @@
   "fetch": {
     "darwin-arm64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/91d418f9ff53cfe5cb4c00982073ded4444cf67b.tar.gz",
-        "sha256": "e940d1dc9cd47c4aeff0d6e34fcdc7136364fc63d608e8aa251f3d5a7f0267ef",
+        "url": "https://github.com/waifucave/opensky/archive/caf4c24e402a5101687c0e8e42df0fabb8b61477.tar.gz",
+        "sha256": "038f9b8697b200f999e4272dae66fad5068b22cdc1c7fa551939d661270bab1a",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"]
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"],
+        "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ]
   },

@@ -102,7 +102,7 @@ describe("the build file, the pin and the scripts", () => {
     expect(archiveCommit(decl.url).repo).toBe("waifucave/opensky");
     expect(archiveCommit(decl.url).commit).toMatch(/^[0-9a-f]{40}$/);
     expect(decl.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"], undefined]);
+    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"], ["src/browser/playwright-launch.mjs"]]);
     expect(manifest.botCode).toEqual(["runtime"]);
     console.log(`[opensky evidence] pin: ${archiveCommit(decl.url).commit} sha256 ${decl.sha256}`);
   });
