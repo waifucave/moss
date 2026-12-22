@@ -60,7 +60,7 @@ impl PhoneCore {
     /// credential through the usual exchange. The offer never crosses the UI boundary.
     pub async fn join_phone_pairing(self: Arc<Self>, computer_id: String, app: PhoneApp, shared: Arc<dyn SecretStorage>) -> Result<PairedComputer, CoreError> {
         runtime::spawn(async move {
-            let open = pairing::OpenPairing::new(self.open_pairings.clone());
+            let open = pairing::OpenPairing::new(self.endpoints.open_pairings.clone());
             if !computers::list(&self.storage)?.is_empty() { return Err(CoreError::refused("this host slot is already paired")); }
             let me = self.ident();
             let item = Zeroizing::new(shared.load(ITEM.into())?.ok_or_else(missing)?);
@@ -74,6 +74,7 @@ impl PhoneCore {
             let target = Target {
                 key, relay: a[5].as_str().map(str::to_owned),
                 addrs: a[6].as_array().ok_or_else(missing)?.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+                others: self.endpoints.relays(),
             };
             let grant = statement(&computer_id, parent, app, &enrollment.public());
             let binding = encode(&Cbor::Array(vec![
@@ -86,7 +87,7 @@ impl PhoneCore {
             drop(enrollment);
             drop(item);
             let ep = self.endpoint().await?;
-            let conn = net::dial(&ep, &target, "moss/phone-app/1", STEP).await?;
+            let conn = net::dial(&ep, &target, "moss/phone-app/1", STEP, false).await?;
             let offer = tokio::time::timeout(STEP, async {
                 let (mut send, mut recv) = conn.open_bi().await.map_err(|_| missing())?;
                 net::write_frame(&mut send, &request).await?;
@@ -98,7 +99,7 @@ impl PhoneCore {
             }).await.map_err(|_| CoreError::offline("the computer did not answer"))??;
             let parsed = companion_offer(pairing::parse_qr(&offer)?, target)?;
             drop(offer);
-            let pair = pairing::begin_offer(&ep, me, self.storage.clone(), parsed, app, open).await?;
+            let pair = pairing::begin_offer(&ep, me, self.storage.clone(), parsed, app, self.endpoints.relays(), open).await?;
             let computer = pair.confirm().await?;
             // A stale copy cannot enroll a third app: the engine also enforces a single sibling.
             let _ = shared.delete(ITEM.into());
@@ -120,7 +121,7 @@ mod tests {
         };
         let target = Target {
             key: host_key, relay: Some("https://relay.example".into()),
-            addrs: vec!["10.0.2.2:47123".into(), "127.0.0.1:47123".into()],
+            addrs: vec!["10.0.2.2:47123".into(), "127.0.0.1:47123".into()], others: vec![],
         };
         let merged = companion_offer(offer(), target.clone()).unwrap();
         assert_eq!(merged.lan, ["10.0.2.2:47123"]);

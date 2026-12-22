@@ -8,7 +8,10 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -19,7 +22,7 @@ use moss_phone_core::{
     computers,
     keys::{device_id_for, Ed25519Key},
     net::{read_frame, write_frame},
-    AnswerKeyHolder, ConnEvent, ConnectOptions, CoreConfig, PairedComputer, PhoneApp, PhoneCore, PhoneOs, RelayChoice, SecretStorage, StorageError,
+    environment_of_code, AnswerKeyHolder, ConnEvent, ConnectOptions, CoreConfig, PairedComputer, PhoneApp, PhoneCore, PhoneOs, Reach, RelayChoice, SecretStorage, StorageError,
 };
 use serde_json::{json, Value};
 
@@ -60,6 +63,8 @@ enum At {
 struct Computer {
     ep: iroh::Endpoint,
     key: Ed25519Key,
+    /// Answers every phone "not paired", as a computer whose list doesn't have it.
+    strangers: Arc<AtomicBool>,
 }
 
 impl Computer {
@@ -80,12 +85,17 @@ impl Computer {
         let ep = b.bind().await.unwrap();
         let id = device_id_for(&key.public());
         let door = ep.clone();
+        let strangers = Arc::new(AtomicBool::new(false));
+        let no = strangers.clone();
         tokio::spawn(async move {
             while let Some(inc) = door.accept().await {
                 let Ok(accepting) = inc.accept() else { continue };
-                let id = id.clone();
+                let (id, no) = (id.clone(), no.clone());
                 tokio::spawn(async move {
                     let Ok(conn) = accepting.await else { return };
+                    if no.load(Ordering::SeqCst) {
+                        return conn.close(2u32.into(), b"not a paired device");
+                    }
                     let lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>> = Arc::default();
                     while let Ok((send, recv)) = conn.accept_bi().await {
                         tokio::spawn(stream(conn.clone(), send, recv, id.clone(), lanes.clone()));
@@ -93,7 +103,7 @@ impl Computer {
                 });
             }
         });
-        Computer { ep, key }
+        Computer { ep, key, strangers }
     }
 
     /// The relay it is on, once it is connected to one; None when the runner can't have one.
@@ -347,4 +357,119 @@ async fn the_environment_used_last_is_reached_by_itself_once_it_answers() {
     let core2 = open_phone(&others, RelayChoice::Disabled);
     let conn2 = core2.clone().connect(other_id, opts()).await.unwrap();
     assert!(up_within(&conn2, Duration::from_secs(5)).await.is_some());
+}
+
+/// What the store holds of the one computer in it.
+fn held(storage: &Arc<MemStorage>) -> PairedComputer {
+    let s: Arc<dyn SecretStorage> = storage.clone();
+    computers::list(&s).unwrap().remove(0)
+}
+
+/// The log of a link says what happened in plain words: no address, no key, no id.
+fn plain(lines: &[String], c: &PairedComputer) {
+    for l in lines {
+        assert!(!l.contains("127.0.0.1") && !l.contains("://") && !l.contains(&c.id) && !l.contains(&c.public_key), "{l}");
+    }
+}
+
+/// The phone's own endpoint is dead (iOS takes the sockets of an app it put away): the link opens a fresh one.
+#[cfg(feature = "test-hooks")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_brought_back_on_a_dead_endpoint_connects_on_a_fresh_one() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start(Ed25519Key::generate(), At::Loopback).await;
+    let storage = Arc::new(MemStorage::default());
+    let id = paired(&storage, c.record(None, c.addrs()));
+    let core = open_phone(&storage, RelayChoice::Disabled);
+    let conn = core.clone().connect(id, opts()).await.unwrap();
+    assert!(up_within(&conn, LIMIT).await.is_some());
+    conn.in_front(false);
+    core.kill_endpoint_for_test().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    conn.in_front(true);
+    conn.network_changed();
+    let took = up_within(&conn, LIMIT).await;
+    say("brought back, the phone's endpoint dead", took, LIMIT);
+    let log = conn.take_log();
+    println!("FIRST-LINK its log: {log:?}");
+    assert!(took.is_some_and(|t| t < Duration::from_secs(4)), "{took:?}");
+    assert!(log.iter().any(|l| l.contains("a fresh network endpoint")));
+    plain(&log, &held(&storage));
+    // Shut down, the core opens none again by itself.
+    core.clone().shutdown().await;
+    conn.try_again();
+    assert!(up_within(&conn, Duration::from_secs(4)).await.is_none());
+}
+
+/// "Can't be reached" is said only once several tries came to nothing, "not paired" only when the computer says so, and
+/// neither while the link is up; each goes by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_screen_is_told_is_true() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start(Ed25519Key::generate(), At::Loopback).await;
+    let storage = Arc::new(MemStorage::default());
+    let id = paired(&storage, c.record(None, c.addrs()));
+    let addr = c.addrs().remove(0);
+    let key = c.key;
+    c.ep.close().await;
+    let core = open_phone(&storage, RelayChoice::Disabled);
+    let conn = core.clone().connect(id, opts()).await.unwrap();
+    let t = Instant::now();
+    assert_eq!(conn.reach(), Reach::Trying);
+    while conn.reach() == Reach::Trying && t.elapsed() < Duration::from_secs(20) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    println!("FIRST-LINK a computer that is off: said after {} ms", t.elapsed().as_millis());
+    assert_eq!(conn.reach(), Reach::CantReach);
+    assert!(t.elapsed() >= Duration::from_secs(8));
+    // Asked again: trying again, then it answers, and the link comes up by itself.
+    conn.try_again();
+    assert_eq!(conn.reach(), Reach::Trying);
+    let c = Computer::start_on(key, At::Loopback, &addr).await;
+    c.strangers.store(true, Ordering::SeqCst);
+    let t = Instant::now();
+    while conn.reach() != Reach::NotPaired && t.elapsed() < Duration::from_secs(25) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(conn.reach(), Reach::NotPaired);
+    c.strangers.store(false, Ordering::SeqCst);
+    assert!(up_within(&conn, Duration::from_secs(12)).await.is_some());
+    assert_eq!(conn.reach(), Reach::Up);
+    let log = conn.take_log();
+    println!("FIRST-LINK its log: {log:?}");
+    assert!(log.iter().any(|l| l.contains("can't be reached")) && log.iter().any(|l| l.contains("isn't paired with this phone")) && log.iter().any(|l| l.contains("link: up directly")));
+    plain(&log, &held(&storage));
+    assert!(conn.take_log().is_empty(), "taken once");
+}
+
+/// The code of a computer this phone is paired with says where it is now; the pairing stays as it was. Another computer's
+/// code changes nothing.
+#[test]
+fn the_code_of_a_paired_computer_only_says_where_it_is() {
+    let code = |key: &Ed25519Key, relay: &str, addr: &str| {
+        let v = Cbor::Array(vec![
+            Cbor::text("id"), Cbor::bytes([7u8; 32]), Cbor::bytes(key.public()), Cbor::text(relay), Cbor::Array(vec![]), Cbor::Array(vec![Cbor::text(addr)]), Cbor::Uint(1),
+        ]);
+        format!("clover-pair:1:{}", bytes::b64url(&encode(&v)))
+    };
+    let key = Ed25519Key::generate();
+    let storage = Arc::new(MemStorage::default());
+    let was = PairedComputer {
+        id: device_id_for(&key.public()), name: "Studio".into(), public_key: bytes::b64(&key.public()), relay: None, addrs: vec![GONE.into()],
+        pair_id: Some("p".into()), group: None, app: PhoneApp::Moss, paired_at: 5,
+    };
+    paired(&storage, was.clone());
+    let core = open_phone(&storage, RelayChoice::Disabled);
+    let mine = code(&key, "https://relay.example", "192.0.2.1:4000");
+    assert_eq!(environment_of_code(mine.clone()).unwrap(), was.id);
+    let now = PairedComputer { relay: Some("https://relay.example".into()), addrs: vec!["192.0.2.1:4000".into(), GONE.into()], ..was };
+    assert_eq!(core.paired_by_code(mine).unwrap(), Some(now.clone()));
+    assert_eq!(held(&storage), now);
+    assert_eq!(core.paired_by_code(code(&Ed25519Key::generate(), "https://other.example", "192.0.2.2:4000")).unwrap(), None);
+    assert_eq!(held(&storage), now);
+    assert!(core.paired_by_code("not a code".into()).is_err());
 }

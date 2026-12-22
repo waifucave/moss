@@ -1,7 +1,7 @@
 //! The computers this phone is paired with: public records (a key, a name, dial hints), kept through the host's
 //! storage as one JSON item. The pair's own secrets (its signing key and pair secret) are separate items.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value};
 
@@ -162,14 +162,32 @@ pub fn list(storage: &Arc<dyn SecretStorage>) -> Result<Vec<PairedComputer>, Cor
     Ok(v.as_array().map(|a| a.iter().filter_map(from_json).collect()).unwrap_or_default())
 }
 
+/// Held over each read, change and write of the list, so one change never undoes another.
+static LIST: Mutex<()> = Mutex::new(());
+
 pub fn put(storage: &Arc<dyn SecretStorage>, c: PairedComputer) -> Result<(), CoreError> {
+    let _held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = list(storage)?;
     all.retain(|x| x.id != c.id);
     all.push(c);
     save(storage, &all)
 }
 
+/// Keeps where a paired computer was last reached, for the next dial and the next start of the app. Only for a computer
+/// still in the list, and only these two fields: its key and everything that says who it is stay as the pairing left them.
+pub fn keep_routes(storage: &Arc<dyn SecretStorage>, id: &str, relay: Option<String>, addrs: Vec<String>) -> Result<(), CoreError> {
+    let _held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = list(storage)?;
+    let Some(c) = all.iter_mut().find(|c| c.id == id) else { return Ok(()) };
+    if c.relay == relay && c.addrs == addrs {
+        return Ok(());
+    }
+    (c.relay, c.addrs) = (relay, addrs);
+    save(storage, &all)
+}
+
 pub fn remove(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<Option<PairedComputer>, CoreError> {
+    let _held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
     let mut all = list(storage)?;
     let gone = all.iter().position(|x| x.id == id).map(|i| all.remove(i));
     save(storage, &all)?;
@@ -246,5 +264,19 @@ mod tests {
         let mut want = items_of(&second);
         want.sort();
         assert_eq!(names, want);
+    }
+
+    #[test]
+    fn where_a_computer_was_reached_is_kept_only_while_it_is_paired() {
+        let s = Arc::new(Store::default());
+        let st: Arc<dyn SecretStorage> = s.clone();
+        let c = computer("p1", "g1");
+        put(&st, c.clone()).unwrap();
+        keep_routes(&st, &c.id, Some("https://relay.example".into()), vec!["192.0.2.1:4000".into()]).unwrap();
+        let kept = list(&st).unwrap().remove(0);
+        assert_eq!(kept, PairedComputer { relay: Some("https://relay.example".into()), addrs: vec!["192.0.2.1:4000".into()], ..c.clone() });
+        remove(&st, &c.id).unwrap();
+        keep_routes(&st, &c.id, None, vec![]).unwrap();
+        assert!(list(&st).unwrap().is_empty());
     }
 }
