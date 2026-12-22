@@ -62,7 +62,7 @@ enum Harness {
         // `long`: the 30-minute stream and its measurements (LongRun.swift; the screen-long workflow).
         if mode == "long" { LongRun.run(card: card) }
         // `guide`: the permission window in every state, printed into the log for a reader (GuidePictures.swift).
-        if mode == "guide" { onMain { MainActor.assumeIsolated { GuidePictures.run() } }; GuidePictures.live() }
+        if mode == "guide" { onMain { card.window.orderOut(nil) }; GuidePictures.layOut(); onMain { MainActor.assumeIsolated { GuidePictures.run() } }; GuidePictures.live() }
         // `away`: the display asleep and the screen locked, watched through the helper (AwayRun.swift).
         if mode == "away" { AwayRun.run(card: card) }
         // `idle`: the helper started as a child and left with no stream (LongRun.runIdle; the screen-long workflow).
