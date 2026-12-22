@@ -1224,7 +1224,6 @@ function wireBridge(): void {
     if (typeof p.name === "string" && p.name.trim() !== "") patch.name = p.name.trim().slice(0, 80);
     if (typeof p.instructions === "string") patch.instructions = p.instructions.slice(0, 200_000);
     for (const k of ["model", "effort"] as const) if (p[k] === null || typeof p[k] === "string") patch[k] = p[k] === null ? null : String(p[k]).slice(0, 200);
-    if (typeof p.manageSettings === "boolean") patch.manageSettings = p.manageSettings;
     if (p.visualAnswers === null || typeof p.visualAnswers === "boolean") patch.visualAnswers = p.visualAnswers;
     if (p.face === null) patch.face = null;
     else if (p.face !== undefined) {

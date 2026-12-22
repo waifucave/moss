@@ -5695,10 +5695,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
         try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
-        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"]) => {
+        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
           const deps: SettingsTools = {
-            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, granted: () => granted(ctx),
+            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}), granted: () => granted(ctx),
             list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
@@ -6039,9 +6039,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
         settingsGranted: granted,
-        coreTools: (ctx, origin) => [
+        coreTools: (ctx, origin, started) => [
           ...baseTools(ctx, origin),
-          ...setupTools(ctx, () => origin() ?? "bot"),
+          ...setupTools(ctx, () => origin() ?? "bot", started),
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),

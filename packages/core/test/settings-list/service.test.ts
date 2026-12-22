@@ -602,7 +602,8 @@ describe("Settings from the conversation", () => {
   test("only the default record or a grant offers settings", () => {
     expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
     expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);
-    expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true })).toBe(true);
+    // A record an earlier version gave the tools to has them no more.
+    expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true } as never)).toBe(false);
   });
   test("discovery follows plugin entries, plain changes and lowering need no card", async () => {
     const { call, set, cards } = conversation();

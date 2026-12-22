@@ -10,6 +10,9 @@ import { PLACES } from "../../../../plugins/moss/plugins/settings/client/places"
 import { TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
 import { SETTINGS_ACTIONS, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { BY_HAND } from "../../src/settings-list/by-hand";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { brokerCardOpener } from "../../src/devices/rpc";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const ROOT = join(import.meta.dir, "../../../..");
 /** What MOSS's page may ask of the engine ("press": a change). Taken by path, so the CI map knows the exact files this test stands on. */
@@ -157,7 +160,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
     const fields = (name: string): string[] => [...new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(read("apps/moss/src/shared/view.ts"))![1]!.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]!);
     const { act, calls } = chat();
     const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, face: { material: "glow" } };
-    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBotInstructions" }, manageSettings: { hand: "manageSettings" } };
+    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBotInstructions" } };
     for (const f of fields("BotEdit")) {
       if (elsewhere[f] !== undefined) continue;
       expect([f, (await act("bot.edit", { id: "pip", patch: { [f]: values[f] } })).isError]).toEqual([f, false]);
@@ -173,8 +176,8 @@ describe("every control in Settings, against MOSS's own tools", () => {
     }
     for (const h of Object.values(BY_HAND)) expect([h.where.length > 5, /^[A-Z].{15,}\.$/.test(h.why)]).toEqual([true, true]);
     const used = new Set([...Object.values(CALLS), ...Object.values(BRIDGE_WINDOW)].flatMap((r) => ("hand" in r ? [r.hand] : [])));
-    // The rest are named by the rows above: a bot's switch, the avatar's page, the phone's own.
-    expect(Object.keys(BY_HAND).filter((k) => !used.has(k as keyof typeof BY_HAND)).sort()).toEqual(["avatarModel", "manageSettings", "phone", "phoneAlerts"]);
+    // The rest are named by the rows above: the avatar's page, the phone's own.
+    expect(Object.keys(BY_HAND).filter((k) => !used.has(k as keyof typeof BY_HAND)).sort()).toEqual(["avatarModel", "phone", "phoneAlerts"]);
   });
 });
 
@@ -251,7 +254,7 @@ describe("what the chat could not do before", () => {
     const { act, calls } = chat();
     expect((await act("plugin.pin", { id: "weather", pinned: true, everywhere: true })).isError).toBe(true);
     expect((await act("plugin.setEnabled", { id: "weather", enabled: true, bots: "all" })).isError).toBe(true);
-    expect((await act("bot.edit", { id: "pip", patch: { manageSettings: true } })).isError).toBe(true);
+    expect((await act("bot.edit", { id: "pip", patch: { manageSettings: true } })).text).toContain("No other bot can be given that");
     expect((await act("account.delete", { confirm: true })).isError).toBe(true);
     expect(Object.keys((protocol.BOTS_METHODS.botCreate.params as unknown as { shape: object }).shape)).not.toContain("manageSettings");
     expect(calls).toEqual([]);
@@ -264,5 +267,68 @@ describe("what the chat could not do before", () => {
     expect(await found("code another device")).toEqual([BY_HAND.pairJoin.where]);
     expect(await found("screen viewing")).toEqual([BY_HAND.screenPermission.where]);
     expect((await act("plugin.install", { source: { from: "folder", path: "/x" } })).text).toContain(BY_HAND.pluginFromFile.where);
+  });
+});
+
+describe("who started the turn", () => {
+  const starts = [
+    ["bot", { from: "bot", bot: "luna", session: "s_luna", text: "" }, "The bot luna"], ["agent", { from: "agent", agent: "a_1", text: "" }, "The agent a_1"],
+    ["task-notification", { from: "task-notification", agent: "a_1", backend: "codex", stopReason: "end_turn", text: "", transcript: "" }, "The report of codex"],
+    ["routine", { from: "routine", routine: "r_1", name: "Morning", sideThread: "s_2", text: "" }, "The routine Morning"], ["plugin", { from: "plugin", pluginId: "weather", text: "" }, "The plugin weather"],
+  ] as const;
+  const rows = (card: unknown) => Object.fromEntries((card as { fields: { detail: { rows: { label: string; value: string }[] } } }).fields.detail.rows.map((r) => [r.label, r.value]));
+
+  test("in the person's own turn an ordinary change is made with no card; in any other it waits for one card that says what and who", async () => {
+    const mine = chat();
+    expect((await mine.act("plugin.pin", { id: "weather", pinned: true })).isError).toBe(false);
+    expect((await mine.call("SettingsSet", { id: "window.menuBar", value: false })).isError).toBe(false);
+    expect(mine.cards).toHaveLength(0);
+    for (const [origin, input, who] of starts) {
+      let yes = false;
+      const cards: unknown[] = [];
+      const t = chat({ origin: () => origin, started: () => input as never, request: async (r) => { cards.push(r); return yes; } });
+      expect([origin, (await t.act("plugin.pin", { id: "weather", pinned: true })).isError, (await t.act("cli.path.set", { on: true })).isError]).toEqual([origin, true, true]);
+      expect((await t.call("SettingsSet", { id: "window.menuBar", value: false })).isError).toBe(true);
+      expect([origin, t.calls]).toEqual([origin, []]);
+      expect(cards.map((c) => rows(c)["Wanted by"])).toEqual([who, who, who]);
+      expect(rows(cards[0]).Action).toBe("plugin.pin");
+      yes = true;
+      expect((await t.act("plugin.pin", { id: "weather", pinned: true })).isError).toBe(false);
+      expect(t.calls).toEqual([{ method: "plugin.pin", params: { id: "weather", pinned: true } }]);
+      expect(cards).toHaveLength(4);
+    }
+  });
+
+  test("reading asks nothing, and what the engine asks about itself gets no second card: its own says who wanted it", async () => {
+    const asked: unknown[] = [];
+    const broker = new MossApprovalBroker({ clock: new FakeClock() });
+    broker.watch((e) => { if (e.type === "requested") asked.push(e.card); });
+    const t = chat({
+      origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }),
+      dispatch: async (method) => {
+        if (method === "plugin.list") return { plugins: [] };
+        const opened = await brokerCardOpener(broker)({ kind: "change", origin: "user", computers: [], effect: "other", change: "account-delete", fields: { title: { type: "text", text: "Delete your MOSS account?" }, detail: { type: "rows", rows: [{ label: "What", value: "All of it" }] } } } as never);
+        return { applied: false, card: opened.card };
+      },
+    });
+    await t.act("plugin.list");
+    expect((await t.act("account.delete")).text).toContain("person's card");
+    expect(t.cards).toHaveLength(0);
+    expect(asked.map(rows)).toEqual([{ What: "All of it", "Wanted by": "The bot luna" }]);
+    broker.close();
+  });
+
+  test("Agents per bot is set in the person's own turn alone", async () => {
+    const entry = { id: "bots.agentsPerBot", section: "levels", title: "Agents per bot", kind: "number", value: 6, min: 1, max: 20, change: "yes", apps: ["moss"], belongs: "computer" };
+    const set: unknown[] = [];
+    const list = { list: async () => [{ computer: "Studio", self: true, online: true, device: "a".repeat(32), entries: [entry] }], choices: async () => [], set: async (_w: unknown, p: { value: unknown }) => { set.push(p.value); return { applied: true, entry: { ...entry, value: p.value } }; } } as never;
+    expect((await chat({ list }).call("SettingsSet", { id: entry.id, value: 10 })).isError).toBe(false);
+    const other = chat({ list, origin: () => "agent", started: () => ({ from: "agent", agent: "a_1", text: "" }) });
+    expect((await other.call("SettingsSet", { id: entry.id, value: 20 })).text).toBe("No change made. Agents per bot changes only when the person asks for it in a message of their own.");
+    expect([set, other.cards.length]).toEqual([[10], 0]);
+  });
+
+  test("asked whether another bot may change settings, MOSS finds the plain answer", async () => {
+    expect((JSON.parse((await chat().call("SettingsSearch", { query: "another bot settings" })).text) as { note?: string }).note).toBe("Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.");
   });
 });

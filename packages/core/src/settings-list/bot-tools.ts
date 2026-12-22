@@ -1,4 +1,6 @@
-import { changePolicy } from "./change-policy";
+import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
+import { underWish, WANTED_BY } from "../approvals/wanted-by";
+import type { TurnInput } from "../contracts/session-host";
 import { SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
@@ -8,8 +10,9 @@ import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
 import { ReadRule as readRule, readRules, setReadRule } from "./reads";
 
-export function managesSettings(record: Pick<BotRecordView, "madeBy" | "manageSettings"> | undefined) {
-  return record?.madeBy.kind === "default" || (record?.madeBy.kind === "move" && record.madeBy.plugin === "alpha") || record?.manageSettings === true;
+/** MOSS itself, and no other bot: nothing gives these tools to another one. */
+export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefined) {
+  return record?.madeBy.kind === "default" || (record?.madeBy.kind === "move" && record.madeBy.plugin === "alpha");
 }
 
 export interface SettingsTools {
@@ -18,6 +21,8 @@ export interface SettingsTools {
   session: string;
   home: string;
   origin(): TurnOrigin;
+  /** What started the turn, for the card of a change nobody but another bot, an agent, a plugin or a routine asked for. */
+  started?(): TurnInput | undefined;
   granted(): boolean;
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
@@ -93,10 +98,28 @@ const actions = SETTINGS_ACTIONS;
 type Action = keyof typeof actions;
 type Params = Record<string, unknown>;
 
+/** Who wanted a change in a turn the person's own message didn't start; undefined in the person's. A routine counts among them: its file is
+ *  one a bot can write too, so its words can't be told from the person's. */
+export function wisher(d: Pick<SettingsTools, "origin" | "started">): string | undefined {
+  if (d.origin() === "user") return undefined;
+  const from = d.started?.();
+  switch (from?.from) {
+    case "bot": return `The bot ${from.bot}`;
+    case "agent": return `The agent ${from.agent}`;
+    case "session": return "Another session";
+    case "task-notification": return `The report of ${from.backend}`;
+    case "routine": return `The routine ${from.name}`;
+    case "plugin": return `The plugin ${from.pluginId}`;
+    case "task": return "A background command";
+    case "user": return "A message from another environment";
+    default: return "MOSS, not a message of yours";
+  }
+}
+
 export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
   const ok = await d.request({
     kind: "change", change: "core-setting", origin: d.origin(), session: d.session, bot: d.bot, computers: [], effect: "other",
-    fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
+    fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries({ ...details, ...(wisher(d) === undefined ? {} : { [WANTED_BY]: wisher(d)! }) }).map(([label, value]) => ({ label, value, name: true })) } },
   }, signal);
   return ok && !signal?.aborted && d.granted();
 }
@@ -113,6 +136,13 @@ const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/
 const denied = { text: "No change made.", isError: true };
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
 /** The list's rows that stand for a step of the person's own. */
+const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
+/** The actions that only read. */
+const READ_ACTIONS: ReadonlySet<Action> = new Set((Object.keys(actions) as Action[]).filter((a) => /\.(list|get)$/.test(a) || a === "tool.permissions" || a === "notify.mutes"));
+/** What the engine asks about on its own card, whoever wanted it: never one of ours beside it. */
+const engineAsks = (a: Action, p: Params) => CARDED.has(a) || a === "plugin.install" || a === "plugin.field" || (a === "plugin.update" && p.id !== undefined) || (a !== "device.pair.begin" && (changePolicy as Record<string, unknown>)[a] === "owner");
+/** What we ask about already. */
+const weAsk = (a: Action, p: Params) => a === "reads.remove" || (a === "tool.setPermission" && changePolicy[a](p));
 const HAND_ROWS: Readonly<Record<string, ByHand>> = { "sandbox.bash": BY_HAND.sandboxSetup, "screen.permissions": BY_HAND.screenPermission, "push.setup": BY_HAND.phoneAlerts };
 const url = z.string().url().max(2048).startsWith("https://");
 /** The newer actions' params: no other field reaches the engine as the person's. */
@@ -148,10 +178,22 @@ const NEIGHBOURS: ReadonlySet<Action> = new Set(["cli.path.set", "device.relay.s
 const ok = (text: string) => ({ text, isError: false });
 const show = (v: unknown) => ok(JSON.stringify(v));
 
+/** One named action. In a turn the person's own message didn't start, a change waits for the person's yes: on the engine's own card where it
+ *  has one, which then says who wanted it, else on ours. */
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
+  const who = wisher(d);
+  const reads = READ_ACTIONS.has(a) || (a === "plugin.update" && p.id === undefined);
+  if (who === undefined || reads) return act(d, a, p, signal);
+  if (engineAsks(a, p)) return underWish(who, () => act(d, a, p, signal));
+  if (weAsk(a, p)) return act(d, a, p, signal);
+  return act(d, a, p, signal, () => confirmChange(d, "Make this change?", { Change: actions[a].split(/[.;]/)[0]!.slice(0, 200), Action: a, With: JSON.stringify(p).slice(0, 1000) }, signal));
+}
+
+async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal, mayI?: () => Promise<boolean>) {
   // Do not accept RPC control fields, card answers, grants, or credential material from the model.
   if (["key", "card", "confirm", "confirmed", ...(a === "plugin.remove" ? [] : ["deleteData"])].some(k => k in p)) return denied;
   p = STRICT[a]?.parse(p) ?? p;
+  if (a === "bot.edit" && (p.patch as Params | undefined)?.manageSettings !== undefined) return { text: "No change made. " + ONLY_MOSS, isError: true };
   if (a === "bot.edit") z.strictObject({ name: z.string().optional(), model: z.string().nullable().optional(), effort: z.string().nullable().optional(),
     face: z.record(z.string(), z.unknown()).optional(), visualAnswers: z.boolean().optional() }).parse(p.patch);
   if (a === "plugin.field") {
@@ -164,6 +206,7 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
     if (from === "folder" || (from === "wrap" && (p.source as Params).kind !== "mcp-url")) return { text: byHand(BY_HAND.pluginFromFile), isError: true };
     z.union([z.object({ from: z.enum(["index", "npm"]) }), z.strictObject({ from: z.literal("wrap"), kind: z.literal("mcp-url"), value: url })]).parse(p.source);
   }
+  if (mayI !== undefined && !await mayI()) return denied;
   if (a === "cli.path.get" || a === "cli.path.set") {
     if (d.terminal === undefined) return denied;
     const r = await (a === "cli.path.get" ? d.terminal.get() : d.terminal.set(p.on as boolean));
@@ -247,7 +290,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         .map(({ id, title, value, kind }) => ({ id, title, value, kind, change: "yes" }));
       const hand = p.offset === 0 && c.self ? Object.values(BY_HAND).filter(h => matches([h.title, h.where].join(" "), p.query)) : [];
       return show({ environment: c.computer, online: c.online, ...page([...c.entries.filter(e => matches([e.section, e.title, e.help, e.id, ...e.choices?.map(x => x.title) ?? []].join(" "), p.query))
-        .map(({ id, title, value, kind, change }) => ({ id, title, value, kind, change })), ...own], p.offset), ...(hand.length ? { byHand: hand } : {}) });
+        .map(({ id, title, value, kind, change }) => ({ id, title, value, kind, change })), ...own], p.offset), ...(hand.length ? { byHand: hand } : {}), ...(p.offset === 0 && matches("let give another bot change manage settings secrets access", p.query) && p.query !== "" ? { note: ONLY_MOSS } : {}) });
     }, true),
     tool("SettingsGet", "Read by ID. For long lists such as models, filter choices with query and page with offset.", get, async p => {
       const c = await here(p.environment);
@@ -264,6 +307,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         const before = (await inWindow(c)).find(x => x.id === p.id);
         if (before === undefined) return { text: "No change made. MOSS keeps this in its own window: open MOSS on this environment first.", isError: true };
         if (typeof p.value !== typeof before.value || (before.choices && !before.choices.some(x => x.value === p.value))) return { text: "No change made. Choose one of its values.", isError: true };
+        if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ID: p.id, To: String(p.value) }, signal)) return denied;
         if (!d.granted() || signal?.aborted) return denied;
         const after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id);
         if (after?.value !== p.value) return denied;
@@ -277,16 +321,17 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (hand !== undefined && e.change !== "yes" && e.change !== "confirm") return { text: `No change made. On ${c.computer}: ${byHand(hand)}`, isError: true };
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
       if (e.change === "no") return { text: "No change made. " + (e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
+      if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
-      if (ask && !await confirmChange(d, e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : "Always allow these tools?",
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ID: e.id, To: String(p.value) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. Supply it again through Secrets to restore." :
         entry.title + " is now " + JSON.stringify(entry.value) + ". Undo by setting " + e.id + " to " + JSON.stringify(e.value) + ".");
     }),
-    tool("SettingsAction", "Use a named action and its params object. Never send a secret. The person answers cards.\n" +
+    tool("SettingsAction", "Use a named action and its params object. Never send a secret. The person answers cards. Only you have these tools: no other bot can be given them, and say so when asked.\n" +
       Object.entries(actions).map(([a, hint]) => a + " " + hint).join("\n"), action, (p, signal) => runAction(d, p.action, p.params, signal)),
   ];
 }

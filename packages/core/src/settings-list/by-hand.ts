@@ -15,7 +15,6 @@ export const BY_HAND = {
   sandboxSetup: { title: "Set up the protected area for bots on Windows", where: "Settings, Account, Bash for bots", why: "Windows asks for your permission itself." },
   pairJoin: { title: "Join with a code another device shows", where: "Settings, Devices, Pair a device", why: "The code goes only into that field, never into a chat." },
   pairCancel: { title: "Cancel a pairing code", where: "Under the code itself", why: "The code is on your screen, not in the chat." },
-  manageSettings: { title: "Let another bot manage settings and use saved secrets", where: "The bot's settings, Manage settings and use saved secrets", why: "Only you decide which bot may change your settings." },
   pluginFromFile: { title: "Add a plugin from a folder or a file", where: "Plugins, Add", why: "You pick the folder or the file on your own screen." },
   devFolder: { title: "Add a folder of a plugin you are developing", where: "MOSS Code, Plugins, Add", why: "You pick the folder on your own screen." },
   avatarModel: { title: "Add or remove your own avatar model", where: "MOSS Code, Settings, Avatar", why: "You pick the model's file on your own screen." },

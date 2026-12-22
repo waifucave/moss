@@ -1,5 +1,8 @@
 import { Level, levelAbove, type SettingValue, type SettingsEntry } from "@waifucave/moss-protocol";
 type Params = Record<string, unknown>;
+/** Settings a bot changes only in a turn the person's own message started, because they asked: never from a routine, an agent's report
+ *  or a message of anyone else's. */
+export const PERSONS_TURN_ONLY: ReadonlySet<string> = new Set(["bots.agentsPerBot"]);
 // The single change policy. 'owner' means the existing RPC owns both the card and the continuation.
 export const changePolicy = {
   "computer.level": (e: Pick<SettingsEntry, "value">, v: SettingValue) => levelAbove(Level.parse(v), Level.parse(e.value)),
