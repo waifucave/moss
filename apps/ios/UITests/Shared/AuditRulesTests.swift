@@ -19,7 +19,7 @@ final class AuditRulesTests: XCTestCase {
 
     /// A header's frame ends at 122; `words` is its own text, as the audit names it.
     private func screen(_ header: String, saying title: Node) -> [any XCUIElementSnapshot] {
-        AuditRunner.descendants(Node(.other, CGRect(x: 0, y: 0, width: 402, height: 874), [
+        AuditRunner.descendants(Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [
             Node(.other, id: header, CGRect(x: 0, y: 62, width: 402, height: 60), [title]),
             Node(.other, id: "chrome-composer", CGRect(x: 0, y: 740, width: 402, height: 54)),
         ]))
