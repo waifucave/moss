@@ -59,7 +59,7 @@ export function smallPrompt(i: SmallPromptInput): string {
       : `You are ${cut(defuseTags(i.name), 200)}, a helpful assistant in the MOSS app. You run on the user's own computer, without the internet.`,
     "Answer in the user's language, briefly and plainly.",
     i.coding === true
-      ? "Make small, careful changes: read the file first, change only what was asked, then say what you changed."
+      ? "When the user asks a question, just answer it in words; never write the answer to a file. Change or write a file only when the user asks for that: read it first, make a small, careful change, then say what you changed."
       : "Use a tool only when the task needs the user's files or a command; otherwise just answer.",
     "Use only the tools you have. Read a file before you say what is in it. After a tool's result, tell the user what you found or did.",
     "You can't open web pages, send messages, buy or book anything. If the user asks for something you have no tool for, say that you can't do it now.",
