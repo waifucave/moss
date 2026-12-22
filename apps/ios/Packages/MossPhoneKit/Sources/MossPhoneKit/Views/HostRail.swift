@@ -140,6 +140,18 @@ struct HostRail: View {
         }
     }
 
+    /// Where a dot sits on a face of 40 points, from its middle: a little over the edge of that shape.
+    static func dot(on shape: String?, top: Bool) -> CGSize {
+        let (x, y): (CGFloat, CGFloat) = switch shape {
+        case "drop", "peak": top ? (9, 11) : (15, 15)
+        case "gem": (12, 12)
+        case "pill": (16, 10)
+        case "ball": (14, 14)
+        default: (16, 16)
+        }
+        return CGSize(width: x, height: top ? -y : y)
+    }
+
     private func face(_ row: BotRow) -> some View {
         let waiting = needsAttention(row)
         let state = row.bot.state ?? .idle
@@ -149,10 +161,13 @@ struct HostRail: View {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40)
                 .prepared(portraits[key])
                 .frame(width: 56, height: 56)
-                .overlay(alignment: .topTrailing) {
-                    if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2)) }
+                .overlay {
+                    if waiting {
+                        Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
+                            .offset(Self.dot(on: row.bot.face?.shape, top: true))
+                    }
                 }
-                .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 10) } }
+                .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
                 .frame(width: Self.width, height: 56)
                 // The selected bot: a short bar in its colour at the panel's edge, which slides to the next pick.
                 .overlay(alignment: .leading) {
@@ -198,7 +213,8 @@ struct HostRail: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
-                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                            // A bar, not an inset: the faces fade out under it, as the system does at a list's edge.
+                            .safeAreaBar(edge: .bottom, spacing: 0) {
                                 VStack(spacing: 4) {
                                     Button(action: onSearch) { MossGlyph(.search) }
                                         .buttonStyle(.plain)
@@ -210,7 +226,6 @@ struct HostRail: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 6)
                                 .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
-                                .background(Theme.drawer)
                             }
                         }
                         .containerBackground(Theme.drawer, for: .navigation)

@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.ui
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -140,7 +142,15 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
         }
     }
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
-        Box(Modifier.fillMaxSize().padding(vertical = 52.dp).clipToBounds()) {
+        val ground = drawerColor()
+        // The faces fade out at both ends instead of being cut off.
+        Box(Modifier.fillMaxSize().padding(vertical = 52.dp).clipToBounds().drawWithContent {
+            drawContent()
+            val fade = 22.dp.toPx()
+            if (rail.canScrollBackward) drawRect(Brush.verticalGradient(listOf(ground, ground.copy(alpha = 0f)), 0f, fade), size = Size(size.width, fade))
+            if (rail.canScrollForward) drawRect(Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground), size.height - fade, size.height),
+                Offset(0f, size.height - fade), Size(size.width, fade))
+        }) {
             LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(rows, key = { it.id }) { row ->
