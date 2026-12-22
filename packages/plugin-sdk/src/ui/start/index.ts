@@ -12,9 +12,23 @@ export interface Actions { environment?(): string | undefined; retry(): void; se
 const LOGO_MS = 200;
 const SLOW_MS = 3000;
 const CARD_DOWN_MS = 400;
+/** A frame of the leaving that takes this long means the computer can't draw it: the app is shown at once. */
+const FRAME_MS = 400;
 let serial = 0;
 
 const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+let chip: boolean | undefined;
+/** Whether a graphics chip draws this window. Without one the ring, a bend of the whole window sixty times a second, takes many seconds of
+ *  every core, and the app under it answers nobody until it is drawn. The browser says so itself: such a computer gets no fast WebGL. */
+export function drawnByChip(): boolean {
+  if (chip !== undefined) return chip;
+  try {
+    const gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }) as WebGLRenderingContext | null;
+    chip = gl !== null;
+    gl?.getExtension?.("WEBGL_lose_context")?.loseContext();
+  } catch { chip = false; }
+  return chip;
+}
 const away = () => document.visibilityState === "hidden" || document.documentElement.hasAttribute("data-moss-paused");
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -123,7 +137,7 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
 /** The leaving, once. It ends at once when the window is put away, and nothing of it is left. */
 function leave(host: HTMLElement): void {
   const light = Number(getComputedStyle(host.querySelector(".start-grey")!).opacity) || .14;
-  const still = calm();
+  const still = calm() || !drawnByChip();
   const draw = still ? fade(host, light) : warp(host, light);
   const end = still ? 600 : WARP_MS;
   const start = performance.now();
@@ -139,8 +153,11 @@ function leave(host: HTMLElement): void {
   const last = setTimeout(done, end + 1000);
   document.addEventListener("visibilitychange", hidden);
   document.addEventListener("moss:visibilitychange", hidden);
+  let before = start;
   const tick = () => {
-    const t = performance.now() - start;
+    const now = performance.now(), t = now - start;
+    if (now - before > FRAME_MS) { done(); return; }
+    before = now;
     if (t >= end || !host.isConnected) { done(); return; }
     draw(t);
     frame = requestAnimationFrame(tick);
@@ -148,7 +165,7 @@ function leave(host: HTMLElement): void {
   tick();
 }
 
-/** With reduced motion the gold logo fades into the app. */
+/** With reduced motion, or no graphics chip, the gold logo fades into the app. */
 export function fade(host: HTMLElement, light: number): (t: number) => void {
   const grey = host.querySelector<SVGElement>(".start-grey")!;
   const gold = host.querySelector<SVGElement>(".start-gold")!;

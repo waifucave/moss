@@ -3,7 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { startConnection, startStill } from "@waifucave/moss-plugin-sdk/start";
+import { drawnByChip, startConnection, startStill } from "@waifucave/moss-plugin-sdk/start";
 import { startPage } from "@waifucave/moss-plugin-sdk/start/mark";
 import { poseAt, WARP_MS } from "../../../packages/plugin-sdk/src/ui/start/warp";
 
@@ -86,6 +86,18 @@ test("the page leaves once: the app has every press from the start, and nothing 
   expect(host.hasAttribute("data-leaving")).toBe(true);
   expect(host.querySelector(".start-drag")).toBeNull();
   await wait(WARP_MS + 300);
+  expect(host.isConnected).toBe(false);
+}, 10_000);
+
+test("with no graphics chip the logo fades into the app: nothing bends the window", async () => {
+  // The browser of a computer without one gives no WebGL when a slow one is ruled out, and this test's has none at all.
+  expect(drawnByChip()).toBe(false);
+  const host = place();
+  const start = startConnection(host, "MOSS Code", actions);
+  await wait(240);
+  start.stop(true);
+  expect(host.querySelector(".start-bend, .start-light")).toBeNull();
+  await wait(700);
   expect(host.isConnected).toBe(false);
 }, 10_000);
 
