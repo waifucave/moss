@@ -311,6 +311,8 @@ export interface ToolRunItem {
   kind: "tool";
   at: SharedTime;
   calls: ToolCall[];
+  /** When the call that runs now began. */
+  since?: SharedTime;
 }
 
 export type ConversationItem =
@@ -344,6 +346,8 @@ export interface TurnState {
   phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
   retry?: { attempt: number; maxRetries: number; status?: number | null };
+  /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
+  startedAt?: SharedTime;
 }
 
 export interface QuestionAnswer {

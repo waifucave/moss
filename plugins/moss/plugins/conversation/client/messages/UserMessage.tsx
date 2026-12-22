@@ -5,6 +5,7 @@ import { formatTime } from "../format";
 import { IconFile, IconImage } from "../icons";
 import { S } from "../strings";
 import type { Attachment, UserItem } from "../types";
+import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
 import { DeliveryMark } from "./DeliveryMark";
 
@@ -43,7 +44,7 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
   return (
     <article className="cl-conv-user" data-kind="user" aria-label={S.you}>
       {images.length > 0 && (
-        <div className="cl-conv-user__images">
+        <div className="cl-conv-user__images" data-count={images.length}>
           {images.map((a) => {
             const src = safeAsset(a.previewUrl);
             const body = src ? (
@@ -68,17 +69,16 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
           })}
         </div>
       )}
-      <div className="cl-conv-user__bubble">{withChips(item.text, attachments)}</div>
+      {(item.text !== "" || images.length === 0) && <div className="cl-conv-user__bubble">{withChips(item.text, attachments)}</div>}
       <div className="cl-conv-user__meta" data-always={item.late || undefined}>
         <time dateTime={new Date(item.at).toISOString()}>{time}</time>
         {item.late && <span>{S.arrivedLate}</span>}
+        <div className="cl-conv-user__actions">
+          {item.text.trim() !== "" && <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />}
+          {plugged.length > 0 && ctx.actions.onMessageAction && <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />}
+        </div>
       </div>
       <DeliveryMark delivery={item.delivery} />
-      {plugged.length > 0 && ctx.actions.onMessageAction && (
-        <div className="cl-conv-user__actions">
-          <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />
-        </div>
-      )}
       {note !== undefined && (
         <div className="cl-conv-user__note" role="status">
           {note}

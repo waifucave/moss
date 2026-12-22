@@ -104,6 +104,9 @@ function spotRenderers(): Partial<MessageRenderers> {
 
 const RENDERERS = spotRenderers();
 
+/** An agent session's statuses while it works. */
+const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
+
 /** Why a press in a reply's interface did not send, in a few words, the way the composer says a refused send. */
 const PRESS_REFUSED = {
   stopped: "MOSS isn't running, so your choice wasn't sent.",
@@ -241,18 +244,40 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     });
   }, [archived, core, later, props.session]);
 
+  // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
+  const [own, setOwn] = useState<{ session: string; commands: number; agents: number } | undefined>(undefined);
   // Agents this session started: the sessions area's `session_changed`, kept by session id (the agent cards' live status).
   const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
   useEffect(() => {
     setAgentStatus({});
     if (!core || archived) return;
-    return core.on("session_changed", (e) => {
+    let live = true;
+    const count = (s: Pick<SessionView, "waiting" | "subagents">) => setOwn((was) => {
+      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, agents: (s.subagents ?? []).filter((a) => a.state === "running").length };
+      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents ? was : next;
+    });
+    // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
+    void Promise.resolve(conv?.list?.()).then((list) => {
+      if (!live || !Array.isArray(list)) return;
+      const self = list.find((s) => s.id === props.session);
+      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, agents: (self.subagents ?? []).filter((a) => a.state === "running").length });
+      const mine = list.filter((s) => s.kind === "agent" && s.parent === props.session);
+      if (mine.length > 0) setAgentStatus((m) => ({ ...Object.fromEntries(mine.map((s) => [s.id, { status: failureEndWhenIdle({ status: s.status, failure: s.failure }) ?? s.status, ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) }])), ...m }));
+    }, () => undefined);
+    const stop = core.on("session_changed", (e) => {
+      const me = (e as { session?: SessionView }).session;
+      if (me?.id === props.session) return count(me);
       const s = (e as { session?: { id?: string; kind?: string; parent?: string; status?: string; failure?: SessionView["failure"]; backend?: string; definition?: string } }).session;
       if (!s || s.kind !== "agent" || s.parent !== props.session || typeof s.id !== "string") return;
       const next: AgentStatus = { status: failureEndWhenIdle({ status: String(s.status ?? "working"), failure: s.failure }) ?? String(s.status ?? "working"), ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) };
       setAgentStatus((m) => ({ ...m, [s.id as string]: next }));
     });
-  }, [core, archived, props.session]);
+    return () => { live = false; stop?.(); };
+  }, [conv, core, archived, props.session]);
+  const background = useMemo(() => ({
+    agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
+    commands: own?.session === props.session ? own.commands : 0,
+  }), [agentStatus, own, props.session]);
 
   const nameOf = useBackendNames();
   const { names, here } = useNames(api, nameOf);
@@ -336,6 +361,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(here ? { device: here } : {})}
         renderers={RENDERERS}
         agentStatus={shownStatus}
+        background={background}
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}

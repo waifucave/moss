@@ -5,6 +5,7 @@
 // fixtures sit on November 5, 2026: the page pins the clock there, so every render reads the same, and it says it
 // is ready only once the worlds' calls have all come back.
 import "../../conversation/client/styles.css";
+import "../../conversation/client/code-look.css";
 import "../../conversation/gallery/mock-runtime.css";
 import "../../conversation/gallery/stories.css";
 import "../../composer/client/styles.css";

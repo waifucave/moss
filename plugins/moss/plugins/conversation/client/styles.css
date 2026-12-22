@@ -1632,8 +1632,6 @@
   font-size: var(--moss-font-size-caption);
 }
 
-.cl-conv-thinking[data-running] .cl-conv-thinking__glyph,
-.cl-conv-working__glyph:not(:has([data-shard])),
 .cl-conv-working__text {
   animation: cl-conv-breathe 2s ease-in-out infinite;
 }

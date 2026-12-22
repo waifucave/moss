@@ -129,6 +129,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
   let turn: TurnState = { running: false };
+  let startedAt: number | undefined;
   let title: string | undefined;
   let streaming: string | undefined;
   let streams = 0;
@@ -189,6 +190,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         failedNote = undefined;
         failedWhy = undefined;
         turn = { running: true, phase: "thinking" };
+        startedAt = num(e.ts);
         break;
       case "assistant_delta": {
         const delta = str(e.delta) ?? "";
@@ -472,5 +474,5 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
-  return { items: visible, turn, ...(title ? { title } : {}) };
+  return { items: visible, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

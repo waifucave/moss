@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules, subjectOf } from "./css";
 
-const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+const base = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+/** MOSS Code's measures over it: every guard below holds for both. */
+const look = readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8");
+const css = `${base}\n${look}`;
 
 /** Leaf decorations that never hold a sealed frame: icons, the caret, breathing status text. */
 /** Leaf decorations that never hold a sealed frame: icons, the caret (a pseudo-element, which can hold
@@ -16,8 +19,10 @@ const LEAVES = [
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
-  ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__glyph", ".cl-conv-thinking__label", ".cl-conv-working__glyph",
+  ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
+  ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
+  ".cl-conv-folded__title", // A folded message's one line of words, fading at its end.
 ];
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
@@ -134,6 +139,20 @@ describe("the conversation stylesheet", () => {
     for (const rule of turning) {
       for (const selector of rule.prelude.split(",")) expect(subjectOf(selector)).toBe(".cl-conv-chevron");
     }
+  });
+
+  test("MOSS Code's measures stay out of MOSS: every rule over a shared part is under the transcript's own column or footer", () => {
+    // MOSS's window takes styles.css alone, and draws these parts in its bubbles.
+    const shared = /\.cl-conv-(md|code|ui|question|event|delivery)(?![\w-]*__)/;
+    for (const rule of parseCss(look)) {
+      for (const selector of rule.prelude.split(/,(?![^(]*\))/)) if (shared.test(selector) && !/data-code|__fade/.test(selector)) expect(selector).toMatch(/\.cl-conv__(column|footer)|\.cl-conv-folded/);
+    }
+  });
+
+  test("small buttons under a message have no colour at rest but stay in reach of the keyboard: never taken out of the page", () => {
+    const rest = parseCss(look).filter((r) => /:not\(:hover, :focus-within\)/.test(r.prelude) && /cl-conv-copy|cl-conv-action\b/.test(r.prelude));
+    expect(rest.length).toBeGreaterThan(0);
+    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe("color");
   });
 
   test("animations stop for reduced motion", () => {

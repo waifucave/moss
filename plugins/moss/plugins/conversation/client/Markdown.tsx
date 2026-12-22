@@ -5,9 +5,10 @@
 // A fenced block can be drawn by the host instead (`renderFence`): the conversation draws a block tagged `openui-lang`
 // as live interface (`openui/`), streamed as it comes. This file imports none of that, so a client that doesn't pass
 // `renderFence` (MOSS's window today) shows every block as the code it is.
-import { memo, type ReactNode } from "react";
+import { memo, useContext, useMemo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CodeColours, coloured } from "./highlight";
 import { Formula, replyMath } from "./math";
 import { Link } from "./Link";
 import { CopyButton } from "./parts";
@@ -100,12 +101,12 @@ function components(text: string, { onOpenLink, onCopy, streaming, renderFence, 
       const code = (node as HastNode | undefined)?.children?.find((c) => c.type === "element");
       const language = languageOf(code);
       const plain = (
-        <div className="cl-conv-code">
+        <div className="cl-conv-code" data-language={language}>
           <div className="cl-conv-code__bar">
             <span className="cl-conv-code__lang"><bdi>{language ?? ""}</bdi></span>
             <CopyButton text={hastText(code).replace(/\n$/, "")} label={S.copyCode} onCopy={onCopy} />
           </div>
-          <pre className="cl-conv-code__pre">{children as ReactNode}</pre>
+          <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>
         </div>
       );
       if (renderFence === undefined || language === undefined) return plain;
@@ -122,6 +123,13 @@ function components(text: string, { onOpenLink, onCopy, streaming, renderFence, 
       </div>
     ),
   };
+}
+
+/** The block's code in colours where the view asks for them (`CodeColours`), else as it came. */
+function Coloured({ code, language, children }: { code: string; language: string; children: ReactNode }) {
+  const on = useContext(CodeColours);
+  const drawn = useMemo(() => (on ? coloured(code, language) : undefined), [on, code, language]);
+  return drawn === undefined ? <>{children}</> : <code>{drawn}</code>;
 }
 
 function MarkdownTextImpl({ text, ...rest }: MarkdownProps) {

@@ -1,0 +1,500 @@
+/* MOSS Code's transcript: its measures, laid over the conversation's own styles (styles.css). A file of its own because MOSS's window
+   takes styles.css whole for its bubbles and keeps its look; nothing here reaches it. The sizes are the owner's reference of
+   2026-12-22, in points. The person's colour (`--cl-person`, set by the window) is on what moves and nowhere else. */
+
+/* The column: 768 with the box. Boxes (a code block, a bubble) start 16 inside it, prose and rows 20. */
+.cl-conv__column {
+  --cl-text-inset: 4px;
+  max-width: 768px;
+  padding-inline: 16px;
+}
+
+@container style(--cl-dock-measured: yes) {
+  .cl-conv__column {
+    max-width: none;
+    padding-inline: 16px;
+  }
+}
+
+/* Two rows of steps in a row sit closer than two passages do. */
+.cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) {
+  margin-top: -4px;
+}
+
+/* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
+.cl-conv__unit[data-final] {
+  margin-bottom: -11px;
+}
+
+.cl-conv__unit[data-final]:last-child {
+  margin-bottom: 0;
+}
+
+.cl-conv__unit[data-final] + .cl-conv-working {
+  margin-top: 5px;
+}
+
+/* Prose. */
+.cl-conv__column .cl-conv-md {
+  padding-inline: var(--cl-text-inset);
+}
+
+.cl-conv__column .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
+  max-width: 680px;
+}
+
+.cl-conv__column .cl-conv-md :is(strong, b, th) {
+  font-weight: 600;
+}
+
+.cl-conv__column .cl-conv-md > :is(h1, h2, h3, h4) {
+  margin: 0 0 var(--moss-space-m);
+  font-family: inherit;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: inherit;
+}
+
+.cl-conv__column .cl-conv-md > :is(h1, h2, h3, h4):not(:first-child) {
+  margin-top: 18px;
+}
+
+.cl-conv__column .cl-conv-md :is(ul, ol) {
+  padding-left: 27px;
+}
+
+.cl-conv__column .cl-conv-md li {
+  padding-left: 6px;
+}
+
+.cl-conv__column .cl-conv-md > :is(ul, ol):not(:last-child) {
+  margin-bottom: 22px;
+}
+
+/* The person's message. */
+.cl-conv__column .cl-conv-user {
+  gap: 0;
+}
+
+.cl-conv__column .cl-conv-user__bubble {
+  max-width: min(100%, 614px);
+  padding: 11.5px 16px;
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-conv__column .cl-conv-user__images {
+  gap: 8px;
+  width: 100%;
+  max-width: none;
+}
+
+.cl-conv__column .cl-conv-user__images + .cl-conv-user__bubble {
+  margin-top: 8px;
+}
+
+/* Three across; the last, shorter row ends at the right. */
+.cl-conv__column .cl-conv-user__open:has(> .cl-conv-user__thumb) {
+  flex: none;
+  width: calc((100% - 16px) / 3);
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-conv__column .cl-conv-user__thumb {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: 240px;
+}
+
+/* Under a message and under a reply: the time and small buttons, in no colour until the pointer or the keyboard is there. They stay
+   where they are, so nothing moves, and the keyboard reaches them. */
+.cl-conv__column .cl-conv-user__meta {
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0;
+  font-size: var(--moss-plugin-moss-size-meta);
+}
+
+.cl-conv__column .cl-conv-user__meta > :is(time, span) {
+  margin-right: 6px;
+}
+
+.cl-conv__column .cl-conv-user__actions {
+  gap: 2px;
+}
+
+.cl-conv__column .cl-conv-bot__actions {
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin: 8px 0 0;
+  /* The first drawing starts where the words start. */
+  padding-left: calc(var(--cl-text-inset) - 4px);
+}
+
+.cl-conv__column .cl-conv-bot__time {
+  margin-left: 6px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-plugin-moss-size-meta);
+}
+
+.cl-conv__column :is(.cl-conv-user__meta, .cl-conv-bot__actions) :is(.cl-conv-copy, .cl-conv-action) {
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+}
+
+.cl-conv__column .cl-conv-user__actions .cl-conv-copy__label {
+  display: none;
+}
+
+.cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-action),
+.cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action) {
+  color: transparent;
+}
+
+.cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-action__icon,
+.cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-action__icon {
+  visibility: hidden;
+}
+
+/* What was just copied says so, wherever the pointer went. */
+.cl-conv__column :is(.cl-conv-user, .cl-conv-bot) .cl-conv-copy[data-copied] {
+  color: var(--moss-color-text);
+}
+
+@media (hover: none) {
+  .cl-conv__column :is(.cl-conv-user__meta, .cl-conv-bot__actions) :is(time, .cl-conv-copy, .cl-conv-action) {
+    color: var(--moss-color-text-muted) !important;
+  }
+
+  .cl-conv__column .cl-conv-action__icon {
+    visibility: visible !important;
+  }
+}
+
+/* Rows of steps, of thinking and of messages from others: grey words, then a small chevron. */
+.cl-conv__column :is(.cl-conv-tools__summary, .cl-conv-thinking__toggle, .cl-conv-folded__row) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 var(--cl-text-inset);
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-conv__column :is(.cl-conv-tools__summary, .cl-conv-folded__row):hover,
+.cl-conv__column .cl-conv-thinking__toggle:hover:not(:disabled) {
+  background: none;
+  color: var(--moss-color-text);
+}
+
+.cl-conv__column .cl-conv-thinking__toggle:disabled {
+  cursor: default;
+}
+
+/* The kind of step is in its words; its drawing, and where it ran, show in the opened run. */
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-tools__icon,
+.cl-conv__column .cl-conv-tools:not([data-open]) .cl-conv-tools__computer {
+  display: none;
+}
+
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-status[data-status="running"] {
+  display: none;
+}
+
+.cl-conv__column .cl-conv-tools__failure {
+  margin-left: var(--cl-text-inset);
+}
+
+.cl-conv-dots {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-right: 7px;
+  color: var(--cl-person, var(--moss-color-text));
+}
+
+.cl-conv-dots__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--moss-radius-round);
+  background: currentColor;
+  animation: cl-conv-dot 1.2s ease-in-out infinite;
+}
+
+.cl-conv-dots__dot:nth-child(2) { animation-delay: 0.15s; }
+.cl-conv-dots__dot:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes cl-conv-dot {
+  0%, 60%, 100% { opacity: 0.4; transform: none; }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+
+.cl-conv-elapsed {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A light runs over the words of what runs now: 12 steps a second, over one short line of text. */
+.cl-conv__column :is(.cl-conv-tools[data-status="running"] .cl-conv-tools__sentence, .cl-conv-thinking[data-running] .cl-conv-thinking__label) {
+  background: linear-gradient(100deg, var(--moss-color-text-muted) 40%, var(--moss-color-text) 50%, var(--moss-color-text-muted) 60%) 100% 0 / 300% 100% no-repeat text;
+  color: transparent;
+  animation: cl-conv-light 2.4s steps(29) infinite;
+  animation-timeline: auto;
+}
+
+@keyframes cl-conv-light {
+  to { background-position: 0 0; }
+}
+
+.cl-conv__column .cl-conv-working {
+  gap: 6px;
+  min-height: 24px;
+  padding-inline: var(--cl-text-inset);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-conv__column .cl-conv-working__text {
+  animation: none;
+}
+
+.cl-conv-elapsed + .cl-conv-working__beside::before {
+  content: "·";
+  margin-right: 6px;
+}
+
+/* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
+.cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls,
+.cl-conv__column .cl-conv-tools__failure + .cl-conv-tools__calls {
+  gap: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-conv__column .cl-conv-call__children {
+  gap: 0;
+  margin: 0;
+  padding: 0 0 0 var(--moss-space-l);
+  border: none;
+}
+
+.cl-conv__column .cl-conv-call + .cl-conv-call,
+.cl-conv__column .cl-conv-call__children {
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cl-conv__column .cl-conv-call__head {
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv__column .cl-conv-call__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.cl-conv__column button.cl-conv-call__toggle {
+  cursor: pointer;
+}
+
+.cl-conv__column button.cl-conv-call__toggle:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-conv__column .cl-conv-call__name {
+  color: inherit;
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-conv__column .cl-conv-call__path {
+  color: inherit;
+}
+
+.cl-conv__column .cl-conv-call__path:hover {
+  color: var(--moss-color-text);
+  text-decoration: underline;
+}
+
+.cl-conv__column .cl-conv-call__body {
+  padding: 0 12px 12px;
+}
+
+.cl-conv__column .cl-conv-call__body > :first-child {
+  margin-top: 0;
+}
+
+.cl-conv-call[data-open] > .cl-conv-call__head .cl-conv-chevron,
+.cl-conv-folded[data-open] > .cl-conv-folded__row .cl-conv-chevron {
+  transform: rotate(90deg);
+}
+
+.cl-conv__column .cl-conv-thinking__body {
+  max-width: 680px;
+  margin: 6px 0 0;
+  padding: 0 var(--cl-text-inset);
+  border: none;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-body);
+}
+
+/* A message from another session, folded to its row. */
+.cl-conv-folded__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
+.cl-conv-folded__name {
+  color: var(--moss-color-text);
+  font-weight: 600;
+}
+
+.cl-conv-folded__body {
+  margin-top: 8px;
+}
+
+.cl-conv-folded__body[data-cut] {
+  max-height: 240px;
+  overflow: hidden;
+}
+
+.cl-conv-folded__body > .cl-conv-event__plain {
+  padding-inline: var(--cl-text-inset);
+}
+
+/* The foot of a cut message runs into the page: a band of the page's own colour, over the words (its own layer), under nothing. */
+.cl-conv-folded__fade {
+  isolation: isolate;
+  height: 64px;
+  margin-top: -64px;
+  background: linear-gradient(to bottom, transparent, var(--moss-color-surface));
+  pointer-events: none;
+}
+
+.cl-conv-folded__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-top: 8px;
+  padding-inline: var(--cl-text-inset);
+}
+
+.cl-conv__column .cl-conv-folded__foot .cl-conv-link-button {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-conv__column .cl-conv-folded__foot .cl-conv-link-button:hover {
+  color: var(--moss-color-text);
+  text-decoration: none;
+}
+
+.cl-conv-folded__facts {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-report[data-status="failed"] .cl-conv-folded__row,
+.cl-conv-report[data-status="stalled"] .cl-conv-folded__row {
+  color: var(--moss-color-danger);
+}
+
+/* A code block: hardly lifted from the page, its language in grey, no line under it. */
+.cl-conv__column .cl-conv-code {
+  margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
+  border-color: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  border-radius: var(--moss-radius-medium);
+  background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
+}
+
+.cl-conv__column .cl-conv-code__bar {
+  min-height: 24px;
+  padding: 6px 8px 0 15px;
+  border-bottom: none;
+}
+
+.cl-conv__column .cl-conv-code__pre {
+  padding: 6px 15px 14px;
+  font-size: calc(var(--moss-font-size-code) + 0.5px);
+  line-height: 1.68;
+}
+
+.cl-conv__column .cl-conv-code:not(:hover, :focus-within) .cl-conv-copy:not([data-copied]) {
+  color: transparent;
+}
+
+.cl-conv-code [data-code="keyword"] { color: var(--moss-plugin-moss-code-keyword); }
+.cl-conv-code [data-code="string"] { color: var(--moss-plugin-moss-code-string); }
+.cl-conv-code [data-code="number"] { color: var(--moss-plugin-moss-code-number); }
+.cl-conv-code [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
+.cl-conv-code [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
+.cl-conv-code [data-code="comment"] { color: var(--moss-color-text-muted); }
+
+/* The way back to the end: round, in the middle, over the end of the transcript. */
+.cl-conv__footer .cl-conv__jump {
+  flex: none;
+  box-sizing: border-box;
+  width: 35px;
+  height: 35px;
+  margin: 6px 0 21px;
+}
+
+.cl-conv__jump .cl-conv-dots {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The words of what runs keep their grey where no light may run over them; the fade follows the text's own overflow, so it stays. */
+  .cl-conv__column :is(.cl-conv-tools[data-status="running"] .cl-conv-tools__sentence, .cl-conv-thinking[data-running] .cl-conv-thinking__label) {
+    background: none;
+    color: inherit;
+  }
+
+  .cl-conv .cl-conv-folded__title {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
+
+  .cl-conv .cl-conv-dots__dot {
+    opacity: 1;
+  }
+}
+
+/* A changed file's counts, at the end of its row. */
+.cl-conv__column .cl-conv-call__head > .cl-conv-diff {
+  flex: none;
+  margin: 0 0 0 auto;
+  background: none;
+}
+
+.cl-conv__column .cl-conv-call__head > button.cl-conv-diff:hover {
+  background: var(--moss-color-hover);
+}

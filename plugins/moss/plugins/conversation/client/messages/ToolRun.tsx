@@ -1,10 +1,11 @@
 import { AppView, ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { clip, firstLine, hostOf } from "../format";
 import { IconChevron } from "../icons";
 import { StatusGlyph } from "../parts";
+import { Elapsed, RunningDots } from "../Running";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
@@ -113,13 +114,13 @@ function failureSummary(calls: readonly ToolCall[]): string | undefined {
   return line ? clip(line, MAX_FAILURE_SUMMARY) : undefined;
 }
 
+/** A changed file's counts, at the end of its row: one press opens the diff, without opening the row. */
 function DiffChip({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
   const diff = call.diff;
   if (!diff) return null;
   const body = (
     <>
       <span className="cl-conv-diff__verb">{writeVerb(call.output) === "created" ? S.resultCreated : S.resultEdited}</span>
-      <span className="cl-conv-diff__path">{shortPath(diff.path)}</span>
       <span className="cl-conv-diff__removed">-{diff.removed}</span>
       <span className="cl-conv-diff__added">+{diff.added}</span>
     </>
@@ -181,6 +182,28 @@ function CallDetail({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
   return file ? <span className="cl-conv-call__detail" title={detail}><bdi>{shortPath(detail)}</bdi></span> : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
 }
 
+/** One call in an opened run: its words, and its result once the row is opened. A failed one starts open. */
+function CallRow({ call, start, opens, body, under, aside, children }: { call: ToolCall; start: boolean; opens: boolean; body: ReactNode; under: ReactNode; aside: ReactNode; children: ReactNode }) {
+  const [picked, setPicked] = useState<boolean | undefined>(undefined);
+  const id = useId();
+  const open = opens && (picked ?? (start || call.status === "failed"));
+  return (
+    <li className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status} data-open={open || undefined}>
+      <div className="cl-conv-call__head">
+        {opens ? (
+          <button type="button" className="cl-conv-call__toggle" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setPicked(!open)}>
+            {children}
+            <span className="cl-conv-chevron" aria-hidden="true"><IconChevron /></span>
+          </button>
+        ) : <span className="cl-conv-call__toggle">{children}</span>}
+        {aside}
+      </div>
+      {open && <div className="cl-conv-call__body" id={id}>{body}</div>}
+      {under}
+    </li>
+  );
+}
+
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {
   const calls = item.calls;
   const bodyId = useId();
@@ -192,36 +215,38 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const failure = status === "failed" ? failureSummary(calls) : undefined;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
   const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
-  const diffs = calls.filter((c) => c.diff);
   const apps = calls.filter((c) => c.app);
   const kind = runIcon(calls);
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
   useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
+  // A run of one call has nothing to choose from: opened, it shows the call's result at once.
+  const alone = calls.length === 1;
   function action(call: ToolCall, nested = false): ReactNode {
     const drawn = ToolResult({ call, agents: ctx.agents });
     const standard = (
       <>
         {drawn ?? <Output call={call} />}
-        <DiffChip call={call} ctx={ctx} />
         {!(drawn && toolKind(call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
       </>
     );
     const custom = renderResult?.(call, standard);
     return (
-      <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
-        <div className="cl-conv-call__head">
+      <CallRow key={call.callId} call={call} start={!nested && alone} opens={custom !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
+        body={custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
+        under={call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
+        aside={<>
+          <CallDetail call={call} ctx={ctx} />
+          <DiffChip call={call} ctx={ctx} />
+          {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
+          {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
+        </>}
+      >
           <RunMark name={toolIcon(call.name)} status={call.status} row />
           <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(callName(call, ctx.botId))}</span>
           {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
-          <CallDetail call={call} ctx={ctx} />
-          {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
-          {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
-        </div>
-        {custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
-        {call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
-      </li>
+      </CallRow>
     );
   }
   return (
@@ -235,6 +260,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
+        {status === "running" && <RunningDots />}
         <RunMark name={kind} status={status} />
         {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
@@ -252,18 +278,12 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         )}
         {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
+        {status === "running" && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
         <span className="cl-conv-chevron" aria-hidden="true">
           <IconChevron />
         </span>
       </button>
       {!expanded && failure && <div className="cl-conv-tools__failure">{failure}</div>}
-      {!expanded && diffs.length > 0 && (
-        <div className="cl-conv-tools__diffs">
-          {diffs.map((c) => (
-            <DiffChip key={c.callId} call={c} ctx={ctx} />
-          ))}
-        </div>
-      )}
       {expanded && (
         <ol className="cl-conv-tools__calls" id={bodyId}>
           {calls.map((call) => action(call))}

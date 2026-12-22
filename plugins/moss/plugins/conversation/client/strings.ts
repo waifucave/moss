@@ -27,6 +27,10 @@ export const S = {
   turnWorking: (bot: string) => `${bot} is working`,
   turnWaiting: (bot: string) => `${bot} is waiting for you`,
   turnCompacting: "Compacting the conversation",
+  /** What goes on beside a turn: its agents and commands in the background. */
+  tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
+  agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
+  commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
   // Messages.
@@ -135,7 +139,7 @@ export const S = {
   showLess: "Show less",
 
   // Agent reports.
-  reportFrom: "From",
+  messageFrom: { agent: "Message from agent", bot: "Message from bot", plugin: "Message from plugin", session: "Message from session" } as const,
   reportAgent: (backend?: string) => (backend ? `${backend} agent` : "agent"),
   reportBot: "bot",
   reportSession: "session",
