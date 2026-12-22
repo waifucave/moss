@@ -298,6 +298,7 @@ public final class ConversationModel {
     public func send() async -> Bool {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !gone else { return false }
+        let sent = draft
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
@@ -305,6 +306,8 @@ public final class ConversationModel {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
             if reply == quoted { reply = nil }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
+            // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
+            else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil
