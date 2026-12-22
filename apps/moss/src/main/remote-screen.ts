@@ -8,7 +8,7 @@
 // The streams belong to this connection: when it goes, the engine ends the sessions, and the window is told they are over. One session
 // per `watch`; a failed open ends the session on the engine, so none is left to wait out its 15 second attach.
 import { STREAM_EVENT_NOTIFICATION, ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
-import type { RemoteDisplays, RemoteScreenPort, RemoteWatch } from "../shared/remote-screen";
+import type { RemoteDisplays, RemoteEnvironment, RemoteScreenPort, RemoteWatch } from "../shared/remote-screen";
 
 /** A window's frame is an ack or an input: a few bytes to a few hundred. */
 export const UPLINK_MAX = 64 * 1024;
@@ -51,6 +51,15 @@ export class RemoteScreens implements RemoteScreenPort {
 
   constructor(deps: RemoteScreenDeps) {
     this.#deps = deps;
+  }
+
+  /** The person's environments; one the engine can't list is none, and the view's Refresh asks again. */
+  async environments(): Promise<RemoteEnvironment[]> {
+    const r = await this.#deps.request<{ computers?: { name?: unknown; state?: unknown; hasDisplay?: unknown; link?: unknown; self?: unknown }[] }>("computer.list", {}, 10_000).catch(() => undefined);
+    return (r?.computers ?? []).flatMap((c) => typeof c.name !== "string" ? [] : [{
+      name: c.name, state: typeof c.state === "string" ? c.state : "online", hasDisplay: c.hasDisplay !== false,
+      ...(c.self === true ? { link: "self" } : typeof c.link === "string" ? { link: c.link } : {}),
+    }]);
   }
 
   async displays(computer: string): Promise<RemoteDisplays> {

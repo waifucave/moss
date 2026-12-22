@@ -80,7 +80,7 @@ The environment can also be a Windows or a Linux one. What it needs:
 
 **From outside your home** the picture comes straight from the environment when it can. When it has to go through a relay it has less detail, and the screen says so. A minute through a relay is at most about 4.5 MB.
 
-**From another environment** you can watch and control a screen in the same way: the **Screen** panel in MOSS Code, and **Settings**, **Devices** in MOSS. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
+**From another environment** you can watch and control a screen in the same way: the **Screen** tab of the side panel, in MOSS and in MOSS Code. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
 
 On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, an environment with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows environment's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
 

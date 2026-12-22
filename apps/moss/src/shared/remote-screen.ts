@@ -1,6 +1,5 @@
 // Watching and driving another of the person's computers from MOSS's side panel (protocol `screen.ts`, `screen.remote.*`): the port the
-// window's bridge serves for it. The window (`window/panel/RemoteScreen.tsx`, the shared viewer of `@waifucave/moss-plugin-sdk/screen-viewer`)
-// decodes, draws and maps the person's input; main (`main/remote-screen.ts`) holds the connection to the engine, starts the session
+// window's bridge serves for it. The window (`window/panel/EnvironmentScreen.tsx`, MOSS Code's own view of a screen over this port) decodes, draws and maps the person's input; main (`main/remote-screen.ts`) holds the connection to the engine, starts the session
 // and carries the stream bytes through the engine's window door (`stream.open`, `stream.write`, `stream.ack`, `stream.event`).
 import type { ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
 
@@ -9,11 +8,15 @@ export type RemoteDisplay = ScreenDisplay & { os?: ScreenOs };
 
 export type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string; /** What can't be done while no one is at that environment. */ away?: string[] } | { ok: false; why: string };
 
+/** One of the person's environments, as `computer.list` says it; `link` "self": this one. */
+export interface RemoteEnvironment { name: string; state: string; hasDisplay: boolean; link?: string }
+
 /** A session started: the engine's own id for it, the frames it may have unacknowledged, and whether it is relayed (stills only). */
 export type RemoteWatch = { ok: true; session: string; window: number; relayed: boolean; stills: boolean } | { ok: false; why: string };
 
 /** What MOSS's main process gives the panel for a remote screen. */
 export interface RemoteScreenPort {
+  environments(): Promise<RemoteEnvironment[]>;
   displays(computer: string): Promise<RemoteDisplays>;
   watch(computer: string, display: number): Promise<RemoteWatch>;
   /** The viewer's frames (acks and inputs, the uplink's format), in order; at most 64 KiB a call. */

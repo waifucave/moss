@@ -53,7 +53,7 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
   const api = { computers: { list: async () => computers }, streams };
   const runtime = runtimeWith({ api: () => api, core: () => core });
   const decoders = { decodeImage: async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} }) };
-  const tree = <TestLayer runtime={runtime}><ScreenPanel sources={{ hooks: { decoders, moveEveryMs: 0 } }} /></TestLayer>;
+  const tree = <TestLayer runtime={runtime}><ScreenPanel hooks={{ decoders, moveEveryMs: 0 }} /></TestLayer>;
   const stops = () => core.calls.filter((c) => c.method === "screen.remote.stop");
   return { tree, core, written, push, stops, ended };
 }

@@ -44,6 +44,12 @@ describe("another environment's displays", () => {
     expect(r.calls[0]).toEqual({ method: "screen.remote.displays", params: { computer: "Studio" } });
   });
 
+  test("the environments are the engine's list, this one marked; an engine that can't list them gives none", async () => {
+    const r = rig({ "computer.list": () => ({ computers: [{ name: "Laptop", self: true, level: "ask" }, { name: "Studio", state: "offline", link: "direct" }, { name: "Mini", hasDisplay: false }, { name: 7 }] }) });
+    expect(await r.screens.environments()).toEqual([{ name: "Laptop", state: "online", hasDisplay: true, link: "self" }, { name: "Studio", state: "offline", hasDisplay: true, link: "direct" }, { name: "Mini", state: "online", hasDisplay: false }]);
+    expect(await rig({ "computer.list": () => { throw new Error("busy"); } }).screens.environments()).toEqual([]);
+  });
+
   test("a refusal is the engine's own words", async () => {
     const r = rig({ "screen.remote.displays": () => { throw new Error("Studio is offline"); } });
     expect(await r.screens.displays("Studio")).toEqual({ ok: false, why: "Studio's displays couldn't be read. Studio is offline" });

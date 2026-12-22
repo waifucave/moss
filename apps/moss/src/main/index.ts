@@ -1013,6 +1013,7 @@ function wireBridge(): void {
     return takeOver.giveBack(tab);
   });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
+  handle("moss:screen-environments", () => remoteScreens.environments());
   handle("moss:screen-displays", (_w, a) => remoteScreens.displays(str(a.computer, 200) ?? ""));
   handle("moss:screen-watch", (w, a) => {
     const computer = str(a.computer, 200);

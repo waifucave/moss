@@ -2,6 +2,7 @@
    is a theme token; the header row is the panel's 45 px, as the Browser panel's. */
 
 .cl-screen-panel {
+  container-type: size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -109,10 +110,13 @@
   gap: var(--moss-space-s);
 }
 
+/* As large as fits: the panel's width, or its height less the title and the bar, whichever ends first. */
 .cl-screen__view {
   position: relative;
   box-sizing: border-box;
-  width: 100%;
+  flex: none;
+  align-self: center;
+  width: min(100%, calc((100cqh - 100px) * var(--cl-screen-ratio)));
   background: var(--moss-color-surface);
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);

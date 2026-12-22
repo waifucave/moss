@@ -154,6 +154,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
       giveBack: (tab) => ipcRenderer.invoke("moss:take-give-back", { tab }),
     },
     remoteScreen: {
+      environments: () => ipcRenderer.invoke("moss:screen-environments", {}),
       displays: (computer) => ipcRenderer.invoke("moss:screen-displays", { computer }),
       watch: (computer, display) => ipcRenderer.invoke("moss:screen-watch", { computer, display }),
       write: (session, bytes) => ipcRenderer.invoke("moss:screen-write", { session, bytes }),

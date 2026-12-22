@@ -734,6 +734,27 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
+  // Another environment's screen in the side panel: what + offers, the environments and displays, the screen in the panel and in control of it,
+  // with another bot open, and as large as the window. Watch is the person's press.
+  if (only?.startsWith("environment-screen")) {
+    const go = { bot: "juniper", panel: true, strip: false };
+    const steps = (body: string) => `(async () => {
+      const find = async (selector) => { for (let i = 0; i < 60; i++) { const e = document.querySelector(selector); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("nothing at " + selector); };
+      ${body}
+    })()`;
+    const close = `const tab = document.querySelector('[data-panel-tab="environment-screen"] [role=tab]'); if (tab) { tab.click(); await new Promise((r) => setTimeout(r, 200)); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 300)); }`;
+    const list = `${close} (await find(".cl-panel-tabs__new")).click(); (await find('[data-panel-option="environment-screen"]')).click(); (await find('[data-computer="Laptop"]')).click(); await find("[data-watch]");`;
+    const live = `await find("[data-screen-view][data-phase=live]"); await new Promise((r) => setTimeout(r, 1500));`;
+    const control = `${live} (await find("[data-screen-take]")).click(); await find("[data-screen-control]");`;
+    return [
+      { name: "environment-screen-new-tab", go, run: steps(`${close} (await find(".cl-panel-tabs__new")).click(); await find('[data-panel-option="environment-screen"]');`) },
+      { name: "environment-screen-list", go, run: steps(list) },
+      { name: "environment-screen-panel", go, run: steps(list), press: "[data-watch]", after: steps(live) },
+      { name: "environment-screen-control", go, run: steps(list), press: "[data-watch]", after: steps(control) },
+      { name: "environment-screen-other-bot", go, run: steps(list), press: "[data-watch]", after: steps(`${live} const drawn = document.querySelector("[data-screen-view] canvas"); (await find('[data-bot-row="maple"]')).click(); await new Promise((r) => setTimeout(r, 800)); if (document.querySelector("[data-screen-view][data-phase=live] canvas") !== drawn) throw new Error("the screen did not stay with another bot");`) },
+      { name: "environment-screen-large", go, run: steps(list), press: "[data-watch]", after: steps(`${control} (await find('button[aria-label="Fill the window with the panel"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".bot-tabs[data-full]")) throw new Error("the panel did not fill the window");`) },
+    ];
+  }
   if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"]] as const).map(([part, bot]) => ({
     name: "bot-blocks-" + part, go: { bot, panel: false, strip: false },
     run: `(async () => {
