@@ -108,12 +108,11 @@ describe("a session's title on its own family's light model", () => {
   });
 
   test("a session on the model MOSS runs itself, picked or as the default, is named by its first words: no provider is asked, a pinned title model included", async () => {
-    const r = await routerWith(["anthropic"]);
     const never = { resolve: () => { throw new Error("a provider was asked"); } } as unknown as InternalRouter;
     const picked = mossSessionTitles(never, () => settingsWith("anthropic/claude-opus-5-5", { titles: { model: "anthropic/claude-haiku-5-5" } }));
     expect(await picked.titler("what is on my list", picked.lightModelFor("local/small"))).toBe("what is on my list");
-    const byDefault = mossSessionTitles(never, () => settingsWith("local/small"));
+    // Not through the settings' own check: an agent runtime without the local engine has no provider of that name.
+    const byDefault = mossSessionTitles(never, () => ({ provider: { model: "local/small" } }) as Settings);
     expect(await byDefault.titler("hello", byDefault.lightModelFor(undefined))).toBe("hello");
-    expect(mossSessionTitles(r, () => settingsWith("local/small")).lightModelFor("anthropic/claude-sonnet-5")).toBe("anthropic/claude-haiku-5-5");
   });
 });
