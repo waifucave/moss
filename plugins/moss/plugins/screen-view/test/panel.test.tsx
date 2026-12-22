@@ -135,6 +135,16 @@ describe("the screen panel", () => {
     ]);
   });
 
+  test("a computer that can be heard has a button for it, off at first; one that can't has none", async () => {
+    const r = rig();
+    const view = await watching(r);
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
+    await sleep(30);
+    expect(view.container.querySelector("[data-screen-sound]")).toBeNull();
+    await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true })))); });
+    expect(view.container.querySelector("[data-screen-sound]")!.textContent).toBe("Sound");
+  });
+
   test("in control the bar says so, and Only watch goes back without ending the session, letting go of what is held", async () => {
     const r = rig();
     const view = await watching(r);

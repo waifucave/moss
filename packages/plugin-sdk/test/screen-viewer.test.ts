@@ -2,10 +2,10 @@
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
 import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
-import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_FRAME_SOUND, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
-  type Decoders, type Picture, type ViewerOptions, type ViewerNumbers, type ViewerState,
+  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, Playhead, RELAY_NOTICE, SOUND_IN_HAND_S, SOUND_LAG_MAX_S, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  type Decoders, type Picture, type SoundOut, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
 const utf8 = new TextEncoder();
@@ -641,6 +641,60 @@ describe("the uplink", () => {
     await new Promise((d) => setTimeout(d, 0));
     expect(sends).toEqual([[4], [4, 4, 6]]);
     go();
+  });
+});
+
+describe("the computer's sound", () => {
+  const can = frame(5, 0, 0n, json({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, sound: true }));
+  function player() {
+    const m = { made: 0, closed: 0, packets: [] as number[] };
+    return { m, player: (): SoundOut => { m.made++; return { packet: (_o, t) => { m.packets.push(t); }, close: () => { m.closed++; } }; } };
+  }
+
+  test("is off until the person's press, plays while it is on, and is over with the session", async () => {
+    expect(FRAME_KIND.sound).toBe(SCREEN_FRAME_SOUND);
+    const { m, player: p } = player();
+    const r = rig({ player: p });
+    r.viewer.setSound(true);
+    r.viewer.setSound(false);
+    expect([r.viewer.state.sound, m.made]).toEqual([undefined, 0]);
+    r.viewer.feed(can);
+    expect(r.viewer.state.sound).toBe("off");
+    r.viewer.feed(frame(7, 0, 1n, new Uint8Array([1])));
+    r.viewer.setSound(true);
+    r.viewer.feed(frame(7, 0, 20_000n, new Uint8Array([1, 2])));
+    expect([r.viewer.state.sound, m.packets]).toEqual(["on", [20_000]]);
+    r.viewer.setSound(false);
+    r.viewer.feed(frame(7, 0, 40_000n, new Uint8Array([1])));
+    expect([r.viewer.state.sound, m.packets.length, m.closed]).toEqual(["off", 1, 1]);
+    r.viewer.setSound(true);
+    await r.viewer.close();
+    expect([m.made, m.closed]).toEqual([2, 2]);
+    expect((await r.inputs$()).filter((i: { kind: string }) => i.kind === "sound")).toEqual([{ kind: "sound", on: true }, { kind: "sound", on: false }, { kind: "sound", on: true }]);
+  });
+
+  test("wanted before the computer said that it can, it comes on by itself then; a page without a player says nothing to the computer", async () => {
+    const { m, player: p } = player();
+    const r = rig({ player: p });
+    r.viewer.setSound(true);
+    r.viewer.feed(can);
+    expect([r.viewer.state.sound, m.made]).toEqual(["on", 1]);
+    const none = rig({ player: () => undefined });
+    none.viewer.feed(can);
+    none.viewer.setSound(true);
+    expect(none.viewer.state.sound).toBe("off");
+    expect((await none.inputs$()).some((i: { kind: string }) => i.kind === "sound")).toBe(false);
+  });
+
+  test("pieces follow one another; after a gap a little is kept in hand, and what would lag too far is left out", () => {
+    const head = new Playhead();
+    expect(head.place(1, 0.02)).toBeCloseTo(1 + SOUND_IN_HAND_S);
+    expect(head.place(1.01, 0.02)).toBeCloseTo(1.02 + SOUND_IN_HAND_S);
+    expect(head.place(3, 0.02)).toBeCloseTo(3 + SOUND_IN_HAND_S);
+    let last: number | undefined = 0, n = 0;
+    while ((last = head.place(3, 0.02)) !== undefined) n++;
+    expect(n * 0.02).toBeLessThan(SOUND_LAG_MAX_S);
+    expect(head.place(3.1, 0.02)).toBeDefined();
   });
 });
 

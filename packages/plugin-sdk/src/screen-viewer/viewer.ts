@@ -14,6 +14,7 @@
 import type { ScreenControlStats, ScreenInput } from "@waifucave/moss-protocol";
 import { clipLines, pasteProblem, type Pasted } from "./clip";
 import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
+import { browserSound, type SoundOut } from "./sound";
 import type { ViewerNumbers } from "./numbers";
 import { keyCodeFor, modifierFlags, type ScreenOs } from "./keys";
 
@@ -64,6 +65,8 @@ export interface ViewerState {
   notice?: string;
   /** What is on that screen now, when it is not the person's desktop: its lock screen, or another user's session. */
   session?: "locked" | "otherUser";
+  /** Whether the computer is heard here; absent when it can't send its sound. */
+  sound?: "on" | "off";
 }
 
 export interface ViewerOptions {
@@ -89,6 +92,8 @@ export interface ViewerOptions {
   /** How the session runs, about once a second while it is live. */
   onNumbers?(numbers: ViewerNumbers): void;
   decoders?: Decoders;
+  /** Makes what plays the computer's sound, on the person's press. */
+  player?: () => SoundOut | undefined;
   /** The least time between two pointer moves sent (16 ms by default; 0 sends every one). */
   moveEveryMs?: number;
   now?: () => number;
@@ -150,6 +155,9 @@ export class ScreenViewer {
   // input
   readonly #buttons = new Map<Button, { x: number; y: number }>();
   readonly #keys = new Map<string, number>();
+  /** What plays the computer's sound while it is on, and whether the person wanted it before the computer said that it can. */
+  #sound: SoundOut | undefined;
+  #wantsSound = false;
   /** The computer takes a paste and sends what is copied there. */
   #clips = false;
   #clipId = 0;
@@ -216,6 +224,7 @@ export class ScreenViewer {
       if (f.kind === "config") this.#configure(f.config);
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
+      else if (f.kind === "sound") { if (!this.#hidden) this.#sound?.packet(f.data, Number(f.timestamp)); }
       else if (f.kind === "notice") this.#notice(f.text, f.brief === true);
       else if (f.kind === "stats") this.#told(f.stats);
       else if (f.kind === "mark") { if (this.#mark?.id === f.mark.id) this.#mark.at = f.mark.at; }
@@ -227,6 +236,10 @@ export class ScreenViewer {
     this.#stats = stats;
     if (stats.clip === true && !this.#clips) this.#write(encodeInput({ kind: "clips" }));
     this.#clips = stats.clip === true;
+    if (stats.sound === true && this.#state.sound === undefined) {
+      this.#set({ sound: "off" });
+      if (this.#wantsSound) this.setSound(true);
+    }
     const session = stats.otherUser === true ? "otherUser" : stats.locked === true ? "locked" : undefined;
     if (session !== this.#state.session) this.#set({ session });
   }
@@ -236,6 +249,22 @@ export class ScreenViewer {
     clearTimeout(this.#noticeTimer);
     this.#noticeTimer = brief ? setTimeout(() => this.#set({ notice: undefined }), NOTICE_BRIEF_MS) : undefined;
     this.#set({ notice });
+  }
+
+  /** Hears the computer, or no longer: the person's press on Sound, or on Take over. */
+  setSound(on: boolean): void {
+    this.#wantsSound = on;
+    if (this.#closed || this.#state.sound === undefined || (this.#state.sound === "on") === on) return;
+    if (on) this.#sound = (this.#o.player ?? browserSound)();
+    else this.#silence();
+    if (on && this.#sound === undefined) return;
+    this.#write(encodeInput({ kind: "sound", on }));
+    this.#set({ sound: on ? "on" : "off" });
+  }
+
+  #silence(): void {
+    this.#sound?.close();
+    this.#sound = undefined;
   }
 
   /** The downlink finished or broke without an `ended` frame. */
@@ -253,6 +282,7 @@ export class ScreenViewer {
     if (this.#state.phase === "ended") return;
     this.#stopNumbers();
     this.#releaseDecoders();
+    this.#silence();
     this.#set({ phase: "ended", ...(ended.message !== undefined ? { message: ended.message } : { message: ended.reason === "failed" ? "the screen stopped working" : "the screen was stopped" }) });
   }
 
@@ -557,6 +587,7 @@ export class ScreenViewer {
     const reported = this.#report();
     this.#stopNumbers();
     this.#closed = true;
+    this.#silence();
     clearTimeout(this.#noticeTimer);
     clearTimeout(this.#pasting);
     this.#generation++;

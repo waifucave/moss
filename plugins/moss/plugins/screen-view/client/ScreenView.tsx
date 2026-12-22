@@ -249,8 +249,9 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
               </span>
             )}
             <span className="cl-screen__controls">
-              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>Take over</button> : null}
+              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); shown?.view.viewer.setSound(true); keys.current?.focus(); }}>Take over</button> : null}
               {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{IN_CONTROL}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>Only watch</button></> : null}
+              {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { shown?.view.viewer.setSound(state.sound === "off"); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? "Mute" : "Sound"}</button> : null}
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </span>
           </div>
