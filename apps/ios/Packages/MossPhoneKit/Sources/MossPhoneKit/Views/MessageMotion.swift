@@ -99,34 +99,30 @@ struct Arrives: ViewModifier {
 
 /// The person's message comes out of the text field into its place, with one light tick.
 struct Leaves: ViewModifier {
-    let room: ChatRoom
-    @State private var way: Double
     private let field: CGRect
+    /// How much of its way is still to go, and the way itself, known once it is laid out.
+    @State private var left: CGFloat
+    @State private var way: CGSize?
     init(_ leaves: Bool, room: ChatRoom) {
-        self.room = room
         field = leaves ? room.field : .zero
-        _way = State(initialValue: leaves && room.field != .zero ? 1 : 0)
+        _left = State(initialValue: leaves && room.field != .zero ? 1 : 0)
     }
     func body(content: Content) -> some View {
         content
-            .animation(MessageMotion.spring(1)) { $0.modifier(From(field: field, way: way)) }
-            .animation(.easeOut(duration: MessageMotion.leaves)) { $0.opacity(way == 0 ? 1 : 0) }
-            .onAppear {
-                guard way != 0 else { return }
+            .animation(MessageMotion.spring(1)) { $0.modifier(On(way: way ?? .zero, left: left)) }
+            .animation(.easeOut(duration: MessageMotion.leaves)) { $0.opacity(left == 0 ? 1 : 0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at in
+                guard left != 0 else { return }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                way = 0
+                way = CGSize(width: max(field.minX, 16) + 14 - at.minX, height: field.minY + 2 - at.minY)
+                left = 0
             }
     }
-    private struct From: ViewModifier, @preconcurrency Animatable {
-        let field: CGRect
-        var way: Double
-        var animatableData: Double { get { way } set { way = newValue } }
-        func body(content: Content) -> some View {
-            content.visualEffect { [field, way] content, place in
-                let at = place.frame(in: .global)
-                return content.offset(x: (field.minX + 14 - at.minX) * way, y: (field.minY + 2 - at.minY) * way)
-            }
-        }
+    private struct On: ViewModifier, @preconcurrency Animatable {
+        let way: CGSize
+        var left: CGFloat
+        var animatableData: CGFloat { get { left } set { left = newValue } }
+        func body(content: Content) -> some View { content.offset(x: way.width * left, y: way.height * left) }
     }
 }
 
@@ -198,15 +194,15 @@ struct Became: ViewModifier {
     func body(content: Content) -> some View {
         content
             .animation(.linear(duration: MessageMotion.newWords).delay(MessageMotion.newWordsAfter)) { $0.opacity(grown ? 1 : 0) }
-            .animation(MessageMotion.changes) { $0.clipShape(GrowingGround(from: from.size, grown: grown ? 1 : 0, radius: radius)) }
-            .background { Color.clear.animation(MessageMotion.changes) { $0.background(Theme.botBubble, in: GrowingGround(from: from.size, grown: grown ? 1 : 0, radius: radius)) } }
-            .overlay(alignment: .bottomLeading) {
+            .background(alignment: .bottomLeading) {
                 Text(from.words).font(.body).foregroundStyle(Theme.subtle).lineLimit(1).fixedSize()
                     .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                    .frame(maxWidth: from.size.width, alignment: .leading).clipped()
                     .animation(.linear(duration: MessageMotion.oldWords)) { $0.opacity(grown ? 0 : 1) }
-                    .accessibilityHidden(true).allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
+            // Old words and new are only ever seen inside the bubble as it stands.
+            .animation(MessageMotion.changes) { $0.clipShape(GrowingGround(from: from.size, grown: grown ? 1 : 0, radius: radius)) }
+            .background { Color.clear.animation(MessageMotion.changes) { $0.background(Theme.botBubble, in: GrowingGround(from: from.size, grown: grown ? 1 : 0, radius: radius)) } }
             .onAppear { grown = true }
     }
 }

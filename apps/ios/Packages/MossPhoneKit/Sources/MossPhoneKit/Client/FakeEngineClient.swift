@@ -128,7 +128,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextSettingsRefusal: String?
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
-    private let clock: @Sendable () -> Int64
+    private var clock: @Sendable () -> Int64
     private var privatePrompts: [PrivatePrompt] = []
     private var scenario: Scenario
     private var connection: ConnectionState = .connected
@@ -274,7 +274,8 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
                                                  (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
-            conversations["s_alpha"] = talk.enumerated().map { ChatMessage(id: "talk-\($0.offset)", role: $0.element.0, text: $0.element.1, at: SampleData.ago(Int64(90 - $0.offset * 10))) }
+            conversations["s_alpha"] = talk.enumerated().map { ChatMessage(id: "talk-\($0.offset)", role: $0.element.0, text: $0.element.1, at: Self.wall() - Int64(90 - $0.offset * 10) * 1000) }
+            self.clock = Self.wall
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1464,6 +1465,7 @@ public actor FakeEngineClient: EngineClient {
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
 
+    private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
     private func playSteps() async {
         if playing { return }

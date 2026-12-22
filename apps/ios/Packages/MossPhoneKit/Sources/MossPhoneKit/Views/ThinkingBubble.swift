@@ -36,33 +36,40 @@ struct ThinkingBubble: View {
     var room: ChatRoom?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var width: CGFloat?
-    @State private var old: String?
-    @State private var oldGone = true
-    @State private var newHere = true
+    /// The words that stand and the ones before them: read as they change, in the very frame they do.
+    private final class Said { var step: String?; var before: String? }
+    @State private var said = Said()
     private var still: Bool { reduceMotion || Motion.stillForTests }
 
     var body: some View {
-        words(step)
-            .animation(newHere ? .linear(duration: MessageMotion.newWords).delay(MessageMotion.newWordsAfter) : nil) { $0.opacity(newHere ? 1 : 0) }
+        let before = previous()
+        Words(text: step, comes: before != nil).id(step)
             .overlay(alignment: .leading) {
-                if let old {
-                    words(old).fixedSize().accessibilityHidden(true).animation(oldGone ? .linear(duration: MessageMotion.oldWords) : nil) { $0.opacity(oldGone ? 0 : 1) }
-                }
+                if let before { Words(text: before, goes: true).id("before " + step).fixedSize().accessibilityHidden(true) }
             }
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
                 if width == nil || still { width = new } else { withAnimation(MessageMotion.changes) { width = new } }
             }
             .modifier(Ground(width: width, room: room))
-            .onChange(of: step) { was, _ in
-                guard !still else { return }
-                old = was; oldGone = false; newHere = false
-                Task { @MainActor in await FrameClock.presented(); oldGone = true; newHere = true }
-            }
     }
 
-    private func words(_ text: String) -> some View {
-        Text(text).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+    private func previous() -> String? {
+        if said.step != step { said.before = said.step; said.step = step }
+        return still ? nil : said.before
+    }
+
+    /// The words of one step, as they come in or go.
+    private struct Words: View {
+        let text: String
+        @State private var here: Bool
+        private let goes: Bool
+        init(text: String, comes: Bool = false, goes: Bool = false) { self.text = text; self.goes = goes; _here = State(initialValue: goes || !comes) }
+        var body: some View {
+            Text(text).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+                .animation(goes ? .linear(duration: MessageMotion.oldWords) : .linear(duration: MessageMotion.newWords).delay(MessageMotion.newWordsAfter)) { $0.opacity(here ? 1 : 0) }
+                .onAppear { here = !goes }
+        }
     }
 
     /// The ground on its way to the words' width; the words are only ever seen inside it.
