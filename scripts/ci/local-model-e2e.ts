@@ -13,9 +13,12 @@ import { cpus, homedir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "../../packages/protocol/src/index";
 import { engineEndpoint } from "../../packages/protocol/src/rendezvous";
+import { writeCredentialMaterial } from "../../packages/core/src/auth/credential-material";
 import { FileSecretStore } from "../../packages/core/src/auth/secret-store";
 import { startDaemon } from "../../packages/core/src/daemon";
 import { MemoryNetwork } from "../../packages/core/src/links/memory-wire";
+import { ANTHROPIC_CREDENTIAL_SECRET_NAME } from "../../packages/core/src/runtime-sdk/keychain";
+import { USAGE_INERT } from "../../packages/core/src/usage/wiring";
 import { folderBytes } from "../local-model";
 
 if (process.env.GITHUB_ACTIONS !== "true") { console.error("local-model-e2e: runs on a GitHub runner only"); process.exit(2); }
@@ -34,13 +37,13 @@ process.env.USERPROFILE = userHome;
 const secrets = new FileSecretStore(join(root, "secrets.json"));
 const OWN = "anthropic/claude-opus-5-5";
 if (withProvider) {
-  await secrets.set("anthropic:default", "dummy-key-no-service-knows");
+  await writeCredentialMaterial(secrets, ANTHROPIC_CREDENTIAL_SECRET_NAME, { kind: "api-key", key: "dummy-key-no-service-knows" });
   writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: OWN } }));
 }
 
 const net = new MemoryNetwork();
 const daemon = await startDaemon({
-  home, localModelDir: dir, secrets, appPeer: "none",
+  home, localModelDir: dir, secrets, appPeer: "none", usage: USAGE_INERT,
   links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
   parts: { userHome },
 });
