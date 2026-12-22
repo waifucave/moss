@@ -395,11 +395,10 @@ async fn an_app_brought_back_on_a_dead_endpoint_connects_on_a_fresh_one() {
     assert!(up_within(&conn, LIMIT).await.is_some());
     conn.in_front(false);
     core.kill_endpoint_for_test().await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
     conn.in_front(true);
     conn.network_changed();
     let took = up_within(&conn, LIMIT).await;
-    say("brought back, the phone's endpoint dead", took, LIMIT);
+    say("the phone's endpoint died, from then", took, LIMIT);
     let log = conn.take_log();
     println!("FIRST-LINK its log: {log:?}");
     assert!(took.is_some_and(|t| t < Duration::from_secs(4)), "{took:?}");
