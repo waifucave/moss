@@ -228,6 +228,11 @@ for AP in light dark; do
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
+  # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
+  shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
+  shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
+  shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
+  shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'
   shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
   record $AP moss $MOSS face-motion 8 -screen conversation
   record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar

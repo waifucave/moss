@@ -120,15 +120,17 @@ public enum StreamFrame {
 }
 
 public enum Blocking {
-    /// Runs an async body to its end from a plain thread.
-    public static func run<T>(_ body: @escaping @Sendable () async throws -> T) throws -> T {
+    public struct TookTooLong: Error, LocalizedError { public var errorDescription: String? { "macOS didn't answer in time" } }
+
+    /// Runs an async body to its end from a plain thread. With `seconds`, a body that takes longer is left to itself and `TookTooLong` thrown.
+    public static func run<T>(seconds: Double? = nil, _ body: @escaping @Sendable () async throws -> T) throws -> T {
         let box = ResultBox<T>()
         let sem = DispatchSemaphore(value: 0)
         Task.detached {
             do { box.r = .success(try await body()) } catch { box.r = .failure(error) }
             sem.signal()
         }
-        sem.wait()
+        if let s = seconds { guard sem.wait(timeout: .now() + s) == .success else { throw TookTooLong() } } else { sem.wait() }
         return try box.r!.get()
     }
 }
