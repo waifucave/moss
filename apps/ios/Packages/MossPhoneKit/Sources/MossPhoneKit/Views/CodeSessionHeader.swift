@@ -109,6 +109,19 @@ struct CodeSessionHeader: View {
     }
 }
 
+/// Behind a session's title: the system's soft edge alone lets a dark message through right behind the small second line.
+/// The page's own colour, nearly whole behind the words and gone at the header's end, where the system's edge goes on.
+struct SessionTitleGround: View {
+    var body: some View {
+        let page = Color(uiColor: .systemBackground)
+        VStack(spacing: 0) {
+            page.opacity(0.9)
+            LinearGradient(colors: [page.opacity(0.9), page.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 16)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct CodeAnswerActions: View {
     let message: ChatMessage
 

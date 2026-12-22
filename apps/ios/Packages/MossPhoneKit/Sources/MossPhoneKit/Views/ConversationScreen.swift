@@ -194,6 +194,8 @@ public struct ConversationScreen: View {
                 .background {
                     if sessionControls?.row.codingProject != nil {
                         Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    } else if sessionControls != nil {
+                        SessionTitleGround()
                     }
                 }
             }
