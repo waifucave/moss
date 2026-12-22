@@ -148,8 +148,10 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     expect(b.key.id).toBe(id);
     expect(b.registry.get(a.key.id)?.revokedAt).toBeUndefined();
     b.transport.handle("who", () => "laptop again");
+    // The link comes back by itself. `connect` only once it has: a dial of a's that failed while b was away makes a `connect` just after it
+    // fail at once (`failFastMs`), as it should.
+    await waitFor(() => before.view().up, 15_000);
     const link = await a.transport.connect(id);
-    await waitFor(() => link.view().up, 15_000);
     expect(await link.request<string>("who", null)).toBe("laptop again");
     // The new sidecar's address is the newest one kept for it.
     await waitFor(() => keptFor(0, id)[0] === loopback(b));
