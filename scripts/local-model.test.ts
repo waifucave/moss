@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { carriesLocalModel, LOCAL_MODEL_IDENTIFIER, localModelNativeFiles, localModelNotice, localModelProblems, stageLocalModel } from "./local-model";
+import { localEngineStager } from "../packages/core/src/local-model/sdk";
 import { CORE_IDENTIFIERS } from "./bundled-binaries";
 
 const temps: string[] = [];
@@ -28,6 +29,15 @@ describe("the local model in a build", () => {
     expect(await stageLocalModel(dir, "linux-x64", (l) => said.push(l), { MOSS_LOCAL_MODEL: "off" })).toBe(false);
     expect(said).toEqual(["the local model is left out of this build (MOSS_LOCAL_MODEL=off)"]);
     expect(existsSync(dir)).toBe(false);
+  });
+
+  test.skipIf(localEngineStager() !== undefined)("until the runtime with the engine is pinned, a folder staged beforehand is taken, whole or not at all", async () => {
+    const before = staged(join(temp(), "local-model"));
+    const dir = join(temp(), "local-model");
+    expect(await stageLocalModel(dir, "darwin-arm64", () => {}, { MOSS_LOCAL_MODEL_STAGED: before })).toBe(true);
+    expect(localModelProblems(dir, "darwin-arm64")).toEqual([]);
+    rmSync(join(before, "model/LICENSE"));
+    await expect(stageLocalModel(join(temp(), "local-model"), "darwin-arm64", () => {}, { MOSS_LOCAL_MODEL_STAGED: before })).rejects.toThrow("the model's licence text is missing");
   });
 
   test("a folder is whole with its engine, its manifest and both licence texts, and each missing one is named", () => {

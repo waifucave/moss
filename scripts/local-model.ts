@@ -13,7 +13,7 @@
 //
 // macOS: every program and library in it is signed under one identifier of its own with the hardened runtime and no entitlements
 // (library validation then takes them, all being of one team), before the app is sealed over them.
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { localEngineStager } from "../packages/core/src/local-model/sdk";
 import { LOCAL_MODEL_FOLDER } from "../packages/core/src/local-model/where";
@@ -37,6 +37,15 @@ export function folderBytes(dir: string): number {
 
 /** Stages it into `dir`. Returns whether there is one. */
 export async function stageLocalModel(dir: string, target: DaemonTarget, log: (line: string) => void, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  // Until the agent runtime with the engine is pinned: a folder staged beforehand with that runtime (local-model-installers.yml). It goes with
+  // `local-model/sdk.ts`; a runtime that has the engine stages its own pinned files and never looks at this.
+  if (env.MOSS_LOCAL_MODEL !== "off" && !carriesLocalModel(env) && env.MOSS_LOCAL_MODEL_STAGED) {
+    cpSync(env.MOSS_LOCAL_MODEL_STAGED, dir, { recursive: true, verbatimSymlinks: true });
+    const problems = localModelProblems(dir, target);
+    if (problems.length > 0) throw new Error(`the local model: ${problems.join("; ")}`);
+    log(`the local model, staged beforehand: ${Math.round(folderBytes(dir) / 1_048_576)} MB with its engine`);
+    return true;
+  }
   if (!carriesLocalModel(env)) {
     log(env.MOSS_LOCAL_MODEL === "off" ? "the local model is left out of this build (MOSS_LOCAL_MODEL=off)" : "no local model: this agent runtime has no local engine");
     return false;

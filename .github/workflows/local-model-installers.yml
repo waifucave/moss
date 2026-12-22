@@ -1,7 +1,7 @@
 name: local-model-installers
 
-# The macOS and Windows installers with the local model in them: the agent runtime at `.github/local-model-runtime-ref` laid over the installed one,
-# then the release's own build (unsigned) and its own check of an install, as ci.yml's `installers` job runs them, and the sizes with the model and
+# The macOS and Windows installers with the local model in them: the engine and the model staged with the agent runtime at
+# `.github/local-model-runtime-ref`, then the release's own build (unsigned) and its own check of an install, as ci.yml's `installers` job runs them, and the sizes with the model and
 # without it. Goes when the runtime with the engine is pinned: ci.yml's job carries the model from then on.
 #
 # Publishes nothing and pushes nothing, and keeps no artifact.
@@ -92,11 +92,22 @@ jobs:
       - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The build holds every plugin's inputs to their pinned tarballs, so the runtime isn't laid over the packages it builds from: the model is staged
+      # from a copy of this checkout that has it, and handed to the build as a folder. The engine in these installers is the pinned runtime's, without it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: staging
+          persist-credentials: false
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        working-directory: staging
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: runtime
           path: ${{ runner.temp }}/cand
-      - name: Lay the runtime over the installed packages
+      - name: Lay the runtime over the copy's packages, and stage the engine and the model with it
+        working-directory: staging
         run: |
           set -euo pipefail
           cand="$(cd "$RUNNER_TEMP/cand" && pwd)"
@@ -111,10 +122,18 @@ jobs:
             done
           done
           [ "$n" -ge 4 ]
+          bun -e '
+            const { stageLocalModel } = await import("./scripts/local-model.ts");
+            const target = process.platform === "win32" ? "windows-x64" : `${process.platform}-${process.arch}`;
+            await stageLocalModel(process.env.RUNNER_TEMP + "/stage/local-model", target, (l) => console.log(l), { MOSS_LOCAL_MODEL_CACHE: process.env.RUNNER_TEMP + "/downloads" });
+          '
+          rm -rf "$RUNNER_TEMP/downloads"
+      - run: rm -rf staging
       - name: Build the installers (unsigned), the local model in them
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          export MOSS_LOCAL_MODEL_STAGED="$RUNNER_TEMP/stage/local-model"
           df -h . | tail -1
           bun scripts/release/build.ts --channel latest
           ls -l apps/desktop/out/dist
