@@ -185,7 +185,7 @@ export class HelperClient {
   /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight.
    *  A helper that says it is `waiting` (a Wayland desktop's dialog) gets `portalMs` from then, and `onWaiting` hears its line. */
   async start(
-    args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; quality?: number; restoreToken?: string },
+    args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; maxWidth?: number; quality?: number; restoreToken?: string },
     onWaiting?: (text: unknown) => void,
   ): Promise<StartedInfo> {
     const pending = this.wait((ev) => {
@@ -206,7 +206,7 @@ export class HelperClient {
     // The narrow-link options go only when asked for: a helper that doesn't know them is never sent them.
     this.send({
       op: "start", display: args.display, maxKbps: args.maxKbps, fps: args.fps, window: args.window,
-      ...(args.codec !== undefined ? { codec: args.codec } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.quality !== undefined ? { quality: args.quality } : {}),
+      ...(args.codec !== undefined ? { codec: args.codec } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.maxWidth !== undefined ? { maxWidth: args.maxWidth } : {}), ...(args.quality !== undefined ? { quality: args.quality } : {}),
       ...(args.restoreToken !== undefined ? { restoreToken: args.restoreToken } : {}),
     });
     return (await pending) as StartedInfo;

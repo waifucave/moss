@@ -11,7 +11,7 @@ export const FRAME_HEADER_BYTES = 16;
 export const FRAME_PAYLOAD_MAX = 16 * 1024 * 1024;
 export const FRAME_KIND = { config: 1, frame: 2, ended: 3, ack: 4, event: 5, input: 6 } as const;
 /** What a viewer says while the session is relayed (`SCREEN_RELAY_NOTICE`). */
-export const RELAY_NOTICE = "Connected through a slow relay: video is not available";
+export const RELAY_NOTICE = "Less detail: the connection goes through a relay";
 /** The most text one `text` input carries, in UTF-16 code units (`SCREEN_TEXT_MAX`). */
 export const TEXT_MAX = 1024;
 /** An ack's flags bit 0: "I need a keyframe". A frame's flags bit 0: it is a keyframe. */

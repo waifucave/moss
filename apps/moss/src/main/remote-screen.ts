@@ -96,7 +96,7 @@ export class RemoteScreens implements RemoteScreenPort {
       return { ok: false, why: why(e, `${computer}'s screen couldn't be opened.`) };
     }
     const w = Number(answer.window);
-    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.relayed === true || answer.mode === "stills" };
+    return { ok: true, session, window: w >= 1 && w <= 8 ? w : 2, relayed: answer.relayed === true, stills: answer.mode === "stills" };
   }
 
   async write(session: string, bytes: Uint8Array): Promise<void> {

@@ -106,7 +106,7 @@
       }
     },
     "screen.watch": {
-      "doc": "Streams a display of this computer to the calling device as video (still pictures on a relayed link), and opens its input and cursor stream.",
+      "doc": "Streams a display of this computer to the calling device as video (a smaller one on a relayed link), and opens its input and cursor stream.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [

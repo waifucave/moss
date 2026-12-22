@@ -159,12 +159,12 @@ describe("the app's view watches another environment's display through its own e
     expect(app.kinds()).toEqual(["config", "key", "delta", "delta"]);
   });
 
-  test("a relayed link: B sends stills and A passes `relayed` and `mode` through unchanged", async () => {
+  test("a relayed link: B sends the smaller video and A passes `relayed` and the frames through unchanged", async () => {
     const s = setup();
     s.net.setPath("A", "B", "relay");
     const { answer, app } = await watched(s);
-    expect(answer).toEqual({ session: "sr_1", viewer: expect.any(String), computer: "Studio", display: 1, window: 1, relayed: true, mode: "stills" });
-    expect(s.helper.ops("start")[0]).toMatchObject({ codec: "jpeg", scale: 0.5, fps: 1 });
+    expect(answer).toEqual({ session: "sr_1", viewer: expect.any(String), computer: "Studio", display: 1, window: 4, relayed: true });
+    expect(s.helper.ops("start")[0]).toMatchObject({ maxKbps: 600, fps: 20, maxWidth: 1280 });
     const jpegConfig = encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" });
     const picture = frameBytes(true, 5, [0xff, 0xd8, 0xff, 0xd9]);
     s.helper.video(jpegConfig);

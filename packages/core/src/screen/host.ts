@@ -67,11 +67,16 @@ export interface ScreenTuning {
   ackSlowMs: number;
   /** The frame rate asked of the helper. */
   fps: number;
-  /** A relayed link (about 92 KB/s) carries no video: stills. The bitrate its pacing thresholds assume and the most a caller
-   *  may ask for, the pictures' scale, rate and JPEG quality, and the viewer's window when it asks for none. */
-  relayKbps: number;
+  /** A relayed link (about 92 KB/s, through a relay others use too) carries a smaller video: at most this many kilobits a second whatever the
+   *  viewer asks, this rate, this width, and this window when it asks for none. */
   relayMaxKbps: number;
-  relayScale: number;
+  relayFps: number;
+  relayMaxWidth: number;
+  /** A link that is direct again this long gets the full video back. */
+  directAgainMs: number;
+  /** Stills (a preview's): the bitrate their pacing assumes, their scale, rate and JPEG quality. */
+  stillsKbps: number;
+  stillsScale: number;
   stillsFps: number;
   stillsQuality: number;
   relayWindow: number;
@@ -101,12 +106,15 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
   ackTimeoutMs: 5000,
   ackSlowMs: 400,
   fps: 60,
-  relayKbps: 450,
   relayMaxKbps: 600,
-  relayScale: 0.5,
+  relayFps: 20,
+  relayMaxWidth: 1280,
+  directAgainMs: 5000,
+  stillsKbps: 450,
+  stillsScale: 0.5,
   stillsFps: 1,
   stillsQuality: 0.6,
-  relayWindow: 1,
+  relayWindow: 4,
   helperWindow: SCREEN_WINDOW_MAX,
   idleMs: 30_000,
   controlBacklogMax: 64 * 1024,
@@ -174,9 +182,13 @@ interface Viewer {
   link: LinkStream;
   window: number;
   maxKbps: number;
+  /** The ceiling it has on a link that isn't relayed. */
+  fullKbps: number;
   kbps: number;
   /** The link to this device runs through a relay. */
   relayed: boolean;
+  /** Running while its link is direct again and not yet taken as such. */
+  directTimer?: ReturnType<typeof setTimeout>;
   /** Which way that link runs now, as the link says it. */
   path: LinkPath;
   /** When the session began, and what had been sent when the last second's numbers were taken. */
@@ -187,7 +199,7 @@ interface Viewer {
   roundMs?: number;
   /** What the viewer last said it sees. */
   report?: ScreenReport;
-  /** What the capture sends it: video, or stills (a relayed link's, or a capture another viewer's relay made stills). */
+  /** What the capture sends it: video, or stills (a preview's). */
   mode: CaptureMode;
   backlog: number;
   configSent: boolean;
@@ -220,8 +232,12 @@ export type CaptureMode = "video" | "stills";
 
 interface Capture {
   display: ScreenDisplay;
-  /** What the helper is capturing for: video (H.264), or stills (JPEG pictures). One capture serves every viewer, so one relayed viewer makes it stills for all. */
+  /** What the helper is capturing for: video (H.264), or stills (JPEG pictures). */
   mode: CaptureMode;
+  /** The video is the smaller one a relayed link carries. One capture serves every viewer, so one relayed viewer makes it so for all. */
+  narrow: boolean;
+  /** The helper was told to begin anew: what it still sends of the stream before is dropped. */
+  restarting?: boolean;
   viewers: Set<Viewer>;
   /** Resolves (never rejects) with whether the helper started it. */
   started: Promise<boolean>;
@@ -234,8 +250,6 @@ interface Capture {
   frames: Map<number, FrameRec>;
   /** The helper's `waiting` line while its start waits on someone at the computer (a Wayland desktop's own dialog); cleared once it starts. */
   waiting?: string;
-  /** Asked for as stills by a preview (no viewer's relay made it so). */
-  preview: boolean;
   /** The helper sends stills though video was asked: it has no encoder. */
   noEncoder?: boolean;
   /** The helper's own totals at its last `stats`: pictures the screen gave, and pictures its encoder could not take. */
@@ -257,7 +271,7 @@ interface Capture {
 }
 
 /** What `screen.watch` answers: the session, the display, the window, `relayed: true` on a relayed link, and `mode: "stills"` when
- *  the pictures are stills (always on a relayed link). */
+ *  the pictures are stills. */
 export interface WatchAnswer {
   stream: string;
   display: number;
@@ -336,6 +350,7 @@ export class ScreenHost {
       if (!view.up) return this.deviceGone(view.peer);
       if (view.path !== undefined) for (const v of this.viewers.values()) if (v.device === view.peer) v.path = view.path;
       if (view.path === "relay") this.relayedNow(view.peer);
+      else if (view.path !== undefined) this.directNow(view.peer);
     });
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceGone(change.id); });
   }
@@ -672,20 +687,19 @@ export class ScreenHost {
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
       throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
-    // A relayed link carries about 92 KB/s: no video, but still pictures (JPEG, half size, one a second). The capture is one for
-    // every viewer, so a relayed viewer makes it stills for the others too, until its viewers have gone.
+    // A relayed link carries about 92 KB/s: a smaller video, held to a ceiling. The capture is one for every viewer, so while a relayed one
+    // watches, the others get the smaller video too.
     const path = link.view().path ?? "direct";
     const relayed = path === "relay";
     const t = this.tuning;
     const window = a.window === undefined && relayed ? t.relayWindow : windowOf(a.window);
-    const maxKbps = relayed
-      ? Math.max(t.minKbps, Math.min(t.relayMaxKbps, Math.round(a.maxKbps ?? t.relayKbps)))
-      : Math.max(t.minKbps, Math.round(a.maxKbps ?? t.defaultKbps));
-    const mode: CaptureMode = relayed || (!this.capture && a.preview) || this.capture?.mode === "stills" ? "stills" : "video";
+    const fullKbps = Math.max(t.minKbps, Math.round(a.maxKbps ?? t.defaultKbps));
+    const maxKbps = relayed ? Math.min(t.relayMaxKbps, fullKbps) : fullKbps;
+    const mode: CaptureMode = (!this.capture && a.preview) || this.capture?.mode === "stills" ? "stills" : "video";
     const id = this.newId();
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, fullKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
@@ -694,13 +708,15 @@ export class ScreenHost {
     let cap = this.capture;
     const fresh = cap === undefined;
     if (cap === undefined) {
-      const made: Capture = { display, mode, preview: mode === "stills" && !relayed, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      const made: Capture = { display, mode, narrow: relayed, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
       made.started = this.startCapture(helper, made, maxKbps, window);
       this.capture = made;
       cap = made;
-    } else if (cap.mode === "video" && mode === "stills") {
-      // A relayed viewer joins a running video capture: it goes stills, for everyone watching, with a brief gap.
-      this.restartAsStills(helper, cap, false);
+    } else if (cap.mode === "video" && relayed && !cap.narrow) {
+      // A relayed viewer joins a running full video: it goes smaller, for everyone watching, with a brief gap.
+      cap.narrow = true;
+      cap.kbps = Math.min(cap.kbps, maxKbps);
+      this.restart(helper, cap, "a relayed viewer joined: the video is made smaller");
     }
     cap.viewers.add(viewer);
     this.viewers.set(id, viewer);
@@ -736,28 +752,61 @@ export class ScreenHost {
     return answerOf(viewer);
   }
 
-  /** A device's link now runs through a relay: its sessions are marked, and a capture that is sending video goes stills (a brief gap), for
-   *  every viewer on it. A link that goes back to a direct path changes nothing until the next watch. */
+  /** A device's link now runs through a relay: its sessions are marked, and a capture that is sending the full video goes smaller (a brief gap), for
+   *  every viewer on it. */
   private relayedNow(device: string): void {
     const cap = this.capture;
     let any = false;
     for (const v of this.viewers.values()) {
-      if (v.device !== device || v.relayed || v.done) continue;
+      if (v.device !== device || v.done) continue;
+      clearTimeout(v.directTimer);
+      v.directTimer = undefined;
+      if (v.relayed) continue;
       v.relayed = true;
       v.maxKbps = Math.min(v.maxKbps, this.tuning.relayMaxKbps);
       v.kbps = Math.min(v.kbps, v.maxKbps);
       any = true;
     }
     const helper = this.helper;
-    if (any && cap !== undefined && helper !== undefined && cap.mode === "video") this.restartAsStills(helper, cap, true);
+    if (!any || cap === undefined || helper === undefined || cap.mode !== "video" || cap.narrow) return;
+    cap.narrow = true;
+    cap.kbps = Math.min(cap.kbps, this.tuning.relayMaxKbps);
+    this.restart(helper, cap, "a link fell back to a relay: the video is made smaller");
   }
 
-  /** The helper's `start` for `cap`, in its mode: H.264 at `maxKbps`, or JPEG stills at the relay's scale, rate and quality. Resolves (never rejects) with whether it started. */
+  /** A device's link is direct: once it has stayed so for a while, its sessions get their own ceiling back, and with no relayed viewer left the
+   *  capture gives the full video again. */
+  private directNow(device: string): void {
+    for (const v of this.viewers.values()) {
+      if (v.device !== device || !v.relayed || v.done || v.directTimer !== undefined) continue;
+      v.directTimer = setTimeout(() => {
+        v.directTimer = undefined;
+        if (v.done) return;
+        v.relayed = false;
+        v.maxKbps = v.kbps = v.fullKbps;
+        v.calmSince = this.now();
+        const cap = this.capture;
+        if (cap !== undefined && cap.viewers.has(v) && !this.widen(cap, "the link is direct again: the full video")) this.syncKbps(cap);
+      }, this.tuning.directAgainMs);
+      (v.directTimer as { unref?: () => void }).unref?.();
+    }
+  }
+
+  /** The full video again when no relayed viewer is left on a smaller one. Whether it was begun. */
+  private widen(cap: Capture, why: string): boolean {
+    if (this.helper === undefined || cap.mode !== "video" || !cap.narrow || [...cap.viewers].some((v) => v.relayed)) return false;
+    cap.narrow = false;
+    cap.kbps = Math.min(...[...cap.viewers].map((v) => v.kbps));
+    this.restart(this.helper, cap, why);
+    return true;
+  }
+
+  /** The helper's `start` for `cap`: H.264 at `maxKbps`, smaller for a relay, or JPEG stills. Resolves (never rejects) with whether it started. */
   private startCapture(helper: HelperClient, cap: Capture, maxKbps: number, window = this.tuning.helperWindow): Promise<boolean> {
     const t = this.tuning;
     const base = cap.mode === "stills"
-      ? { display: cap.display.id, maxKbps: t.relayKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.relayScale, quality: t.stillsQuality }
-      : { display: cap.display.id, maxKbps, fps: t.fps, window };
+      ? { display: cap.display.id, maxKbps: t.stillsKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.stillsScale, quality: t.stillsQuality }
+      : { display: cap.display.id, maxKbps, fps: cap.narrow ? t.relayFps : t.fps, window, ...(cap.narrow ? { maxWidth: t.relayMaxWidth } : {}) };
     const args = { ...base, ...this.tokenField() };
     let seen: () => void = () => {};
     cap.waitingSeen = new Promise<void>((r) => { seen = r; });
@@ -781,10 +830,9 @@ export class ScreenHost {
     );
   }
 
-  /** Replaces a running video capture with stills: every viewer waits for the new stream's config, and the helper (told to start again) doesn't end the old stream, so nobody is told it ended. */
-  private restartAsStills(helper: HelperClient, cap: Capture, fromFallback: boolean): void {
-    cap.mode = "stills";
-    cap.preview = false;
+  /** Begins a running video capture anew, at what `cap` now says: every viewer waits for the new stream's config, and the helper (told to start again) doesn't end the old stream, so nobody is told it ended. */
+  private restart(helper: HelperClient, cap: Capture, why: string): void {
+    cap.restarting = true;
     cap.told = undefined;
     cap.pace = undefined;
     cap.clockUs = undefined;
@@ -792,16 +840,15 @@ export class ScreenHost {
     cap.keyAskedAt = undefined;
     cap.frames.clear();
     for (const v of cap.viewers) {
-      v.mode = "stills";
       v.unacked.length = 0;
       v.configSent = false;
       v.needKey = true;
       v.backlog = 0;
     }
-    this.opts.log?.(fromFallback ? "a link fell back to a relay: the capture goes to stills" : "a relayed viewer joined: the capture goes to stills");
+    this.opts.log?.(why);
     cap.started = this.startCapture(helper, cap, cap.kbps);
     // A restart the helper can't make ends every viewer on it, told (the same path either way a capture is restarted).
-    void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start stills", "failed"); });
+    void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start again", "failed"); });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -882,6 +929,7 @@ export class ScreenHost {
       }
       case "started": {
         const cap = this.capture;
+        if (cap !== undefined) cap.restarting = false;
         if (cap !== undefined && cap.mode === "video" && ev.codec === "jpeg") cap.noEncoder = true;
         this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
         return;
@@ -949,14 +997,12 @@ export class ScreenHost {
       this.opts.log?.("helper: a video message that is not a stream frame was dropped");
       return;
     }
-    if (cap === undefined) return;
+    // Of a stream that is being replaced nothing is sent on: the viewers wait for the new one's config.
+    if (cap === undefined || (cap.restarting === true && head.kind !== FRAME_KIND.ended)) return;
     switch (head.kind) {
       case FRAME_KIND.config: {
-        // The config of the stream the capture is now in: one of the video still in the pipe at a restart as stills is dropped. Stills where
-        // video was asked are a helper with no encoder: its pictures are shown as they are.
-        const codec = configCodec(frame);
-        if (codec !== undefined && codec !== "jpeg" && cap.mode === "stills") return;
-        if (codec === "jpeg" && cap.mode === "video") cap.noEncoder = true;
+        // Stills where video was asked are a helper with no encoder: its pictures are shown as they are.
+        if (configCodec(frame) === "jpeg" && cap.mode === "video") cap.noEncoder = true;
         cap.config = frame;
         for (const v of cap.viewers) {
           this.send(v, frame, head);
@@ -1207,8 +1253,9 @@ export class ScreenHost {
 
   /** What holds a viewer's pictures back now, the first that applies, or undefined for nothing. */
   private limitOf(cap: Capture, v: Viewer, second: { changed: number; busy: number } | undefined): ScreenLimit | undefined {
-    if (cap.mode === "stills") return v.relayed ? "relay" : cap.preview ? "preview" : "shared";
+    if (cap.mode === "stills") return "preview";
     if (cap.noEncoder === true) return "encoder";
+    if (cap.narrow) return v.relayed ? "relay" : "shared";
     if (v.kbps < v.maxKbps || (cap.pace?.at !== undefined && this.now() - cap.pace.at < SLOW_SAID_MS)) return "link";
     if (second !== undefined && second.busy > second.changed / 4) return "busy";
     if (second !== undefined && second.changed < this.tuning.quietFps) return "quiet";
@@ -1230,6 +1277,7 @@ export class ScreenHost {
   /** Takes a viewer out of every table; its control stream ends with it, after what it held is released. */
   private detach(v: Viewer): void {
     v.done = true;
+    clearTimeout(v.directTimer);
     if (v.live) this.opts.log?.(`watch ${v.id} ended after ${Math.round((this.now() - v.since) / 1000)} s: ${v.sent} pictures sent, ${v.dropped} dropped, ${v.lowered} times lowered, ${v.path}${v.report !== undefined ? `; the viewer last saw ${reportWords(v.report)}` : ""}`);
     v.offData();
     v.offEnd();
@@ -1247,7 +1295,7 @@ export class ScreenHost {
       return;
     }
     if (cap.viewers.size > 0) {
-      this.syncKbps(cap);
+      if (!this.widen(cap, "no relayed viewer is left: the full video")) this.syncKbps(cap);
       return;
     }
     this.releaseCapture(cap);

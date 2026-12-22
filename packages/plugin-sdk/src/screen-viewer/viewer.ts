@@ -2,10 +2,10 @@
 // back (`send`). Free of React, the DOM and the transport, so a test drives it with fakes (the way the browser view's `LiveView` is built).
 //
 //   * Pictures. H.264 (Annex B) goes to a `VideoDecoder`, a still is one whole JPEG decoded as an image, newest first. A new config
-//     (the display's size changed, or a relay turned the video into stills) drops the decoder and waits for a keyframe.
+//     (the display's size changed, or a relay made the video smaller) drops the decoder and waits for a keyframe.
 //   * Acks. Every frame is acknowledged once, in the order it arrived, when it has been decoded or dropped (the computer keeps
 //     at most `window` frames unacknowledged). A decode error or a dropped delta asks for a keyframe (flags bit 0), once.
-//   * A relayed session shows the relay notice (`RELAY_NOTICE`) (`state.relayed`) and its stills; it never waits on video.
+//   * A relayed session shows the relay notice (`RELAY_NOTICE`) (`state.relayed`) beside its smaller video.
 //   * Numbers. Once a second the view hears how the session runs (`onNumbers`). The delay is measured on the person's own presses: a `mark`
 //     follows one, the computer answers with the stream's time, and the first picture stamped after it closes the measure. Marks and the
 //     report for both logs go only to a computer that says it knows them (it sent its own numbers).
@@ -51,9 +51,9 @@ export type ViewerPhase = "waiting" | "live" | "ended";
 
 export interface ViewerState {
   phase: ViewerPhase;
-  /** The session runs through a relay: it carries stills, and the view says the relay notice (`RELAY_NOTICE`). */
+  /** The session runs through a relay: it carries a smaller video, and the view says the relay notice (`RELAY_NOTICE`). */
   relayed: boolean;
-  /** The pictures are stills (always when `relayed`; also when another device's relay made the shared capture stills). */
+  /** The pictures are stills (a computer from before the smaller video sends them through a relay). */
   stills: boolean;
   /** Why it ended (the computer's message, or ours). */
   message?: string;
@@ -168,7 +168,7 @@ export class ScreenViewer {
     this.#o = o;
     this.#d = o.decoders ?? browserDecoders();
     this.#now = o.now ?? Date.now;
-    this.#state = { phase: "waiting", relayed: o.relayed === true, stills: o.relayed === true || o.stills === true };
+    this.#state = { phase: "waiting", relayed: o.relayed === true, stills: o.stills === true };
   }
 
   get state(): ViewerState {
@@ -246,7 +246,7 @@ export class ScreenViewer {
       if (!this.#state.stills) this.#set({ stills: true });
       return;
     }
-    if (this.#state.stills && !this.#state.relayed) this.#set({ stills: false });
+    if (this.#state.stills) this.#set({ stills: false });
     if (!this.#d.VideoDecoder || !this.#d.EncodedVideoChunk) {
       this.#end({ reason: "failed", message: `this window can't decode ${config.codec} video` });
       return;

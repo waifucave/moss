@@ -74,7 +74,7 @@ export async function startSession(deps: SessionDeps, computer: string, display:
     display: { width: display.width, height: display.height },
     window: a.window,
     relayed: a.relayed === true,
-    stills: a.relayed === true || a.mode === "stills",
+    stills: a.mode === "stills",
     ...(display.os !== undefined ? { os: display.os } : {}),
     send: (bytes) => writer.write(bytes),
     stop: async () => {

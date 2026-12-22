@@ -20,8 +20,8 @@ export interface ViewerNumbers {
 
 const PATH_WORDS: Record<LinkPath, string> = { lan: "Same network", direct: "Direct", relay: "Through a relay" };
 const LIMIT_WORDS: Record<ScreenLimit | "viewer", string> = {
-  relay: "Still pictures: the relay is too slow for video",
-  shared: "Still pictures: another device is watching through a relay",
+  relay: "Less detail: the connection goes through a relay",
+  shared: "Less detail: another device is watching through a relay",
   preview: "Still pictures until you take over",
   encoder: "Still pictures: that environment can't make video",
   link: "The connection is slow",

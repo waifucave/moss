@@ -21,27 +21,25 @@
 // ## `screen.stream` (computer to viewer, video)
 //
 // The computer opens `link.openStream("screen.stream", "screenshots", meta)` with
-// `meta = { v: 1, stream, display, acks: true, window }` (and `relayed: true`, `mode: "stills"` on a relayed link, below). The frames are the helper's, unchanged: the browser stream's
+// `meta = { v: 1, stream, display, acks: true, window }` (and `relayed: true` on a relayed link, below). The frames are the helper's, unchanged: the browser stream's
 // frame format (`packages/core/src/browser/stream.ts`: a 16-byte header, then a config, H.264 Annex B frames or an
 // ended), a config first and then a keyframe. The viewer acknowledges each frame it decodes or drops with an ack on the
 // same stream (kind 4, the frame's timestamp, flags bit 0 = "I need a keyframe"); the computer keeps at most `window`
 // frames unacknowledged for it and drops deltas for a viewer that falls behind. One slow viewer never holds back another.
 //
-// ## A relayed link: stills, never video
+// ## A relayed link: a smaller video
 //
-// A link that runs through a relay (`LinkView.path` is `relay`) carries about 92 KB/s, which is no video. `screen.watch` then
-// answers `relayed: true` and `mode: "stills"` and the stream's meta says the same; the computer sends no H.264 to that device.
-// What it sends is still pictures: the config frame says `"codec":"jpeg"`, and each frame is one whole JPEG picture and a
-// keyframe (the browser stream's `jpeg` codec), at half the display's size, about one a second, and only when the screen
-// changed (and one every 5 seconds with no change, so a stale view is refreshed). The viewer acknowledges each picture as it
-// does a video frame; with `window` at 1 (the default on a relayed link) a slow link only makes it wait for the newest picture:
-// the stream never queues up and never stalls. A viewer shows `SCREEN_RELAY_NOTICE` while `relayed` is true. Input and the
-// cursor (`screen.control`) work as on any link: their messages are tiny.
+// A link that runs through a relay (`LinkView.path` is `relay`) carries about 92 KB/s, and the relay is shared. `screen.watch` then answers
+// `relayed: true` and the stream's meta says the same; the computer sends H.264 at most 1280 pixels wide, 20 pictures a second and 600 kbit/s
+// (4.5 MB a minute at the most; a still screen costs nothing), and less when the link carries less. A viewer shows `SCREEN_RELAY_NOTICE` while
+// `relayed` is true. Input and the cursor (`screen.control`) work as on any link: their messages are tiny.
 //
-// The capture is one for every device watching, so while a relayed device watches, the others get the stills too (their meta
-// says `mode: "stills"` without `relayed`). A device whose link falls back to a relay while it watches has the capture restarted as
-// stills for everyone watching, with a brief gap and a new config frame; a link that goes back to a direct path changes nothing
-// until the next `screen.watch` after the viewers have gone.
+// The capture is one for every device watching, so while a relayed device watches, the others get the smaller video too. A link that falls back
+// to a relay during a watch, or is direct again for five seconds, has the capture begun anew for everyone watching: a brief gap and a new config frame.
+//
+// `mode: "stills"` says still pictures: the config frame says `"codec":"jpeg"`, and each frame is one whole JPEG picture and a keyframe (the
+// browser stream's `jpeg` codec), at half the display's size, about one a second, and only when the screen changed (and one every 5 seconds with
+// no change). A `preview` gets them, and a computer from before the smaller video sent them on a relayed link.
 //
 // ## The two macOS grants (`screen.permissions`, `screen.ask`)
 //
@@ -80,7 +78,7 @@
 // person's own call) make engine A call B's `screen.displays` and `screen.watch` through `peer.call` as the person (the
 // calls are `noSessions`, which is what lets a peer's call for the person through), take B's `screen.stream` link stream
 // as it arrives, and open `screen.control` to B. The answer is B's own, passed through unchanged (`relayed` and `mode`
-// included: on a relayed link B sends stills, see above), with A's own `session`. `screen.remote.stop {session}` ends
+// included, see above), with A's own `session`. `screen.remote.stop {session}` ends
 // both sides. A session whose app view doesn't attach within 15 seconds is stopped, and so is one whose app view ends or
 // whose connection closes.
 //
@@ -111,8 +109,8 @@ export const SCREEN_FRAME_INPUT = 6;
 /** The most a `screen.remote.watch` session may wait for its app view's attach. */
 export const SCREEN_REMOTE_ATTACH_MS = 15_000;
 
-/** What a viewer shows while `screen.watch` says `relayed: true`: the relay carries no video, so the computer sends still pictures. */
-export const SCREEN_RELAY_NOTICE = "Connected through a slow relay: video is not available";
+/** What a viewer shows while `screen.watch` says `relayed: true`: the computer sends a smaller video (an older one still pictures). */
+export const SCREEN_RELAY_NOTICE = "Less detail: the connection goes through a relay";
 /** The largest `window` a viewer may ask for: frames in flight before the computer waits for an ack. */
 export const SCREEN_WINDOW_MAX = 8;
 /** The default `window`. */
@@ -254,13 +252,13 @@ export const SCREEN_LINK_METHODS = {
     }),
     result: z.object({
       stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
-      /** Present, `true`, when the link to the calling device is relayed: the computer then sends still pictures, no video, and the
+      /** Present, `true`, when the link to the calling device is relayed: the computer then sends a smaller video, and the
        *  viewer shows `SCREEN_RELAY_NOTICE`. Absent on a direct or LAN link. */
       relayed: z.literal(true).optional(),
-      /** `"stills"` when the pictures are JPEG stills and not H.264 (always when `relayed`; also when another device's relay made the shared capture stills). */
+      /** `"stills"` when the pictures are JPEG stills and not H.264 (a `preview`; a computer from before the smaller video also when `relayed`). */
       mode: z.literal("stills").optional(),
     }),
-    doc: "Streams a display of this computer to the calling device as video (still pictures on a relayed link), and opens its input and cursor stream.",
+    doc: "Streams a display of this computer to the calling device as video (a smaller one on a relayed link), and opens its input and cursor stream.",
   }),
   screenStop: defineMethod({
     name: "screen.stop", owner: "L", roles: ["remote", "peer"], noSessions: true,

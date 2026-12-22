@@ -36,7 +36,7 @@ function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning
 type Setup = ReturnType<typeof setup>;
 
 /** The helper starts a stream: its config and a keyframe go out, the way the real one's first frames do. */
-async function begin(s: Setup, device = A, display = 1, opts: { window?: number; maxKbps?: number } = {}) {
+async function begin(s: Setup, device = A, display = 1, opts: { window?: number; maxKbps?: number; preview?: boolean } = {}) {
   const out = await s.host.watch({ device, display, ...opts });
   return out;
 }
@@ -596,23 +596,17 @@ const STILLS_START = { op: "start", display: 1, maxKbps: 450, fps: 1, window: 8,
 /** A still: the stream's `jpeg` config, then each picture a whole JPEG and a keyframe. */
 const jpegConfig = (): Uint8Array => encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" });
 
-describe("a relayed link means stills, never video", () => {
-  test("a relayed viewer gets JPEG stills at half size, one a second, and the answer and the meta say so", async () => {
+const NARROW = { fps: 20, maxWidth: 1280 };
+
+describe("a relayed link gets a smaller video, held to a ceiling", () => {
+  test("a relayed viewer gets H.264 at the relay's size, rate and ceiling, and the answer and the meta say relayed", async () => {
     const s = setup();
     s.transport.paths.set(A, "relay");
     const out = await begin(s, A, 1);
-    expect(out).toEqual({ stream: "sc_1", display: 1, window: 1, relayed: true, mode: "stills" });
-    expect(lastViewerStream(s).meta).toEqual({ v: 1, stream: "sc_1", display: 1, acks: true, window: 1, relayed: true, mode: "stills" });
-    // No video is asked of the helper: a JPEG capture, and no bitrate or encoder choice.
-    expect(s.helper.ops("start")).toEqual([STILLS_START]);
-    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "stills", window: 1 });
-    // What the helper then sends is passed on as it is: a jpeg config and whole pictures.
-    s.helper.video(jpegConfig());
-    s.helper.video(frameBytes(true, 1000, [0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9]));
-    await flush();
-    const chunks = lastViewerStream(s).chunks();
-    expect(chunks[0]).toMatchObject({ kind: "config", codec: "jpeg" });
-    expect(chunks[1]).toMatchObject({ kind: "frame", key: true });
+    expect(out).toEqual({ stream: "sc_1", display: 1, window: 4, relayed: true });
+    expect(lastViewerStream(s).meta).toEqual({ v: 1, stream: "sc_1", display: 1, acks: true, window: 4, relayed: true });
+    expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 600, window: 4, ...NARROW }]);
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "video", window: 4, maxKbps: 600 });
   });
 
   test("a viewer's own window is kept on a relay, and what it asks for is held to the relay's ceiling", async () => {
@@ -625,7 +619,17 @@ describe("a relayed link means stills, never video", () => {
     expect(s.host.sessions().find((x) => x.device === B)!.maxKbps).toBe(100);
   });
 
-  test("a direct or a LAN link, and one whose path isn't known, get H.264 as they always did and say nothing of a relay", async () => {
+  test("a preview is stills on any link, and no bitrate is steered in them", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    const out = await begin(s, A, 1, { preview: true });
+    expect(out).toMatchObject({ relayed: true, mode: "stills" });
+    expect(s.helper.ops("start")).toEqual([STILLS_START]);
+    await begin(s, B, 1, { maxKbps: 200 });
+    expect(s.helper.ops("bitrate")).toEqual([]);
+  });
+
+  test("a direct or a LAN link, and one whose path isn't known, get the full video as they always did and say nothing of a relay", async () => {
     for (const path of ["direct", "lan", undefined] as const) {
       const s = setup();
       if (path !== undefined) s.transport.paths.set(A, path);
@@ -638,48 +642,47 @@ describe("a relayed link means stills, never video", () => {
     }
   });
 
-  test("a live session whose link falls back to a relay has its capture restarted as stills, with no ended frame, and goes on from the new config", async () => {
-    const s = setup();
+  test("a live session whose link falls back to a relay goes on smaller from a new config, with no ended frame; direct again for a while, it has the full video back", async () => {
+    const s = setup({ tuning: { directAgainMs: 20 } });
     await begin(s, A, 1, { maxKbps: 6000 });
     const a = lastViewerStream(s);
     s.helper.video(configFrame());
     s.helper.video(frameBytes(true, 1));
     await flush();
-    expect(a.kinds()).toEqual(["config", "key"]);
+    s.helper.holdStart = true;
     s.transport.linkPath(A, "relay");
     await flush();
-    expect(s.helper.ops("start")).toEqual([
-      { op: "start", display: 1, maxKbps: 6000, fps: 60, window: 2 },
-      STILLS_START,
-    ]);
-    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "stills" });
-    // The helper replaces the stream without ending it: nothing was told the stream ended, and the session is still there.
-    expect(a.ended).toBe(false);
-    expect(a.lastEnded()).toBeUndefined();
-    s.helper.event({ ev: "stopped", reason: "restarted" });
+    expect(s.helper.ops("start").at(-1)).toEqual({ op: "start", display: 1, maxKbps: 600, window: 8, ...NARROW });
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, mode: "video", maxKbps: 600 });
+    // What is still in the pipe of the stream that is replaced is not sent, its config included.
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 2));
     await flush();
-    expect(s.host.sessions()).toHaveLength(1);
-    // Pictures wait for the new config; then they arrive.
-    s.helper.video(frameBytes(true, 5)); // a picture before the config is not sent
-    s.helper.video(jpegConfig());
-    s.helper.video(frameBytes(true, 6, [0xff, 0xd8, 0xff, 0xd9]));
+    expect(a.kinds()).toEqual(["config", "key"]);
+    s.helper.event({ ev: "stopped", reason: "restarted" });
+    s.helper.event({ ev: "started", display: 1, width: 1280, height: 800 });
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 3));
     await flush();
     expect(a.kinds()).toEqual(["config", "key", "config", "key"]);
-    expect(a.chunks()[2]).toMatchObject({ kind: "config", codec: "jpeg" });
-    // A repeated watch now says stills.
-    expect(await begin(s, A, 1)).toEqual({ stream: "sc_1", display: 1, window: 2, relayed: true, mode: "stills" });
-    // A path that goes back to direct changes nothing.
+    expect([a.ended, a.lastEnded()]).toEqual([false, undefined]);
+    s.helper.holdStart = false;
+    // A path that is direct for a moment only changes nothing.
     s.transport.linkPath(A, "direct");
-    await flush();
+    s.transport.linkPath(A, "relay");
+    await Bun.sleep(40);
     expect(s.helper.ops("start")).toHaveLength(2);
-    expect(s.host.sessions()[0]).toMatchObject({ mode: "stills" });
+    s.transport.linkPath(A, "direct");
+    await until(() => s.helper.ops("start").length === 3);
+    expect(s.helper.ops("start").at(-1)).toEqual({ op: "start", display: 1, maxKbps: 6000, fps: 60, window: 8 });
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: false, maxKbps: 6000 });
   });
 
   test("a restart that the helper can't make ends the session with a reason", async () => {
     const s = setup();
     await begin(s, A, 1);
     const a = lastViewerStream(s);
-    s.helper.failStart = "the jpeg encoder couldn't start";
+    s.helper.failStart = "the encoder couldn't start";
     s.transport.linkPath(A, "relay");
     await until(() => a.lastEnded() !== undefined);
     expect(a.lastEnded()?.reason).toBe("failed");
@@ -687,7 +690,7 @@ describe("a relayed link means stills, never video", () => {
     expect(s.host.sessions()).toEqual([]);
   });
 
-  test("a relayed viewer joining a running video capture whose restart fails: every viewer is told (screen_ended), the join is refused", async () => {
+  test("a relayed viewer joining a running full video whose restart fails: every viewer is told (screen_ended), the join is refused", async () => {
     const s = setup();
     await begin(s, A, 1, { maxKbps: 6000 });
     const a = lastViewerStream(s);
@@ -695,7 +698,7 @@ describe("a relayed link means stills, never video", () => {
     s.helper.video(frameBytes(true, 1));
     await flush();
     s.transport.paths.set(B, "relay");
-    s.helper.failStart = "the jpeg encoder couldn't start";
+    s.helper.failStart = "the encoder couldn't start";
     const refused = await s.host.watch({ device: B, display: 1 }).catch((e: unknown) => e);
     expect((refused as ScreenError).code).toBe("failed");
     expect(a.lastEnded()?.reason).toBe("failed");
@@ -703,83 +706,20 @@ describe("a relayed link means stills, never video", () => {
     expect(s.host.sessions()).toEqual([]);
   });
 
-  test("a config of the old mode still in the pipe at a restart is dropped: the viewers wait for the new stream's own", async () => {
+  test("a relayed viewer joining a running full video makes it smaller for both; when it leaves, the direct one has the full video back", async () => {
     const s = setup();
     await begin(s, A, 1, { maxKbps: 6000 });
-    const a = lastViewerStream(s);
-    s.helper.video(configFrame());
-    s.helper.video(frameBytes(true, 1));
-    await flush();
-    s.transport.linkPath(A, "relay");
-    await flush();
-    const before = a.kinds().length;
-    s.helper.video(configFrame()); // an h264 config of the stream that was replaced
-    s.helper.video(frameBytes(true, 2));
-    await flush();
-    expect(a.kinds().length).toBe(before);
-    s.helper.video(jpegConfig());
-    s.helper.video(frameBytes(true, 3, [0xff, 0xd8, 0xff, 0xd9]));
-    await flush();
-    expect(a.kinds().slice(before)).toEqual(["config", "key"]);
-  });
-
-  test("a relayed viewer joining a running video capture turns it to stills for both, and the direct one's pictures say so in the config", async () => {
-    const s = setup();
-    await begin(s, A, 1, { maxKbps: 6000 });
-    const a = lastViewerStream(s);
-    s.helper.video(configFrame());
-    s.helper.video(frameBytes(true, 1));
-    await flush();
     s.transport.paths.set(B, "relay");
     const out = await begin(s, B, 1);
-    expect(out).toEqual({ stream: "sc_2", display: 1, window: 1, relayed: true, mode: "stills" });
-    expect(s.helper.ops("start")).toHaveLength(2);
-    expect(s.host.sessions().map((x) => [x.device, x.mode, x.relayed])).toEqual([[A, "stills", false], [B, "stills", true]]);
-    s.helper.video(jpegConfig());
-    s.helper.video(frameBytes(true, 9, [0xff, 0xd8, 0xff, 0xd9]));
+    expect(out).toEqual({ stream: "sc_2", display: 1, window: 4, relayed: true });
+    expect(s.helper.ops("start").at(-1)).toMatchObject({ maxKbps: 600, ...NARROW });
+    expect(s.host.sessions().map((x) => [x.device, x.mode, x.relayed])).toEqual([[A, "video", false], [B, "video", true]]);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 9));
     await flush();
-    const b = lastViewerStream(s);
-    expect(b.kinds()).toEqual(["config", "key"]);
-    expect(a.kinds()).toEqual(["config", "key", "config", "key"]);
-  });
-
-  test("a direct viewer joining a capture that is already stills is told so (mode, no relayed) and gets them too", async () => {
-    const s = setup();
-    s.transport.paths.set(A, "relay");
-    await begin(s, A, 1);
-    const out = await begin(s, B, 1);
-    expect(out).toEqual({ stream: "sc_2", display: 1, window: 2, mode: "stills" });
-    expect(s.helper.ops("start")).toHaveLength(1);
-    expect(lastViewerStream(s).meta).toEqual({ v: 1, stream: "sc_2", display: 1, acks: true, window: 2, mode: "stills" });
-  });
-
-  test("a slow relayed viewer only waits for the newest picture: with its window of one full, pictures are dropped, not queued", async () => {
-    const s = setup();
-    s.transport.paths.set(A, "relay");
-    await begin(s, A, 1);
-    const a = lastViewerStream(s);
-    s.helper.video(jpegConfig());
-    s.helper.video(frameBytes(true, 1, [0xff, 0xd8, 0xff, 0xd9]));
-    await flush();
-    a.push(encodeScreenAck(1)); // the first ack: the window now applies
-    s.helper.video(frameBytes(true, 2, [0xff, 0xd8, 0xff, 0xd9]));
-    s.helper.video(frameBytes(true, 3, [0xff, 0xd8, 0xff, 0xd9])); // the window is full: this one is not sent
-    s.helper.video(frameBytes(true, 4, [0xff, 0xd8, 0xff, 0xd9]));
-    await flush();
-    expect(a.chunks().filter((c) => c.kind === "frame").map((c) => (c as { timestamp: number }).timestamp)).toEqual([1, 2]);
-    a.push(encodeScreenAck(2));
-    s.helper.video(frameBytes(true, 5, [0xff, 0xd8, 0xff, 0xd9]));
-    await flush();
-    expect(a.chunks().filter((c) => c.kind === "frame").map((c) => (c as { timestamp: number }).timestamp)).toEqual([1, 2, 5]);
-  });
-
-  test("the bitrate is not steered in stills: no bitrate op reaches the helper", async () => {
-    const s = setup();
-    s.transport.paths.set(A, "relay");
-    s.transport.paths.set(B, "relay");
-    await begin(s, A, 1);
-    await begin(s, B, 1, { maxKbps: 200 });
-    expect(s.helper.ops("bitrate")).toEqual([]);
+    expect(lastViewerStream(s).kinds()).toEqual(["config", "key"]);
+    s.host.stop({ device: B, stream: "sc_2" });
+    expect(s.helper.ops("start").at(-1)).toEqual({ op: "start", display: 1, maxKbps: 6000, fps: 60, window: 8 });
   });
 });
 
