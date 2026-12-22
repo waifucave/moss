@@ -89,7 +89,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`sealed: refusing a sealed load \((?:bad host|bad token|no channel)\)`),
   kp(String.raw`card: ${N} card\(s\) resolved while the connection was down, dropped`),
   // layers and plugins' parts (a plugin or mount is named by its id, one token)
-  kp(String.raw`layers: (?:${N} plugin\(s\) with UI|stopping a hung layer's process \(${N}\)|${N} frame\(s\) lost their process: (?:${REF}(?:, ${REF})*)?|command ${REF} to window ${N}: ${N} document\(s\) told, ${N} not bound yet|refused a document load \(an address no mount holds\))`),
+  kp(String.raw`layers: (?:${N} plugin\(s\) with UI|a plugin server's page asked for its first files before its frame's address was known here \(they load\)|stopping a hung layer's process \(${N}\)|${N} frame\(s\) lost their process: (?:${REF}(?:, ${REF})*)?|command ${REF} to window ${N}: ${N} document\(s\) told, ${N} not bound yet|refused a document load \(an address no mount holds\))`),
   kp(String.raw`layers: cancelled (?:a request for another layer's own data from|${REF}'s icon for) (?:a frame main doesn't know|the ${REF} layer's frame)`),
   kp(String.raw`layers: props for ${REF} were too large and were dropped`),
   // A layer's own connection to the core (the acceptance run reads these two as evidence: scripts/acceptance/evidence-lines.ts).

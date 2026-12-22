@@ -12,7 +12,7 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
-import { isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "./server-frames";
+import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPageAllowed, serverRequestHolder, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
@@ -319,6 +319,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   // The sealed frames' scheme: handled above with its own single-use serving (E-M3's own registration). The web
   // scheme never carries a card (§5.5 "Where cards appear").
   const refused = new Set<string>();
+  let earlySaid = false;
   const iconRefusals = new Set<string>();
   // A declaring plugin's own servers' pages (`server-frames.ts`): admitted only inside its layer's frames.
   const serverFrame = (holder: FrameLink | null | undefined, url: string): boolean =>
@@ -338,8 +339,15 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       // other frame is the navigating iframe, and its parent holds it. A non-serving plugin's frame nested in a serving layer is
       // a layer frame, so it holds its own page and is refused, never judged by the layer above it.
       const bound = frame !== undefined && runtime.layerOfFrame({ processId: frame.processId, routingId: frame.routingId }) !== undefined;
-      const holder = frame === undefined ? undefined : details.resourceType === "mainFrame" ? null : details.resourceType === "subFrame" && !bound ? frame.parent : frame;
-      if (serverFrame(holder as FrameLink | null | undefined, details.url)) return callback({});
+      const holder = serverRequestHolder({ frame: frame as unknown as FrameLink | undefined, bound, resourceType: details.resourceType, initiatorOrigin: details.initiatorOrigin });
+      const early = !bound && frame !== undefined && details.resourceType !== "mainFrame" && details.resourceType !== "subFrame" && beforeItsCommitWasHeard(frame as unknown as FrameLink, details.initiatorOrigin);
+      if (serverFrame(holder, details.url)) {
+        if (early && !earlySaid) {
+          earlySaid = true;
+          log("layers: a plugin server's page asked for its first files before its frame's address was known here (they load)");
+        }
+        return callback({});
+      }
     }
     let protocolName = "";
     try {

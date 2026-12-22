@@ -113,7 +113,7 @@ describe("a declaring plugin's frames load its loopback pages; nothing else does
     const ses = { protocol: { handle: () => {} }, webRequest: { onBeforeRequest: (fn: typeof filter) => { filter = fn; }, onHeadersReceived: () => {} } };
     const v = windowOf();
     installUiSession(ses as never, v.runtime as never, { core: "/nonexistent", layer: "/nonexistent" }, () => {}, {} as never);
-    const ask = (url: string, f: Frame | null, resourceType: string) => new Promise<boolean>((resolve) => filter!({ url, frame: f, resourceType, initiatorOrigin: "x" }, (r) => resolve(r.cancel !== true)));
+    const ask = (url: string, f: Frame | null, resourceType: string, initiatorOrigin = "x") => new Promise<boolean>((resolve) => filter!({ url, frame: f, resourceType, initiatorOrigin }, (r) => resolve(r.cancel !== true)));
     const nav = (f: Frame) => frame("about:blank", f);
     expect(await ask("http://127.0.0.1:41234/", nav(v.editor), "subFrame")).toBe(true);
     expect(await ask("http://127.0.0.1:41234/", nav(v.notes), "subFrame")).toBe(false);
@@ -127,6 +127,19 @@ describe("a declaring plugin's frames load its loopback pages; nothing else does
     const page = frame("http://127.0.0.1:41234/", v.editor);
     expect(await ask("http://127.0.0.1:41234/app.js", page, "script")).toBe(true);
     expect(await ask("http://127.0.0.1:41234/inner", nav(page), "subFrame")).toBe(true);
+    // The page's first files can be asked for before main hears that its frame shows it: the frame's address is still empty, and the
+    // document that asks is the page (its origin says so). They load in the serving layer, and only there.
+    const PAGE = "http://127.0.0.1:41234";
+    for (const type of ["stylesheet", "script"]) {
+      expect(await ask(`${PAGE}/static/workbench`, frame("", v.editor), type, PAGE)).toBe(true);
+      expect(await ask(`${PAGE}/static/workbench`, frame("", v.notes), type, PAGE)).toBe(false);
+      expect(await ask(`${PAGE}/static/workbench`, frame("", v.root), type, PAGE)).toBe(false);
+      expect(await ask("http://example.com/a.js", frame("", v.editor), type, PAGE)).toBe(false);
+      // An empty frame whose own document is no server's page asks for nothing of one's.
+      for (const origin of ["moss-plugin://editor", "null", "https://example.com"]) expect(await ask(`${PAGE}/static/workbench`, frame("", v.editor), type, origin)).toBe(false);
+      // A frame main knows to show something else is judged by that, whoever the asker says it is.
+      expect(await ask(`${PAGE}/static/workbench`, frame("https://example.com/", v.editor), type, PAGE)).toBe(false);
+    }
     // A non-serving plugin's frame nested inside a serving layer is a layer frame of its own: it holds its page itself, so it
     // is refused, whichever frame Electron names; and a serving layer's frame nested in a non-serving one is allowed.
     const notesInEditor = frame("moss-plugin://notes/?mount=z", v.editor, "notes");

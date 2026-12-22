@@ -177,6 +177,7 @@ const KEPT: string[] = [
   "layers: 2 frame(s) lost their process: moss/shell, m3",
   "layers: command moss/shell:open to window 1: 2 document(s) told, 0 not bound yet",
   "layers: refused a document load (an address no mount holds)",
+  "layers: a plugin server's page asked for its first files before its frame's address was known here (they load)",
   "layers: cancelled a request for another layer's own data from the shell layer's frame",
   "layers: cancelled moss/sidebar's icon for a frame main doesn't know",
   "layers: props for m4 were too large and were dropped",
@@ -466,7 +467,7 @@ describe("what MOSS Code writes to its log file", () => {
     }
     expect(counts).toEqual({
       "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 198, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
-      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
+      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
