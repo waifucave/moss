@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** What the connecting screen has to say, and what the person can do about it. */
 internal class StartWords(val phase: Daybreak, val title: String, val detail: String, val actions: @Composable () -> Unit)
@@ -54,9 +55,9 @@ internal fun StartSheet(words: StartWords?, up: (Boolean) -> Unit = {}) {
         Box(Modifier.fillMaxWidth().border(1.dp, c.stroke, shape).testTag("start-card")) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(said.title, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = MossType.title, color = c.text, textAlign = TextAlign.Center)
+                Text(said.title, Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = MossType.title.copy(fontSize = 19.sp), color = c.text, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
-                Text(said.detail, style = MossType.line, color = c.text.copy(alpha = .72f), textAlign = TextAlign.Center)
+                Text(said.detail, style = MossType.body, color = c.text.copy(alpha = .72f), textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
                 said.actions()
             }
