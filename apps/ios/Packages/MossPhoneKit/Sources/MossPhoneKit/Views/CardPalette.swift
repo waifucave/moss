@@ -72,6 +72,12 @@ enum CardPalette {
     /// The native controls resolve the same contrast in light and dark. Keep
     /// the pin intact on fills, adjust standalone text towards the label.
     enum Role { case fill, ink, text, figure }
+    /// A switch's track. The system's knob is always white, so where the colour itself is white the track is a grey it shows on.
+    static func track(_ name: String?) -> Color {
+        guard name == nil || name == neutral else { return reply(name) }
+        let light = name == nil ? UIColor.label : uiColor(neutral)
+        return Color(uiColor: UIColor { ($0.userInterfaceStyle == .dark ? .systemGray : light).resolvedColor(with: $0) })
+    }
     static func reply(_ name: String?, _ role: Role = .fill, step: Int = 0) -> Color {
         guard let name else { return role == .ink ? Color(uiColor: .systemBackground) : .primary }
         let source = uiColor(name, step: step)

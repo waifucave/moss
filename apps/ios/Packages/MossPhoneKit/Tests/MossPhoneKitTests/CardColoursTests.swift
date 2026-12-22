@@ -108,6 +108,15 @@ final class CardColoursTests: XCTestCase {
             XCTAssertEqual(CardPalette.botAccent(name: "Fern", face: BotFaceSpec(color: pin)), CardPalette.neutral, pin)
             XCTAssertFalse(BotFaceView.needsContour(pin, dark: false)); XCTAssertFalse(BotFaceView.needsContour(pin, dark: true))
         }
+        // A switch's white knob shows on its track in both appearances.
+        for name in [CardPalette.neutral, nil] {
+            for dark in [false, true] {
+                var white: CGFloat = 1
+                UIColor(CardPalette.track(name)).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getWhite(&white, alpha: nil)
+                XCTAssertLessThan(white, 0.65, "\(name ?? "none") dark \(dark)")
+            }
+        }
+        XCTAssertEqual(hex(UIColor(CardPalette.track("coral")), dark: true), hex(UIColor(CardPalette.reply("coral")), dark: true))
         for pin in ["#DFDFDF", "#FFEEAA", "#343434", "#000080"] {
             XCTAssertEqual(CardPalette.customPin(pin), pin)
             XCTAssertNil(CardPalette.botAccent(name: "Fern", face: BotFaceSpec(color: pin)), pin)
