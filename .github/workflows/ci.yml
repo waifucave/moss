@@ -796,7 +796,7 @@ jobs:
     # Not on a pull request: the merge queue and a manual run.
     if: github.event_name != 'pull_request' && needs.changes.outputs.packages == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50 # measured: 33 min at most, p90 31, over 36 finished jobs (two architectures); was 40
+    timeout-minutes: 50 # measured: 22 and 20 min since the installs have a job of their own (2026-12-22); 40 to 50 before
     # One job per architecture, on that architecture's machine: the link sidecar, moss-link, is Rust (with ring's C),
     # and builds for the machine it is on (scripts/build-packages.ts).
     strategy:

@@ -21,7 +21,7 @@
     "ci.yml:installers-windows": 20,
     "ci.yml:lane-gate": 1,
     "ci.yml:libkrun-queue": 1,
-    "ci.yml:link": 12,
+    "ci.yml:link": 14,
     "ci.yml:link-windows": 12,
     "ci.yml:linux-repo-signatures": 2,
     "ci.yml:lockfiles": 1,
@@ -31,12 +31,13 @@
     "ci.yml:mount-tests": 2,
     "ci.yml:names": 1,
     "ci.yml:packages": 33,
+    "ci.yml:packages-installed": 14,
     "ci.yml:parity/linux": 2,
     "ci.yml:parity/linux-loop": 3,
     "ci.yml:parity/linux-no-systemd": 1,
     "ci.yml:parity/macos-loop": 3,
     "ci.yml:parity/windows-admin": 2,
-    "ci.yml:parity/windows-engine-home": 10,
+    "ci.yml:parity/windows-engine-home": 11,
     "ci.yml:parity/windows-real-adapters": 3,
     "ci.yml:parity/windows-user": 3,
     "ci.yml:preview-device": 4,
@@ -58,6 +59,6 @@
     "ci.yml:windows-fence/standard-user": 87,
     "ci.yml:windows-fence/standard-user-interactive": 84,
     "ci.yml:windows-fence/unit": 4,
-    "ci.yml:workspaces-pr": 6
+    "ci.yml:workspaces-pr": 8
   }
 }
