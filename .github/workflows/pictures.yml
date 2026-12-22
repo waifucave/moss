@@ -71,9 +71,14 @@ env:
 
 jobs:
   moss:
-    name: pictures · moss
+    name: pictures · moss ${{ matrix.part }}
     if: ${{ !inputs.galleries_only }}
     runs-on: macos-latest
+    # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ (inputs.readme_only || inputs.scenes != '') && fromJSON('["1/1"]') || fromJSON('["1/3","2/3","3/3"]') }}
     timeout-minutes: 40
     env:
       MOSS_PINNED_BUN: "0"
@@ -125,11 +130,12 @@ jobs:
         working-directory: apps/moss
         env:
           MOSS_RENDER_SCENES: ${{ inputs.scenes }}
+          MOSS_RENDER_PART: ${{ matrix.part }}
         run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
 
       - name: Render the README's pictures (light, 1280x820)
         id: readme
-        if: ${{ inputs.scenes == '' }}
+        if: ${{ inputs.scenes == '' && startsWith(matrix.part, '1/') }}
         continue-on-error: true
         working-directory: apps/moss
         env:
@@ -137,7 +143,7 @@ jobs:
         run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/readme"
 
       - name: Print the README's pictures and their words
-        if: ${{ !cancelled() && inputs.scenes == '' }}
+        if: ${{ !cancelled() && inputs.scenes == '' && startsWith(matrix.part, '1/') }}
         run: |
           dir="$RUNNER_TEMP/pictures/readme"
           for f in "$dir"/readme-*.png; do [ -f "$f" ] && echo "@@SIZE $(basename "$f") $(wc -c < "$f" | tr -d ' ') bytes $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; done
@@ -155,7 +161,7 @@ jobs:
 
       # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
       - name: The README's pictures are clean
-        if: ${{ !cancelled() && inputs.scenes == '' }}
+        if: ${{ !cancelled() && inputs.scenes == '' && startsWith(matrix.part, '1/') }}
         run: |
           dir="$RUNNER_TEMP/pictures/readme"
           bad=0

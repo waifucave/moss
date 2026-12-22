@@ -4,7 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 // test-runs.ts is main-process code: Electron's own module stands in empty here (nothing of it runs in these rows).
 mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
-const { README_LEAK, SCENES, sceneFile, scenesFor } = await import("../src/main/test-runs");
+const { README_LEAK, SCENES, partOf, sceneFile, scenesFor } = await import("../src/main/test-runs");
 import { BOTS, cardsAt, MODELS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, README_QUESTION, readmeCardsAt } from "./fake-engine/fixtures";
 
 const README_SCENES = ["readme-conversation", "readme-bot-settings", "readme-plugins", "readme-approval"];
@@ -61,4 +61,13 @@ describe("the leak pattern", () => {
   test("ordinary words pass", () => {
     for (const ok of ["~/work/web-app", "Runners up", "Studio", "Claude Opus 5.5 · Anthropic"]) expect([ok, README_LEAK.test(ok)]).toEqual([ok, false]);
   });
+});
+
+test("the parts of a picture run hold every scene once, in order", () => {
+  const all = scenesFor("");
+  const parts = ["1/3", "2/3", "3/3"].map((part) => partOf(all, part));
+  expect(parts.flat()).toEqual([...all]);
+  for (const part of parts) expect(part.length).toBeLessThanOrEqual(Math.ceil(all.length / 3));
+  expect(partOf(all, undefined)).toEqual(all);
+  for (const wrong of ["0/3", "4/3", "x"]) expect(() => partOf(all, wrong)).toThrow("no such part");
 });
