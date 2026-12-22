@@ -37,8 +37,9 @@ export interface ScreenHelperStart {
   os?: ScreenOs;
   /** macOS: what is granted now, from a new process that says it and ends. Never a prompt. */
   grants?: () => Promise<ScreenGrants>;
-  /** macOS: opens the helper's guide, the small window that takes the person through macOS's permissions; the only place that asks macOS. */
-  guide?: () => Promise<void>;
+  /** macOS: opens the guide, the small window that takes the person through macOS's permissions; the only place that asks macOS. It is a program of its own
+   *  (`moss-guide`), says each reading (`grants`) and each thing it does (`did`, for the log), and `ended` settles when its window is gone. */
+  guide?: (says: { grants(g: ScreenGrants): void; did(line: string): void }) => Promise<{ ended: Promise<void> }>;
   /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
   desktop?: () => Promise<DesktopSession | undefined>;
   /** Linux: where the Wayland portal's restore token is kept (the engine's home), sent back to the helper on `start`, `ask` and `permissions`. */

@@ -6,12 +6,12 @@ import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../packages/core/src/bundled-identities";
-import { SCREEN_APP_NAME } from "../packages/core/src/screen/binary";
+import { guideBinary, SCREEN_APP_NAME } from "../packages/core/src/screen/binary";
 import { WINFSP_PIN } from "../packages/core/src/mount/winfsp-pin";
 import { RESOURCE_BINARIES } from "./release/lib";
 import {
   BUNDLED_IDENTIFIERS, buildScreenApp, bundledBinaryProblems, bundledFiles, bundledFolders, chmodStaged, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, layOutScreenApp, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS,
-  findSwift, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
+  findSwift, GUIDE_FILE, guideAdhocSignArgs, guideDevSignArgs, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
 } from "./bundled-binaries";
 
 const ROOT = join(import.meta.dir, "..");
@@ -35,7 +35,8 @@ describe("the binaries beside the core", () => {
     // `engineSidecars` (bundled-identities.ts) is what `placeEngine` copies and checks on macOS; `RESOURCE_BINARIES` is what the
     // release build signs into the app's daemon/ folder. A file in one and not the other is a file that is shipped and not placed
     // (the engine would run from the home without it) or placed and not shipped (the copy would refuse every bundle).
-    const signed = RESOURCE_BINARIES.filter((b) => b.identifier !== CORE_IDENTIFIERS[0]);
+    // The permission window lies inside the screen app and is copied with it.
+    const signed = RESOURCE_BINARIES.filter((b) => b.identifier !== CORE_IDENTIFIERS[0] && !b.file.startsWith(`${SCREEN_APP_FILE}/`));
     expect(engineSidecars("darwin").map((s) => s.file).sort()).toEqual(signed.map((b) => b.file).sort());
     expect(engineSidecars("darwin").at(-1)).toEqual({ file: "MOSS Screen.app", identifier: { dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" }, optional: true, folder: true });
     for (const s of engineSidecars("darwin")) expect(signed.find((b) => b.file === s.file)?.identifier as string | undefined).toBe(s.identifier.dist);
@@ -233,6 +234,7 @@ describe("MOSS Screen.app", () => {
   const fresh = (): string => { const d = join(root, `t${n++}`); mkdirSync(d, { recursive: true }); return d; };
   /** A stand-in for the built helper: a file that starts like a Mach-O. */
   const fakeExe = (dir: string): string => { const exe = join(dir, "moss-screen-built"); writeFileSync(exe, MACHO); return exe; };
+  const both = (dir: string) => ({ exe: fakeExe(dir), guide: fakeExe(dir) });
   const sh = (cmd: string[], cwd: string) => ({ status: 0, stdout: "", stderr: "", cmd, cwd });
 
   test("the engine's lookup and the release build name one folder; the identifiers are the agreed ones, dev is dist plus .dev", () => {
@@ -277,11 +279,19 @@ describe("MOSS Screen.app", () => {
     const dir = fresh();
     const app = join(dir, "daemon", SCREEN_APP_FILE);
     mkdirSync(join(app, "Contents", "Stale"), { recursive: true });
-    layOutScreenApp(app, fakeExe(dir), "1.2.3", "dist");
+    layOutScreenApp(app, both(dir), "1.2.3", "dist");
     expect(existsSync(join(app, "Contents", "Stale"))).toBe(false);
     expect([...readFileSync(join(app, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
     expect(statSync(join(app, "Contents", "MacOS", "moss-screen")).mode & 0o777).toBe(0o755);
     expect(readFileSync(join(app, "Contents", "Info.plist"), "utf8")).toBe(screenInfoPlist("1.2.3", "dist"));
+    expect(statSync(join(app, GUIDE_FILE)).mode & 0o777).toBe(0o755);
+    expect(guideBinary(join(app, "Contents", "MacOS", "moss-screen"))).toBe(join(app, GUIDE_FILE));
+  });
+
+  test("the permission window is a program of its own: its identifier is never MOSS Screen's, and it is signed first", () => {
+    expect(guideAdhocSignArgs("/o/MOSS Screen.app", "dist")).toEqual(["codesign", "--force", "--options", "runtime", "--identifier", "com.waifucave.moss.guide", "--sign", "-", "/o/MOSS Screen.app/Contents/Helpers/moss-guide"]);
+    expect(guideDevSignArgs("/o/MOSS Screen.app", "A".repeat(40))).toEqual(["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "--identifier", "com.waifucave.moss.guide.dev", "/o/MOSS Screen.app/Contents/Helpers/moss-guide"]);
+    expect(() => guideDevSignArgs("x", "Apple Development: Someone")).toThrow("SHA-1");
   });
 
   test("signing: ad hoc under the profile's identifier with the hardened runtime and no entitlements, the whole bundle at once; dev's re-sign uses the dev identity without a timestamp", () => {
@@ -313,7 +323,7 @@ describe("MOSS Screen.app", () => {
   test("buildScreenApp: swift missing is said in one line and leaves no earlier app behind; a failing build is an error, never a skip", () => {
     const dir = fresh();
     const out = join(dir, SCREEN_APP_FILE);
-    layOutScreenApp(out, fakeExe(dir), "1.0.0", "dist");
+    layOutScreenApp(out, both(dir), "1.0.0", "dist");
     const skipped = buildScreenApp({ root: dir, out, version: "1.2.3", kind: "dist", swift: null, run: () => { throw new Error("must not run"); } });
     expect(skipped).toEqual({ ok: false, reason: "swift isn't installed on this machine" });
     expect(existsSync(out)).toBe(false);
@@ -324,7 +334,7 @@ describe("MOSS Screen.app", () => {
     const dir = fresh();
     const bin = join(dir, ".build", "arm64-apple-macosx", "release");
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "moss-screen"), MACHO);
+    for (const f of ["moss-screen", "moss-guide"]) writeFileSync(join(bin, f), MACHO);
     const out = join(dir, "dist", SCREEN_APP_FILE);
     const seen: { cmd: string[]; cwd: string }[] = [];
     const result = buildScreenApp({
@@ -332,7 +342,7 @@ describe("MOSS Screen.app", () => {
       run: (cmd, cwd) => { seen.push({ cmd, cwd }); return { ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }; },
     });
     expect(result).toEqual({ ok: true, holdsBuilderPath: false });
-    expect(seen.map((s) => s.cmd)).toEqual([screenBuildArgs(), screenBinPathArgs(), screenAdhocSignArgs(out, "dev")]);
+    expect(seen.map((s) => s.cmd)).toEqual([screenBuildArgs(), screenBuildArgs("moss-guide"), screenBinPathArgs(), guideAdhocSignArgs(out, "dev"), screenAdhocSignArgs(out, "dev")]);
     expect(seen.every((s) => s.cwd === dir)).toBe(true);
     expect(readFileSync(join(out, "Contents", "Info.plist"), "utf8")).toBe(screenInfoPlist("1.2.3", "dev"));
     expect([...readFileSync(join(out, "Contents", "MacOS", "moss-screen"))]).toEqual([...MACHO]);
@@ -346,7 +356,7 @@ describe("MOSS Screen.app", () => {
     const built = fresh(), staged = fresh();
     writeFileSync(join(built, "moss-plugin-bun"), "bun");
     writeFileSync(join(built, "moss-process-holder"), "holder");
-    layOutScreenApp(join(built, SCREEN_APP_FILE), fakeExe(built), "1.2.3", "dist");
+    layOutScreenApp(join(built, SCREEN_APP_FILE), both(built), "1.2.3", "dist");
     symlinkSync("Info.plist", join(built, SCREEN_APP_FILE, "Contents", "link"));
     expect(stageBuilt(built, staged, "darwin-arm64")).toEqual(["moss-plugin-bun", "moss-process-holder", "MOSS Screen.app"]);
     expect(readFileSync(join(staged, "moss-plugin-bun"), "utf8")).toBe("bun");
@@ -369,7 +379,7 @@ describe("MOSS Screen.app", () => {
   test("a macOS release refuses a stage without the app, naming it; other targets don't ask", () => {
     const dir = fresh();
     expect(requiredScreenProblem(dir, "darwin-arm64")).toBe(`MOSS Screen.app is missing from ${dir} (the screen helper's app: a macOS release is never built without it; build it with scripts/build-daemon.ts on a Mac with swift)`);
-    layOutScreenApp(join(dir, SCREEN_APP_FILE), fakeExe(dir), "1.2.3", "dist");
+    layOutScreenApp(join(dir, SCREEN_APP_FILE), both(dir), "1.2.3", "dist");
     expect(requiredScreenProblem(dir, "darwin-arm64")).toBeUndefined();
     expect(requiredScreenProblem(fresh(), "linux-x64")).toBeUndefined();
     expect(requiredScreenProblem(fresh(), "windows-x64")).toBeUndefined();
@@ -378,11 +388,11 @@ describe("MOSS Screen.app", () => {
   test("the package gate checks the app for a release: present, a Mach-O, the dist identifier in its Info.plist and in its signature", () => {
     const dir = fresh();
     for (const f of ["moss-plugin-bun", HOLDER_FILE]) writeFileSync(join(dir, f), "x");
-    const ids = (screen: string | null) => (p: string) => (p.endsWith(SCREEN_APP_FILE) ? screen ?? undefined : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun");
+    const ids = (screen: string | null) => (p: string) => (p.endsWith(GUIDE_FILE) ? "com.waifucave.moss.guide" : p.endsWith(SCREEN_APP_FILE) ? screen ?? undefined : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder" : "com.waifucave.moss.core.plugin-bun");
     const gate = (screen: string | null = "com.waifucave.moss.screen") => bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: ids(screen) });
     expect(gate()).toEqual([requiredScreenProblem(dir, "darwin-arm64")!]);
     const app = join(dir, SCREEN_APP_FILE);
-    layOutScreenApp(app, fakeExe(dir), "1.2.3", "dist");
+    layOutScreenApp(app, both(dir), "1.2.3", "dist");
     expect(gate()).toEqual([]);
     expect(gate(null)).toEqual([`${SCREEN_APP_FILE} is not signed`]);
     expect(gate("com.waifucave.moss.core")).toEqual([`${SCREEN_APP_FILE} is signed as the core (com.waifucave.moss.core): the Keychain items would trust it`]);
@@ -396,9 +406,14 @@ describe("MOSS Screen.app", () => {
     expect(gate()).toEqual([`${SCREEN_APP_FILE}/Contents/MacOS/moss-screen is not a Mach-O executable`]);
     rmSync(join(app, "Contents", "MacOS", "moss-screen"));
     expect(gate()).toEqual([`${SCREEN_APP_FILE}/Contents/MacOS/moss-screen is missing`]);
+    // The permission window under MOSS Screen's own identifier, or missing.
+    layOutScreenApp(app, both(dir), "1.2.3", "dist");
+    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dist", identifierOf: (p) => (p.endsWith(GUIDE_FILE) ? "com.waifucave.moss.screen" : ids("com.waifucave.moss.screen")(p)) })).toEqual([`${SCREEN_APP_FILE}/${GUIDE_FILE} is signed as com.waifucave.moss.screen, not as com.waifucave.moss.guide`]);
+    rmSync(join(app, GUIDE_FILE));
+    expect(gate()).toEqual([`${SCREEN_APP_FILE}/${GUIDE_FILE} is missing`]);
     // The dev kind wants the dev identifier.
-    layOutScreenApp(app, fakeExe(dir), "1.2.3", "dev");
-    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dev", identifierOf: (p) => (p.endsWith(SCREEN_APP_FILE) ? "com.waifucave.moss.screen.dev" : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder.dev" : "com.waifucave.moss.core.plugin-bun.dev") })).toEqual([]);
+    layOutScreenApp(app, both(dir), "1.2.3", "dev");
+    expect(bundledBinaryProblems(dir, "darwin-arm64", { kind: "dev", identifierOf: (p) => (p.endsWith(GUIDE_FILE) ? "com.waifucave.moss.guide.dev" : p.endsWith(SCREEN_APP_FILE) ? "com.waifucave.moss.screen.dev" : p.endsWith(HOLDER_FILE) ? "com.waifucave.moss.core.process-holder.dev" : "com.waifucave.moss.core.plugin-bun.dev") })).toEqual([]);
     // Linux and Windows have none, and ask for none.
     expect(bundledBinaryProblems(dir, "linux-x64", { kind: "dist" })).toEqual([]);
   });

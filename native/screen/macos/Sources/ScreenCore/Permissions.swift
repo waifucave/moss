@@ -27,10 +27,9 @@ public enum Permissions {
 
     /// Asks macOS for Screen Recording. macOS puts a program in that list when it asks. On some systems the request alone was seen to show and add
     /// nothing, so the list of what could be shared is asked for too, which is a request of its own; its answer is not used.
-    public static func askScreen() {
-        if !CGRequestScreenCaptureAccess() {
-            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { _, _ in }
-        }
+    public static func askScreen(_ done: @escaping @Sendable () -> Void) {
+        if CGRequestScreenCaptureAccess() { done(); return }
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { _, _ in done() }
     }
 
     /// Asks macOS for control. From 27.3 no question comes, and the request may still put the program in the page's list.
@@ -48,7 +47,7 @@ public enum Permissions {
 
     /// Whether macOS has just said that its entry for this program was made for a copy signed differently: that entry stands in the list, perhaps
     /// switched on, and gives nothing. Only macOS's log says it, one line at each read (seen on macOS 27); false when it doesn't or can't be read.
-    /// `read` runs the tool; it takes a second or two.
+    /// `read` runs the tool; it takes a second or more.
     public static func olderEntry(id: String?, service: String, read: ([String]) -> String = Permissions.log) -> Bool {
         guard let id = id, id.range(of: "^[A-Za-z0-9.-]{1,128}$", options: .regularExpression) != nil else { return false }
         let line = "Failed to match existing code requirement for subject \(id) and service \(service)"
@@ -59,8 +58,15 @@ public enum Permissions {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/log"); p.arguments = args; p.standardOutput = out; p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return "" }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 6) { if p.isRunning { p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25) { if p.isRunning { p.terminate() } }
         return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+
+    /// Apple's own command that takes one app's entry for one permission out of macOS's list, and gives nothing: `tccutil reset <permission> <app>`.
+    /// nil unless the app is MOSS Screen, so no other app's entry is ever named; without an app the command would take out everyone's.
+    public static func clearArgs(id: String?, _ p: GuidePermission) -> [String]? {
+        guard let id = id, id.range(of: "^com\\.waifucave\\.moss\\.screen(\\.[a-z-]{1,32})?$", options: .regularExpression) != nil else { return nil }
+        return ["reset", p.resetName, id]
     }
 
     /// Whether ScreenCaptureKit ended or refused a capture because the person's permission was declined or is still pending
@@ -68,6 +74,15 @@ public enum Permissions {
     public static func isPermissionError(_ error: Error) -> Bool {
         let ns = error as NSError
         return ns.domain == SCStreamErrorDomain && ns.code == SCStreamError.Code.userDeclined.rawValue
+    }
+}
+
+/// Who started this program: the engine speaks to it through a pipe (or a socket pair) on its input; Launch Services gives it none.
+public enum Opened {
+    public static func byTheEngine(stdin fd: Int32) -> Bool {
+        var s = stat()
+        guard fstat(fd, &s) == 0 else { return false }
+        return [S_IFIFO, S_IFSOCK].contains(s.st_mode & S_IFMT)
     }
 }
 

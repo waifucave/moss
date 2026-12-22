@@ -95,7 +95,7 @@ jobs:
         timeout-minutes: 10
         run: swift build -c release --package-path native/screen/macos
       - name: The permission window, in each state and opened for real
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: native/screen/macos/.build/release/screen-harness guide
       - name: The display asleep, the screen locked
         # Last: it leaves the screen locked.

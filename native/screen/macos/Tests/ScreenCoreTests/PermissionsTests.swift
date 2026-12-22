@@ -58,4 +58,15 @@ final class PermissionsTests: XCTestCase {
         let s = Permissions.current()
         XCTAssertEqual(Permissions.event(s)["screenRecording"] as? Bool, s.screenRecording)
     }
+
+    func testAPipeIsTheEngineAndNoInputIsMacOS() throws {
+        let p = Pipe()
+        XCTAssertTrue(Opened.byTheEngine(stdin: p.fileHandleForReading.fileDescriptor))
+        XCTAssertFalse(Opened.byTheEngine(stdin: FileHandle.nullDevice.fileDescriptor))
+        XCTAssertFalse(Opened.byTheEngine(stdin: -1))
+        var both: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &both), 0)
+        XCTAssertTrue(Opened.byTheEngine(stdin: both[0]))
+        both.forEach { close($0) }
+    }
 }

@@ -2,55 +2,74 @@ import AppKit
 import ScreenCore
 import ScreenCaptureKit
 
-/// `moss-screen --guide`: the small window beside System Settings that takes the person through macOS's two permissions, one after the other. It is
-/// opened by their own press on Allow… in MOSS, notices by itself what they switched on, and closes when it is done. It presses nothing for them.
+/// `moss-guide`: the small window beside System Settings that takes the person through macOS's two permissions for MOSS Screen, one after the other. It
+/// is opened by their own press on Allow… in MOSS, notices by itself what they switched on, and closes when it is done. It flips no switch for them.
+/// What it reads and does goes to its output as JSON lines, for the engine that started it.
 @MainActor
 public final class GuideRun: NSObject, NSWindowDelegate {
-    /// What the app has now, read by a newly started process of its own: a running one doesn't see Screen Recording being switched on.
-    private let exe: URL
+    /// MOSS Screen, whose permissions these are, and its program: every reading is a newly started process of it that ends at once.
     private let app: URL
+    private let exe: URL
+    private let id: String
     private let name: String
     private let version = MacVersion.here
-    private var guide = Guide()
+    private var flow: GuideFlow
     private var shown: (GuideStep, GuideFacts)?
     private var panel: NSPanel?
-    private var reading = false
-    private var picturing = false
+    private var working = false
+    private var older: Set<GuidePermission> = []
+    /// How often macOS's log is still looked at for an entry of an older copy.
+    private var looks = 3
+    private var clicked = Date.distantPast
+    private let asked: UserDefaults
     private let began = Date()
     private static let longest: TimeInterval = 20 * 60
-    private static let again = Notification.Name("com.waifucave.moss.screen.guide.again")
+    nonisolated private static let again = Notification.Name("com.waifucave.moss.screen.guide.again")
 
     nonisolated public static func main() -> Never { MainActor.assumeIsolated { begin() } }
 
     private static func begin() -> Never {
+        signal(SIGPIPE, SIG_IGN)
         let a = NSApplication.shared
         a.setActivationPolicy(.accessory)
+        guard let run = GuideRun(program: Bundle.main.executableURL) else { exit(1) }
         // One guide at a time: a second press brings the first one's window to the front.
-        let lock = open(NSTemporaryDirectory() + (Bundle.main.bundleIdentifier ?? "moss-screen") + ".guide.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let lock = open(NSTemporaryDirectory() + run.id + ".guide.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         if lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
-            DistributedNotificationCenter.default().postNotificationName(again, object: Bundle.main.bundleIdentifier, userInfo: nil, deliverImmediately: true)
+            goOn(id: run.id)
             exit(0)
         }
-        guard let run = GuideRun(of: Bundle.main) else { exit(1) }
         run.start()
         withExtendedLifetime(run) { a.run() }
         exit(0)
     }
 
-    private init?(of b: Bundle) {
-        guard let exe = b.executableURL else { return nil }
+    /// Tells the window that is open for the app `id` to come to the front and read again.
+    nonisolated public static func goOn(id: String?) {
+        DistributedNotificationCenter.default().postNotificationName(again, object: id, userInfo: nil, deliverImmediately: true)
+    }
+
+    /// This program lies in MOSS Screen.app/Contents/Helpers.
+    private init?(program: URL?) {
+        guard let here = program?.resolvingSymlinksInPath() else { return nil }
+        app = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let b = Bundle(url: app), let exe = b.executableURL, let id = b.bundleIdentifier, let asked = UserDefaults(suiteName: id + ".guide") else { return nil }
         self.exe = exe
-        app = b.bundleURL
+        self.id = id
+        self.asked = asked
         name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "MOSS Screen"
+        flow = GuideFlow(on: .here, askedBefore: Set(GuidePermission.allCases.filter { asked.bool(forKey: "asked.\($0.rawValue)") }))
         super.init()
     }
 
     private func start() {
-        DistributedNotificationCenter.default().addObserver(forName: GuideRun.again, object: Bundle.main.bundleIdentifier, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.front() }
+        DistributedNotificationCenter.default().addObserver(forName: GuideRun.again, object: id, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.front(); self?.read() }
         }
+        // A click elsewhere may be the switch: nothing of MOSS Screen is started right then.
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] _ in MainActor.assumeIsolated { self?.clicked = Date() } }
         read()
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.read() } }
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.read() } }
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.place() } }
     }
 
@@ -63,29 +82,36 @@ public final class GuideRun: NSObject, NSWindowDelegate {
 
     private func read() {
         if Date().timeIntervalSince(began) > GuideRun.longest { exit(0) }
-        guard !reading else { return }
-        reading = true
-        let exe = exe
+        guard !working, Date().timeIntervalSince(clicked) > 1 else { return }
+        working = true
+        let exe = exe, id = id, looks = looks, known = older
         DispatchQueue.global(qos: .userInitiated).async {
             let answer = GuideRun.grants(exe)
+            // An entry of an older copy is known from macOS's own line about the reading just made.
+            var older = known
+            if let a = answer, looks > 0, !a.screen || a.control == .off {
+                usleep(700_000)
+                older = Set([GuidePermission.screen, .control].filter { $0 == .screen ? !a.screen : a.control == .off }.filter { Permissions.olderEntry(id: id, service: $0.service) })
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated {
-                self.reading = false
-                if let a = answer {
-                    let older = self.guide.facts.older && a.screen == self.guide.facts.screen && a.control == self.guide.facts.control
-                    self.guide.facts = GuideFacts(screen: a.screen, control: a.control, older: older)
-                }
-                self.show()
+                self.working = false
+                guard let a = answer else { return }
+                if looks > 0 { self.looks -= 1 }
+                self.older = older
+                self.say(["ev": "permissions", "screenRecording": a.screen, "accessibility": a.control != .off, "limited": a.control == .some])
+                self.act(self.flow.read(a, older: older))
             } }
         }
     }
 
+    /// One line for the engine that opened the guide.
+    private func say(_ m: [String: Any]) {
+        guard let d = try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys]) else { return }
+        FileHandle.standardOutput.write(d + Data("\n".utf8))
+    }
+
     nonisolated static func grants(_ exe: URL) -> GuideFacts? {
-        let p = Process(), out = Pipe()
-        p.executableURL = exe; p.arguments = ["--grants"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let d = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        guard let e = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        guard let e = try? JSONSerialization.jsonObject(with: OwnProcess.run(exe, ["--grants"], seconds: 5).output) as? [String: Any] else { return nil }
         let on = e["accessibility"] as? Bool == true
         return GuideFacts(screen: e["screenRecording"] as? Bool == true, control: !on ? .off : e["limited"] as? Bool == true ? .some : .on)
     }
@@ -93,9 +119,8 @@ public final class GuideRun: NSObject, NSWindowDelegate {
     // MARK: the window
 
     private func show() {
-        let step = guide.step
+        let guide = flow.guide, step = guide.step
         if let s = shown, s.0 == step, s.1 == guide.facts { return }
-        let before = shown?.0
         shown = (step, guide.facts)
         let opens = GuidePages.address(step) != nil
         let view = GuideView(GuideWords.at(guide, app: name, on: version), app: app, openTitle: opens ? "Open the list" : nil, actions: .init(
@@ -108,7 +133,6 @@ public final class GuideRun: NSObject, NSWindowDelegate {
         panel = p
         place()
         p.orderFrontRegardless()
-        if before != step { entered(step) }
     }
 
     private func make() -> NSPanel {
@@ -152,40 +176,51 @@ public final class GuideRun: NSObject, NSWindowDelegate {
 
     // MARK: the steps
 
-    private func entered(_ step: GuideStep) {
-        switch step {
-        case .screen: ask("screen", service: "kTCCServiceScreenCapture") { Permissions.askScreen() }
-        case .control: ask("control", service: "kTCCServiceAccessibility") { Permissions.askControl() }
-        case .picture: picture()
-        case .done: DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { exit(0) }
-        }
-    }
-
-    /// The request, from the front. macOS's own question has a button that opens the page; where it raises none (asked before, or 27.3), the page
-    /// is opened here. An entry of an older copy is looked for after it.
-    private func ask(_ key: String, service: String, _ request: () -> Void) {
-        NSApp.activate(ignoringOtherApps: true)
-        request()
-        let before = UserDefaults.standard.bool(forKey: "asked.\(key)")
-        UserDefaults.standard.set(true, forKey: "asked.\(key)")
-        let step = guide.step, id = Bundle.main.bundleIdentifier
-        if before || version.overridePage {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in MainActor.assumeIsolated { if self?.guide.step == step { self?.openPage() } } }
-        }
-        DispatchQueue.global(qos: .utility).async {
-            let older = Permissions.olderEntry(id: id, service: service)
-            guard older else { return }
+    private func act(_ acts: [GuideAct]) {
+        show()
+        guard !acts.isEmpty else { return }
+        if acts == [.close] { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { exit(0) }; return }
+        // One after the other, and no reading meanwhile.
+        working = true
+        for case let .ask(p) in acts { asked.set(true, forKey: "asked.\(p.rawValue)") }
+        let exe = exe, app = app, id = id
+        DispatchQueue.global(qos: .userInitiated).async {
+            for a in acts {
+                var line: [String: Any]
+                switch a {
+                case .clear(let p):
+                    let args = Permissions.clearArgs(id: id, p)
+                    let r = args.map { OwnProcess.tool("/usr/bin/tccutil", $0, seconds: 10) }
+                    line = ["did": "clear", "permission": p.rawValue, "ok": r == 0]
+                case .ask(let p):
+                    // Through Launch Services and to the front: macOS showed and listed nothing for a request made from the background.
+                    let r = OwnProcess.tool("/usr/bin/open", ["-n", "-W", "-a", app.path, "--args", "--ask", p.rawValue], seconds: 10)
+                    line = ["did": "ask", "permission": p.rawValue, "ok": r == 0]
+                case .openList:
+                    usleep(700_000)
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self.openPage() } }
+                    line = ["did": "openList"]
+                case .picture:
+                    // macOS's last question comes now, while they are here, and not at the first watch from elsewhere.
+                    line = ["did": "picture", "ok": OwnProcess.run(exe, ["--picture"], seconds: 180).status == 0]
+                case .close: line = [:]
+                }
+                line["ev"] = "guide"
+                let said = line
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.say(said) } }
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated {
-                guard self.guide.step == step else { return }
-                self.guide.facts.older = true
-                self.show()
-                self.openPage()
+                self.working = false
+                if acts.contains(.picture) { self.flow.guide.pictureTaken = true }
+                // What an older copy's entry was is over once it is taken out; a later look says whether it is.
+                if acts.contains(where: { if case .clear = $0 { return true }; return false }) { self.older = []; self.looks = 2 }
+                self.read()
             } }
         }
     }
 
     private func openPage() {
-        guard let url = GuidePages.address(guide.step) else { return }
+        guard let url = GuidePages.address(flow.guide.step) else { return }
         NSWorkspace.shared.open(url)
     }
 
@@ -196,32 +231,37 @@ public final class GuideRun: NSObject, NSWindowDelegate {
     }
 
     private func skip() {
-        if guide.facts.control == .some { guide.someIsFine = true } else { guide.watchOnly = true }
-        shown = nil
+        if flow.guide.facts.control == .some { flow.guide.someIsFine = true } else { flow.guide.watchOnly = true }
         show()
-    }
-
-    /// One picture, by a new process (this one may have been running before the permission): macOS's last question comes now.
-    private func picture() {
-        guard !picturing else { return }
-        picturing = true
-        let exe = exe
-        DispatchQueue.global(qos: .userInitiated).async {
-            let p = Process()
-            p.executableURL = exe; p.arguments = ["--picture"]; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
-            try? p.run()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 180) { if p.isRunning { p.terminate() } }
-            p.waitUntilExit()
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.guide.pictureTaken = true; self.shown = nil; self.show() } }
-        }
+        read()
     }
 }
 
-/// `moss-screen --grants` and `--picture`: one answer, and the process ends.
+/// `moss-screen`'s short ways: one answer, and the process ends.
 public enum GuideAnswers {
     public static func grants() -> Never {
         let d = (try? JSONSerialization.data(withJSONObject: Permissions.event(Permissions.current()))) ?? Data()
         FileHandle.standardOutput.write(d + Data("\n".utf8))
+        exit(0)
+    }
+
+    /// Asks macOS for one permission, from the front, and ends: its question stays on the screen by itself.
+    public static func ask(_ what: String?) -> Never {
+        guard let p = what.flatMap(GuidePermission.init(rawValue:)) else { exit(1) }
+        MainActor.assumeIsolated {
+            let a = NSApplication.shared
+            a.setActivationPolicy(.accessory)
+            a.activate(ignoringOtherApps: true)
+        }
+        let done: @Sendable () -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exit(0) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            switch p {
+            case .screen: Permissions.askScreen(done)
+            case .control: Permissions.askControl(); done()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { exit(0) }
+        MainActor.assumeIsolated { NSApplication.shared.run() }
         exit(0)
     }
 

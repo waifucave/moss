@@ -384,7 +384,8 @@ export class ScreenHost {
    *  do, so a reader that comes every few seconds starts nothing. */
   async permissions(o: { kept?: boolean } = {}): Promise<ScreenPermissionsAnswer> {
     const k = this.kept;
-    if (o.kept === true && k !== undefined && this.now() - k.at < GRANTS_KEPT_MS) return k.answer;
+    // While the guide is open its own readings are the answer: a copy of the helper started beside it may be the one macOS wants to quit.
+    if (k !== undefined && (this.guides > 0 || (o.kept === true && this.now() - k.at < GRANTS_KEPT_MS))) return k.answer;
     const read = this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).grants : undefined;
     if (read === undefined) return this.grantsAnswer(false);
     const answer = await read().then((g): ScreenPermissionsAnswer => ({ available: true, ...g }),
@@ -400,7 +401,24 @@ export class ScreenHost {
     if (guide === undefined) return this.grantsAnswer(true);
     const now = await this.permissions();
     if (!now.available || (now.screenRecording && now.accessibility && now.limited !== true)) return now;
-    try { await guide(); } catch (e) { return { ...now, available: false, reason: e instanceof Error ? e.message : "MOSS Screen couldn't be opened" }; }
+    // The helper is put away while the person is at macOS's lists, unless someone is watching.
+    if (this.viewers.size === 0 && this.busy === 0) {
+      const helper = this.helper;
+      this.helper = undefined;
+      this.grants = undefined;
+      helper?.shutdown();
+    }
+    this.guides++;
+    try {
+      const { ended } = await guide({
+        grants: (g) => { this.kept = { at: this.now(), answer: { available: true, ...g } }; },
+        did: (line) => this.opts.log?.(`permission window: ${line}`),
+      });
+      void ended.then(() => { this.guides--; });
+    } catch (e) {
+      this.guides--;
+      return { ...now, available: false, reason: e instanceof Error ? e.message : "MOSS Screen's window couldn't be opened" };
+    }
     return now;
   }
 
@@ -494,6 +512,8 @@ export class ScreenHost {
   }
 
   private kept: { at: number; answer: ScreenPermissionsAnswer } | undefined;
+  /** The permission windows open now: a second press starts one that brings the first to the front and ends. */
+  private guides = 0;
 
   // macOS may keep reporting a pre-grant value for this process. Replace only an idle
   // Mac helper, once per read. Never repeat the prompt on its replacement.
@@ -829,6 +849,8 @@ export class ScreenHost {
   private ensureHelper(): Promise<HelperClient> {
     if (this.closed) return Promise.reject(new ScreenError("closed", "this environment's screen control is closing"));
     if (this.helper !== undefined && !this.helper.closed) return Promise.resolve(this.helper);
+    // The person is allowing screen viewing at this moment: nothing can be seen before that, and no copy of the helper runs meanwhile.
+    if (this.guides > 0 && this.kept?.answer.screenRecording === false) return Promise.reject(new ScreenError("unavailable", SCREEN_RECORDING_OFF));
     if (this.helperUp !== undefined) return this.helperUp;
     const choice = this.opts.helper;
     if ("unavailable" in choice) return Promise.reject(new ScreenError("unavailable", choice.unavailable));

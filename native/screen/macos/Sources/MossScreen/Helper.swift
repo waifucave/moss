@@ -236,6 +236,7 @@ final class Helper: @unchecked Sendable {
             stopStream(reason: permission ? "permission" : "failed")
             return
         }
+        if displaySlept { nudge() }
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
                      "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
                      "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
@@ -263,9 +264,10 @@ final class Helper: @unchecked Sendable {
 
     private static let captureTries = 10
 
-    /// A capture begun while the display was waking was seen, now and then, to give nothing until someone moved the pointer. So until pictures come after
-    /// a wake the pointer is moved to where it is each second, and the capture is begun anew in the same stream a few times, further and further apart;
-    /// on a screen where nothing moves that costs a picture each time.
+    /// A display that woke without anyone at it may stay undrawn: macOS then hands a capture nothing at all, not even that nothing changed, and a new
+    /// capture gets as little, until the pointer moves (measured: 12 s and three new captures without a picture, then pictures with the first move; a move
+    /// to the same place doesn't count). So the pointer is moved by one point and back, at the start and each second until pictures come. The capture is
+    /// begun anew a few times as well, should it be the capture that hangs.
     private var displaySlept = false
     /// Seconds since the display woke, while its pictures are waited for.
     private var sinceWake: Int?
@@ -296,10 +298,13 @@ final class Helper: @unchecked Sendable {
         do { try begin(next) } catch { again(after: error, of: next, tries: 0) }
     }
 
-    /// The pointer moved to where it is, as someone at a dark screen does: a display that woke without anyone at it may show nothing until then.
+    /// The pointer moved by one point and back, as someone at a dark screen does.
     private func nudge() {
         guard Permissions.current().accessibility, let at = CGEvent(source: nil)?.location else { return }
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+        for x in [at.x >= 1 ? at.x - 1 : at.x + 1, at.x] {
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: at.y), mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(20_000)
+        }
     }
 
     private func again(after error: Error, of cap: ScreenCapture, tries: Int) {

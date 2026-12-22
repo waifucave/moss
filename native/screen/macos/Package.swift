@@ -10,12 +10,14 @@ let package = Package(
         .library(name: "ScreenCore", targets: ["ScreenCore"]),
         .executable(name: "screen-harness", targets: ["ScreenHarness"]),
         .executable(name: "moss-screen", targets: ["MossScreen"]),
+        .executable(name: "moss-guide", targets: ["MossGuide"]),
     ],
     targets: [
         .target(name: "ScreenCore"),
         .target(name: "ScreenGuide", dependencies: ["ScreenCore"]),
         .executableTarget(name: "ScreenHarness", dependencies: ["ScreenCore", "ScreenGuide"]),
         .executableTarget(name: "MossScreen", dependencies: ["ScreenCore", "ScreenGuide"]),
+        .executableTarget(name: "MossGuide", dependencies: ["ScreenGuide"]),
         .testTarget(name: "ScreenCoreTests", dependencies: ["ScreenCore"]),
     ],
     swiftLanguageVersions: [.v5]

@@ -18,8 +18,8 @@ public struct MacVersion: Comparable {
 }
 
 /// What macOS gives the app now.
-public struct GuideFacts: Equatable {
-    public enum Control: String { case off, some, on }
+public struct GuideFacts: Equatable, Sendable {
+    public enum Control: String, Sendable { case off, some, on }
     public var screen: Bool
     /// `some`: macOS says yes, and also that input can't be posted everywhere: it may be allowed for chosen apps only (27.3).
     public var control: Control
@@ -44,6 +44,64 @@ public struct Guide {
         if !facts.screen { return .screen }
         if !watchOnly && (facts.control == .off || (facts.control == .some && !someIsFine)) { return .control }
         return pictureTaken ? .done : .picture
+    }
+}
+
+/// The two permissions, by the names macOS uses in its log and in `tccutil`.
+public enum GuidePermission: String, CaseIterable, Sendable {
+    case screen, control
+    public var service: String { self == .screen ? "kTCCServiceScreenCapture" : "kTCCServiceAccessibility" }
+    public var resetName: String { self == .screen ? "ScreenCapture" : "Accessibility" }
+}
+
+/// What the guide does, one after the other.
+public enum GuideAct: Equatable, Sendable {
+    /// Takes out macOS's own entry for this app, made for an older copy: it gives nothing, and the person would have to find it and press −.
+    case clear(GuidePermission)
+    /// Asks macOS. It raises its question when it has no entry for the app.
+    case ask(GuidePermission)
+    /// Opens the list: macOS raises no question when it has asked before, nor for control from 27.3 on.
+    case openList
+    case picture
+    case close
+}
+
+/// The guide's whole way, without a window: each reading of what macOS gives goes in, and what to do next comes out.
+public struct GuideFlow {
+    public var guide = Guide()
+    private var entered: GuideStep?
+    private var cleared: Set<GuidePermission> = []
+    /// macOS was asked for these in an earlier guide.
+    private var askedBefore: Set<GuidePermission>
+    private let version: MacVersion
+
+    public init(on v: MacVersion, askedBefore: Set<GuidePermission> = []) { version = v; self.askedBefore = askedBefore }
+
+    /// `older`: the permissions whose entry macOS says it made for a copy signed differently.
+    public mutating func read(_ facts: GuideFacts, older: Set<GuidePermission> = []) -> [GuideAct] {
+        guide.facts = GuideFacts(screen: facts.screen, control: facts.control)
+        let step = guide.step
+        let first = entered != step
+        entered = step
+        switch step {
+        case .screen: return acts(.screen, first: first, older: older.contains(.screen))
+        case .control: return guide.facts.control == .some ? (first ? [.openList] : []) : acts(.control, first: first, older: older.contains(.control))
+        case .picture: return first ? [.picture] : []
+        case .done: return first ? [.close] : []
+        }
+    }
+
+    private mutating func acts(_ p: GuidePermission, first: Bool, older: Bool) -> [GuideAct] {
+        let asks: [GuideAct] = version.overridePage && p == .control ? [.ask(p), .openList] : [.ask(p)]
+        if older && !cleared.contains(p) {
+            cleared.insert(p)
+            askedBefore.remove(p)
+            return [.clear(p)] + asks
+        }
+        // The entry is still there after it was to be taken out: the person does it, and the window says how.
+        if older { guide.facts.older = true }
+        guard first else { return [] }
+        return askedBefore.contains(p) && asks.count == 1 ? asks + [.openList] : asks
     }
 }
 

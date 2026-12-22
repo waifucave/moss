@@ -12,14 +12,15 @@
 // engine. Windows and Linux have no grants to put anywhere, so the engine starts the helper directly as its own child.
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, posix, win32 } from "node:path";
+import { GUIDE_FILE } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { checkRunFiles, sha256Hex } from "../plugin-host/run-file";
 import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plugin-fence";
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
-import type { ScreenHelperStart } from "./helper";
+import type { HelperIo, ScreenHelperStart } from "./helper";
 import { HELPER_RUNTIME_MISSING, type ScreenGrants } from "./permissions";
-import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLaunch } from "./process";
+import { spawnHelperDirect, spawnHelperProcess, spawnProcess, windowsHelperEnv, type HelperLaunch } from "./process";
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
 
 const NOT_INSTALLED = "the screen helper isn't installed with this program";
@@ -45,10 +46,35 @@ export function bundledScreenBinary(
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
 }
 
-/** The helper's app opened as its guide (`moss-screen --guide`), through Launch Services: a program of its own that may come to the front. */
-export async function openGuide(binary: string, open: (args: string[]) => Promise<number | null> = async (args) => await Bun.spawn(["/usr/bin/open", ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited): Promise<void> {
-  const code = await open(["-n", "-a", posix.dirname(posix.dirname(posix.dirname(binary))), "--args", "--guide"]);
-  if (code !== 0) throw new Error("MOSS Screen couldn't be opened");
+/** The guide's program, inside the helper's app (`GUIDE_FILE`). */
+export function guideBinary(binary: string): string {
+  return posix.join(posix.dirname(posix.dirname(posix.dirname(binary))), GUIDE_FILE);
+}
+
+/** Starts the guide and reads its lines: each reading of the grants, and what it did. It is the engine's own child and not MOSS Screen, so nothing that
+ *  happens to MOSS Screen while its permissions change takes the window away. */
+export async function openGuide(binary: string, says: { grants(g: ScreenGrants): void; did(line: string): void }, spawn: (exe: string, io: HelperIo) => unknown = (exe, io) => spawnProcess([exe], io)): Promise<{ ended: Promise<void> }> {
+  let over: () => void = () => undefined;
+  const ended = new Promise<void>((r) => { over = r; });
+  let rest = "";
+  const utf8 = new TextDecoder();
+  const data = (chunk: Uint8Array): void => {
+    rest = (rest + utf8.decode(chunk, { stream: true })).slice(-65_536);
+    for (let nl = rest.indexOf("\n"); nl >= 0; nl = rest.indexOf("\n")) {
+      const line = rest.slice(0, nl);
+      rest = rest.slice(nl + 1);
+      let e: { ev?: unknown; did?: unknown; screenRecording?: unknown; accessibility?: unknown; limited?: unknown };
+      try { e = JSON.parse(line) as typeof e; } catch { continue; }
+      if (e.ev === "permissions") says.grants(grantsOf(e));
+      else if (e.ev === "guide" && typeof e.did === "string") says.did(line.slice(0, 200));
+    }
+  };
+  try { spawn(guideBinary(binary), { data, exit: () => over() }); } catch { throw new Error("MOSS Screen's window couldn't be opened"); }
+  return { ended };
+}
+
+function grantsOf(e: { screenRecording?: unknown; accessibility?: unknown; limited?: unknown }): ScreenGrants {
+  return { screenRecording: e.screenRecording === true, accessibility: e.accessibility === true, ...(e.limited === true ? { limited: true } : {}) };
 }
 
 /** What macOS gives the helper now, from a new process of it that says so and ends (`moss-screen --grants`): one that runs already doesn't see Screen
@@ -56,7 +82,7 @@ export async function openGuide(binary: string, open: (args: string[]) => Promis
 export async function grantsNow(start: () => Promise<string>): Promise<ScreenGrants> {
   let e: { screenRecording?: unknown; accessibility?: unknown; limited?: unknown } = {};
   try { e = JSON.parse(await start()) as typeof e; } catch { throw new Error("the screen helper didn't say what is allowed"); }
-  return { screenRecording: e.screenRecording === true, accessibility: e.accessibility === true, ...(e.limited === true ? { limited: true } : {}) };
+  return grantsOf(e);
 }
 
 const GRANTS_MS = 5_000;
@@ -136,6 +162,6 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
   return {
     spawn: (io) => spawnHelperProcess(binary, io, launch()),
     grants: () => grantsNow(async () => await outputOf(binary, launch(), ["--grants"])),
-    guide: () => openGuide(binary),
+    guide: (says) => openGuide(binary, says),
   };
 }

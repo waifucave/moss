@@ -3,15 +3,21 @@ import ScreenCore
 import ScreenGuide
 
 // moss-screen: the macOS remote-control helper. It speaks the framed wire of native/screen/README.md
-// on stdin and stdout and nothing else. Three arguments start it as something else, each a process of its own:
-//   --grants   prints what macOS gives it now, and ends; never a prompt
-//   --guide    the small window that takes the person through macOS's two permissions (their own press on Allow…)
-//   --picture  takes one picture and keeps nothing (the guide's last step)
+// on stdin and stdout and nothing else. Three arguments start it as something else, each a process that ends by itself:
+//   --grants              prints what macOS gives it now; never a prompt
+//   --ask screen|control  asks macOS for the one permission; only the guide (`moss-guide`) starts it, after the person's own press on Allow…
+//   --picture             takes one picture and keeps nothing (the guide's last step)
 switch CommandLine.arguments.dropFirst().first {
 case "--grants": GuideAnswers.grants()
 case "--picture": GuideAnswers.picture()
-case "--guide": GuideRun.main()
+case "--ask": GuideAnswers.ask(CommandLine.arguments.dropFirst(2).first)
 default: break
+}
+// Opened by macOS and not by the engine, which holds both ends of a pipe: "Quit & Reopen" in System Settings does it. There is nothing to do here, so
+// the permission window, if one is open, comes to the front and goes on.
+if !Opened.byTheEngine(stdin: 0) {
+    GuideRun.goOn(id: Bundle.main.bundleIdentifier)
+    exit(0)
 }
 _ = NSApplication.shared
 NSApp.setActivationPolicy(.prohibited)
