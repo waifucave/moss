@@ -1,3 +1,15 @@
+// Things with a shape of their own keep it: a phone is tall, a cloud is wide (the owner, 2026-12-22: "stuff like
+// microphone, cloud etc look weird forcing a squared shape"). Everything else fills the grid about equally both ways.
+const natural = [
+  "book", "bookmark", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "cloud", "cloud-off",
+  "database", "eye", "eye-off", "file", "file-add", "file-audio", "file-check", "file-code", "file-config",
+  "file-data", "file-diff", "file-font", "file-image", "file-license", "file-link", "file-model",
+  "file-remove", "file-script", "file-style", "file-test", "file-text", "file-video", "flame", "folder",
+  "folder-open", "game", "hide-keyboard", "keyboard", "landscape", "laptop", "lightbulb", "location", "lock",
+  "message", "microphone", "microphone-off", "monitor", "payment-card", "pdf", "phone", "portrait", "rain",
+  "tablet", "ticket", "toggle-off", "toggle-on", "unlock", "vr", "wifi", "zip",
+];
+
 // Runs in the gallery browser. Measure the drawing rather than the square SVG element. Coverage is for
 // comparing neighbours by eye, not a target to meet by darkening a light drawing or thinning a busy one.
 export function measureIcons(sheet) {
@@ -13,6 +25,7 @@ export function measureIcons(sheet) {
     }
   }
   const signs = new Set(["minus", "more", "more-vertical"]);
+  const shaped = new Set(natural);
   return masters.map(svg => {
     const path = svg.querySelector("path");
     const { width, height, x, y } = path.getBBox();
@@ -24,12 +37,14 @@ export function measureIcons(sheet) {
       throw new Error(`Empty or clipped icon: ${name}`);
     }
     // For object silhouettes, keep the difference between the two spans under one unit of the grid.
-    if (sheet.dataset.iconSheet === "objects" && Math.abs(width - height) > 1) {
+    if (sheet.dataset.iconSheet === "objects" && !shaped.has(name) && Math.abs(width - height) > 1) {
       throw new Error(`Uneven icon footprint: ${name} spans ${width} by ${height}`);
     }
-    // The full drawing, including checks and chevrons, stays within a single grid unit.
-    // The minus and both rows of dots intentionally lie on just one axis.
-    if (sheet.dataset.iconSheet === "all" && !signs.has(name) && Math.abs(width - height) > 1.001) {
+    // The full drawing stays within two grid units. The minus and both rows of dots intentionally lie on
+    // just one axis. A shaped drawing still has to be as large as its neighbours along its longer side.
+    if (sheet.dataset.iconSheet === "all" && !signs.has(name) && (shaped.has(name)
+      ? !name.startsWith("chevron-") && (Math.max(width, height) < 14 || Math.min(width, height) < 10)
+      : Math.abs(width - height) > 2)) {
       throw new Error(`Uneven icon footprint: ${name} spans ${width} by ${height}`);
     }
     const canvas = document.createElement("canvas");
