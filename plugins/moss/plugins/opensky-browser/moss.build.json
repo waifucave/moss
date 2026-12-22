@@ -7,7 +7,7 @@
         "url": "https://github.com/waifucave/opensky/archive/e1cc5c4ec58d3e4be513a82a1aee8bcec61694db.tar.gz",
         "sha256": "9693ef9e104ba1a2118ec757f2db5c3e68aa240a9b1fa900f69d8a439c0b424b",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ],
@@ -16,7 +16,7 @@
         "url": "https://github.com/waifucave/opensky/archive/e1cc5c4ec58d3e4be513a82a1aee8bcec61694db.tar.gz",
         "sha256": "9693ef9e104ba1a2118ec757f2db5c3e68aa240a9b1fa900f69d8a439c0b424b",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ],
@@ -25,7 +25,7 @@
         "url": "https://github.com/waifucave/opensky/archive/e1cc5c4ec58d3e4be513a82a1aee8bcec61694db.tar.gz",
         "sha256": "9693ef9e104ba1a2118ec757f2db5c3e68aa240a9b1fa900f69d8a439c0b424b",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ]

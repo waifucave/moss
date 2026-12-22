@@ -26,4 +26,10 @@ description: MOSS runs on macOS, Windows and Linux. This page says what each one
 | **A plugin's code** | fenced from MOSS's keys and from the engine's door | runs as you; its card says it could read MOSS's logins and approve its own cards | runs as you; its card says it could read MOSS's logins and approve its own cards |
 | **The island** | at the top of the screen | at the top of the screen | at the top of the screen; on Wayland, an ordinary window, since Wayland doesn't let a window stay on top |
 
-Both apps support pairing on all three systems. The OpenSky computer use plugin requires a Mac with Apple silicon.
+Both apps support pairing on all three systems. The OpenSky computer use plugin works on all three:
+
+- **On a Mac** with Apple silicon, it needs Accessibility and Screen Recording permission.
+- **On Windows** it needs nothing more.
+- **On Linux** it needs `python3-gi`, `gir1.2-atspi-2.0`, `xdotool` and `xclip` (Fedora: `python3-gobject`, `at-spi2-core`, `xdotool`, `xclip`). In a Wayland session without X11, a bot reads apps and uses their own buttons and fields; it takes no pictures of them there and has no free use of the mouse and keyboard.
+
+Where something is missing, the bot is told in one line, and its browser tabs keep working.
