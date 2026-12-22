@@ -110,14 +110,14 @@ struct CodeSessionHeader: View {
 }
 
 /// Behind a session's title: the system's soft edge alone lets a dark message through right behind the small second line.
-/// The page's own colour, nearly whole behind the words and clear of them, and gone just below the header, inside the
-/// system's own soft edge.
+/// The page's own colour, whole behind the words (as in a project's sessions: even a faint message behind them makes two
+/// grounds of one line), and gone just below the header, inside the system's own soft edge.
 struct SessionTitleGround: View {
     var body: some View {
         let page = Color(uiColor: .systemBackground)
         VStack(spacing: 0) {
-            page.opacity(0.94)
-            LinearGradient(colors: [page.opacity(0.94), page.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+            page
+            LinearGradient(colors: [page, page.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
         }
         .padding(.bottom, -8)
         .allowsHitTesting(false).accessibilityHidden(true)
