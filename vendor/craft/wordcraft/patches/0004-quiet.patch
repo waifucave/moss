@@ -197,7 +197,7 @@ index 07fb8f8..2c0ed80 100644
  /// the keytips take their rects), then About.
  fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: &MenuChoice) {
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 35d3e1b..ba498ed 100644
+index 35d3e1b..385c288 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
 @@ -699,6 +699,17 @@ fn navigation_options(animations: bool) -> NavigationOptions {
@@ -233,7 +233,19 @@ index 35d3e1b..ba498ed 100644
      state.display = if web || v.fit == "onePage" || v.fit == "pageWidth" || v.single_column { PageDisplay::Single } else { PageDisplay::Columns };
      state.hide_white_space = v.hide_white_space && v.mode == wordcraft_layout::ViewMode::Print && !editing_part;
  }
-@@ -953,7 +968,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -900,7 +915,10 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+         .filter(|(_, id)| !crate::app::command_board::command_enabled(app, id))
+         .fold(EditSet::NONE, |set, (command, _)| set.with(command));
+     let animations = app.animations_on();
+-    let out = PageView::new(tl!("Document"), &source, &mut state, paper)
++    let pages = PageView::new(tl!("Document"), &source, &mut state, paper);
++    // MOSS: a narrow mark over the panel's edge, wider under the pointer.
++    let pages = if crate::moss_quiet::hosted() { pages.floating_scrollbars() } else { pages };
++    let out = pages
+         .options(options)
+         // Hide White Space cuts each page to its text area: without the bodies the pages show whole.
+         .bodies(&bodies)
+@@ -953,7 +971,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
                              let r = Rect::from_min_size(top_left, vec2((c.width * s).max(2.0), c.height * s)).expand2(vec2(40.0, 60.0));
                              fix.delta = (
                                  overshoot((r.min.x, r.max.x), (body.rect.min.x, body.rect.max.x)),
@@ -242,7 +254,7 @@ index 35d3e1b..ba498ed 100644
                              );
                          }
                          None => {
-@@ -1005,7 +1020,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -1005,7 +1023,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
          let top_left = rect.min + vec2(c.x * s, c.top * s);
          let r = Rect::from_min_size(top_left, vec2((c.width * s).max(2.0), c.height * s)).expand2(vec2(40.0, 60.0));
          fix.delta =
@@ -251,7 +263,7 @@ index 35d3e1b..ba498ed 100644
          fix.go_to = None;
      }
      // A jump to a page that was not placed at all (`go_to`) puts the caret's line at the view's top edge: the follow
-@@ -1055,7 +1070,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -1055,7 +1073,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
      if zoomed && state.fit == Fit::None {
          let pct = (state.zoom * 100.0).round().clamp(10.0, 500.0);
          let _ = app.run("view.zoom", json!({"value": pct}));

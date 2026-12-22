@@ -134,7 +134,7 @@ index 6c787d8..127a01a 100644
          #[cfg(windows)]
          root.values.set(craft::ui::contract::MoveBandCursor::Arrow);
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 2d06b03..c10ee3e 100644
+index 2d06b03..e44c9eb 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
 @@ -1703,7 +1703,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
@@ -146,7 +146,19 @@ index 2d06b03..c10ee3e 100644
      let (ruler_outer, rect) =
          if app.show_rulers && !app.views[index].presenting() && !app.full_screen() { rulers::reserve(rect) } else { (None, rect) };
  
-@@ -1980,7 +1980,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+@@ -1860,7 +1860,10 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+     let mut callbacks = PageCallbacks { session, momentary, cx: &cx, out: &mut body_out, parts: None, field_arrived: false };
+     let out = ui
+         .push_id(view_key, |ui| {
+-            PageView::new(tl!("Pages"), &source, state, DataColor::new(paper))
++            let pages = PageView::new(tl!("Pages"), &source, state, DataColor::new(paper));
++            // MOSS: a narrow mark over the panel's edge, wider under the pointer.
++            let pages = if crate::moss_quiet::hosted() { pages.floating_scrollbars() } else { pages };
++            pages
+                 .pixel_aligned_pages()
+                 .turn_per_line_event(cfg!(target_os = "windows"))
+                 .navigation(navigation)
+@@ -1980,7 +1983,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
      let (visible_pages, rest_pages) = text_demand(view, out.visible.clone(), chosen == QuickTool::Hand);
      view.want_text(&app.session, &visible_pages, &rest_pages);
  
