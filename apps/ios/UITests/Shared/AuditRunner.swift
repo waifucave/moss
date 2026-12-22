@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import UIKit
 
@@ -97,6 +98,23 @@ enum AuditRunner {
             crop.name = "contrast \(tag) (element)"; crop.lifetime = .keepAlways
             test.add(crop)
         }
+    }
+
+    /// The screen as it stands when a contrast fails twice, small, in the picture flow's log format, so the cause can be seen
+    /// from the log alone.
+    static func printScreen(_ name: String, header: CGRect?) {
+        let image = XCUIScreen.main.screenshot().image
+        guard image.size.width > 0 else { return }
+        let size = CGSize(width: 603, height: (image.size.height * 603 / image.size.width).rounded())
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        print("IW audit screen \(name): \(image.size.width) points wide, header \(header.map { "\($0)" } ?? "none")")
+        print("IW @@BEGIN test audit-\(name).jpg \(data.count) \(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())")
+        let text = Array(data.base64EncodedString())
+        for i in stride(from: 0, to: text.count, by: 300) { print("IW @@D \(String(text[i..<min(i + 300, text.count)]))") }
+        print("IW @@END audit-\(name).jpg")
     }
 
     static func descendants(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
@@ -273,7 +291,18 @@ enum AuditRunner {
                     if [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType) { return true }
                     others.append(issue)
                     return false
-                } } catch { took(); throw error }
+                } } catch {
+                    took()
+                    // Which check doesn't finish: each alone, timed. The audit still fails with its own error.
+                    let each: [(String, XCUIAccessibilityAuditType)] = [("description", .sufficientElementDescription), ("hit area", .hitRegion), ("contrast", .contrast), ("clipped text", .textClipped), ("traits", .trait), ("text size", .dynamicType)]
+                    for (word, type) in each where checks.contains(type) {
+                        let start = Date()
+                        var found = 0
+                        let ended: Void? = try? app.performAccessibilityAudit(for: type) { _ in found += 1; return true }
+                        print("IW audit alone \(name) \(size ?? "default"): \(word) \(String(format: "%.1f", Date().timeIntervalSince(start))) s, \(found) found, \(ended == nil ? "not finished" : "finished")")
+                    }
+                    throw error
+                }
                 took()
                 var failures = Set<String>()
                 let shot = evidence && !issues.isEmpty ? XCUIScreen.main.screenshot() : nil
@@ -296,6 +325,7 @@ enum AuditRunner {
                 elements = descendants(try app.snapshot())
                 let second = try contrasts(.contrast, evidence: false)
                 let failedTwice = failedOnce.intersection(second)
+                if !failedTwice.isEmpty { printScreen("\(name)-\(size == nil ? "default" : "largest")", header: elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame) }
                 for element in failedTwice.sorted() {
                     XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
                 }
