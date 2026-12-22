@@ -3142,8 +3142,9 @@ jobs:
         shell: pwsh
         run: scripts/ci/win-quiet.ps1
 
-      # Every fenced command's account is made anew from the image's default profile: how much that copies on this image.
-      - name: What a new Windows account copies on this runner
+      # Every fenced command's account is made anew from the default profile, where this image keeps 1.1 GB of toolchains: set aside,
+      # so a command here makes Windows write what it writes on a person's computer (the numbers are in the script).
+      - name: The image's toolchains out of new Windows accounts (this runner only)
         shell: pwsh
         run: scripts/ci/win-default-profile.ps1
 
@@ -3295,8 +3296,9 @@ jobs:
         shell: pwsh
         run: scripts/ci/win-quiet.ps1
 
-      # Every fenced command's account is made anew from the image's default profile: how much that copies on this image.
-      - name: What a new Windows account copies on this runner
+      # Every fenced command's account is made anew from the default profile, where this image keeps 1.1 GB of toolchains: set aside,
+      # so a command here makes Windows write what it writes on a person's computer (the numbers are in the script).
+      - name: The image's toolchains out of new Windows accounts (this runner only)
         shell: pwsh
         run: scripts/ci/win-default-profile.ps1
 
