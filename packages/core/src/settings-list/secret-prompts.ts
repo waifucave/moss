@@ -72,9 +72,11 @@ export class SecretPrompts {
       if (user.client !== "app" && user.client !== "ios" && user.client !== "android") throw new ContractError("refused", "Use the entry card.");
       requirePairedPhone(user, phoneMay, "enter a secret");
     };
-    // The person's own list in Settings: from an app's window, never a phone (the methods' role).
+    // The person's own list in Settings: from an app's window or a paired phone.
     const own = async <T>(ctx: MethodContext, run: () => Promise<T>): Promise<T> => {
-      if (requireUser(ctx, "manage saved secrets").client !== "app") throw new ContractError("refused", "Open Settings in MOSS.");
+      const user = requireUser(ctx, "manage saved secrets");
+      if (user.client !== "app" && user.client !== "ios" && user.client !== "android") throw new ContractError("refused", "Open Settings in MOSS.");
+      requirePairedPhone(user, phoneMay, "manage saved secrets");
       try { return await run(); } catch { throw new ContractError("failed", "The saved secrets couldn't be read or changed."); }
     };
     return {

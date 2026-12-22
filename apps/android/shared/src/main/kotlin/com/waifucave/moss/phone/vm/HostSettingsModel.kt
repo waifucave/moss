@@ -1,0 +1,210 @@
+package com.waifucave.moss.phone.vm
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
+/**
+ * Settings' own pages of the paired environment (plugins, tools, private files, saved secrets, providers with no key, devices): what the
+ * engine holds now, one change at a time per row, and the line a change left. No typed key or secret is ever kept here.
+ */
+class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
+    /** The first read has ended: until then the tabs aren't drawn, so the list never moves under a finger. */
+    var checked by mutableStateOf(false); private set
+    /** The environment serves these pages to a phone. An older one keeps the settings list's own tabs. */
+    var offered by mutableStateOf(false); private set
+    var plugins by mutableStateOf(emptyList<HostPlugin>()); private set
+    var devices by mutableStateOf(emptyList<HostDevice>()); private set
+    var rules by mutableStateOf(emptyList<ReadRule>()); private set
+    var muted by mutableStateOf<List<String>?>(null); private set
+    var tools by mutableStateOf<List<HostToolGroup>?>(null); private set
+    var secrets by mutableStateOf<List<SavedSecret>?>(null); private set
+    var providers by mutableStateOf<List<KeylessProvider>?>(null); private set
+    private var bots by mutableStateOf(emptyMap<String, String>())
+    var busy by mutableStateOf(emptySet<String>()); private set
+    var notes by mutableStateOf(emptyMap<String, String>()); private set
+    /** The engine's card for the last change, until it is answered. */
+    var raisedCard by mutableStateOf<String?>(null); private set
+
+    /** Moves when the host changes: an answer of the one before is let go. */
+    private var turn = 0
+
+    fun reset() {
+        turn++
+        checked = false; offered = false
+        plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap()
+        muted = null; tools = null; secrets = null; providers = null
+        busy = emptySet(); notes = emptyMap(); raisedCard = null
+    }
+
+    // Reading
+
+    /** What the first page needs, and every page that was opened, read again. */
+    suspend fun refresh() {
+        val mine = turn
+        try {
+            val read = coroutineScope {
+                val list = async { client.host(HostCalls.plugins) }
+                val paired = async { client.host(HostCalls.devices) }
+                val kept = async { client.host(HostCalls.reads) }
+                Triple(list.await(), paired.await(), kept.await())
+            }
+            if (mine != turn) return
+            plugins = read.first; devices = read.second; rules = read.third
+            offered = true
+        } catch (e: CancellationException) { throw e
+        } catch (_: HostSettingsNotOffered) { if (mine == turn) offered = false
+        } catch (_: Exception) { /* Offline or reconnecting: the last read stays. */ }
+        if (mine != turn) return
+        checked = true
+        if (!offered) return
+        if (muted != null) loadMuted()
+        if (tools != null) loadTools()
+        if (secrets != null) loadSecrets()
+        if (providers != null) loadProviders()
+    }
+
+    private suspend fun <T> read(request: HostRequest<T>, keep: (T) -> Unit) {
+        val mine = turn
+        val answer = try { client.host(request) } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        if (mine == turn) keep(answer)
+    }
+    suspend fun loadMuted() = read(HostCalls.muted) { muted = it }
+    suspend fun loadTools() {
+        read(HostCalls.tools) { tools = it }
+        // A kept rule names its bot by its id; MOSS shows the bot's name.
+        if (app == PhoneApp.moss) try { bots = client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+    }
+    suspend fun loadSecrets() { if (app == PhoneApp.moss) read(HostCalls.secrets) { secrets = it } }
+
+    /** Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time. */
+    suspend fun loadProviders() {
+        val mine = turn
+        val found = plugins.filter { it.enabled }.chunked(8).flatMap { some ->
+            coroutineScope {
+                some.map { p ->
+                    async {
+                        val signIns = try { client.host(HostCalls.signIns(p.id)) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name) }
+                    }
+                }.awaitAll().flatten()
+            }
+        }
+        if (mine == turn) providers = found.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
+    }
+
+    fun botName(id: String) = bots[id] ?: id.substringAfterLast('/').replaceFirstChar { it.uppercase() }
+
+    // Changing
+
+    /** One change of a row: refused in the engine's words, or a plain line; a change that waits for its card says so. */
+    private suspend fun change(row: String, what: String, work: suspend () -> HostOutcome): Boolean {
+        if (row in busy) return false
+        val mine = turn
+        busy = busy + row
+        notes = notes - row
+        try {
+            val outcome = work()
+            if (mine != turn) return false
+            if (outcome is HostOutcome.Card) { notes = notes + (row to CARD_NOTE); raisedCard = outcome.id }
+            return true
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: "$what wasn't changed. Try again."))
+            return false
+        } finally { if (mine == turn) busy = busy - row }
+    }
+
+    suspend fun setPlugin(plugin: HostPlugin, enabled: Boolean) {
+        if (plugin.enabled == enabled) return
+        val row = "plugin:${plugin.id}"
+        if (change(row, plugin.name) { client.host(HostCalls.setPlugin(plugin.id, enabled)) } && row !in notes)
+            plugins = plugins.map { if (it.id == plugin.id) it.copy(enabled = enabled, state = if (enabled) HostPlugin.State.running else HostPlugin.State.off) else it }
+        read(HostCalls.plugins) { plugins = it }
+    }
+    suspend fun setMuted(plugin: HostPlugin, mute: Boolean) {
+        change("mute:${plugin.id}", "Notifications") {
+            client.host(HostCalls.setMuted(plugin.id, mute)).also { muted = muted.orEmpty() - plugin.id + if (mute) listOf(plugin.id) else emptyList() }
+        }
+    }
+    /** The engine asks on its own card; nothing goes before the person's answer there. */
+    suspend fun remove(plugin: HostPlugin) {
+        val row = "remove:${plugin.id}"
+        if (change(row, plugin.name) { client.host(HostCalls.removePlugin(plugin.id)) } && row !in notes) refresh()
+    }
+    internal suspend fun setField(entry: SettingsEntry, plugin: String, key: String, value: SettingValue) =
+        change(entry.id, entry.title) { client.host(HostCalls.setField(plugin, key, value)) }
+
+    private fun toolRow(server: String, tool: String?) = "tool:$server/${tool ?: "*"}"
+    fun toolNote(server: String, tool: String?) = notes[toolRow(server, tool)]
+    private fun editTools(server: String, tool: String?, edit: (HostTool) -> HostTool) {
+        tools = tools?.map { g -> if (g.server != server) g else g.copy(tools = g.tools.map { if (tool == null || it.name == tool) edit(it) else it }) }
+    }
+    suspend fun setTool(server: String, tool: String?, permission: ToolPermission) {
+        change(toolRow(server, tool), "The tool") { client.host(HostCalls.setTool(server, tool, permission)).also { editTools(server, tool) { it.copy(permission = permission, isNew = false) } } }
+        loadTools()
+    }
+    suspend fun setTool(server: String, tool: String?, availability: ToolAvailability) {
+        change(toolRow(server, tool), "The tool") { client.host(HostCalls.setTool(server, tool, availability)).also { editTools(server, tool) { it.copy(availability = availability) } } }
+        loadTools()
+    }
+    suspend fun takeBack(server: String, tool: String, bot: String) {
+        change(toolRow(server, tool), "The rule") { client.host(HostCalls.takeBack(server, tool, bot)).also { editTools(server, tool) { t -> t.copy(rules = t.rules.filter { it.bot != bot }) } } }
+        loadTools()
+    }
+
+    /** Whether the place was kept; the engine makes the rule of what was typed. */
+    suspend fun addPrivate(place: String): Boolean {
+        val typed = place.trim()
+        if (typed.isEmpty()) return false
+        val done = change("reads.add", "Private files") { rules = client.host(HostCalls.denyRead(typed)); HostOutcome.Applied }
+        if (!done) notes = notes + ("reads.add" to "Type a folder or file, like ~/Private.")
+        return done
+    }
+    suspend fun removePrivate(rule: ReadRule) {
+        change("reads:${rule.rule}", "Private files") { rules = client.host(HostCalls.allowRead(rule.rule)); HostOutcome.Applied }
+    }
+
+    /** Sends a typed secret once. Neither this model nor its line ever holds it. */
+    suspend fun saveSecret(name: String, purpose: String, value: String): Boolean {
+        val done = change("secret", "Saved secrets") { client.saveSecret(name, purpose, value); HostOutcome.Applied }
+        if (done) loadSecrets() else notes = notes + ("secret" to "The secret wasn't saved. Try again.")
+        return done
+    }
+    suspend fun removeSecret(name: String) = change("secret", "Saved secrets") { secrets = client.host(HostCalls.removeSecret(name)); HostOutcome.Applied }
+    /** Sends a provider's key once. */
+    suspend fun saveKey(provider: KeylessProvider, key: String): Boolean {
+        var taken = false
+        val done = change("key", provider.name) { taken = client.saveProviderKey(provider.plugin, provider.index, key); HostOutcome.Applied }
+        if (!done || !taken) { notes = notes + ("key" to "The key wasn't taken."); return false }
+        providers = providers?.filter { it.id != provider.id }
+        return true
+    }
+    fun clearNote(row: String) { notes = notes - row }
+    fun cardSettled() { raisedCard = null; notes = notes.filterValues { it != CARD_NOTE } }
+
+    suspend fun rename(device: HostDevice, name: String): Boolean {
+        val typed = name.trim()
+        if (typed.isEmpty() || typed == device.name) return false
+        val done = change("device:${device.id}", "The name") { client.host(HostCalls.renameDevice(device.id, typed)) }
+        read(HostCalls.devices) { devices = it }
+        return done
+    }
+    suspend fun makeMain(device: HostDevice) {
+        change("device:${device.id}", "The main environment") { client.host(HostCalls.makeMain(device.id)) }
+        read(HostCalls.devices) { devices = it }
+    }
+    /** The engine asks on its own card, as it does at the environment. */
+    suspend fun remove(device: HostDevice) {
+        change("device:${device.id}", device.name) { client.host(HostCalls.removeDevice(device.id)) }
+        read(HostCalls.devices) { devices = it }
+    }
+
+    companion object { const val CARD_NOTE = "Look for the card to confirm." }
+}

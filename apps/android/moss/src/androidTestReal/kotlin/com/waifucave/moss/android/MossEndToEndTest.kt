@@ -129,6 +129,25 @@ class MossEndToEndTest {
             duplicate.unpair()
             other.unpair()
 
+            // Settings' own pages of this environment, read and changed through the engine's phone doors.
+            val hostPages = com.waifucave.moss.phone.vm.HostSettingsModel(client, PhoneApp.moss)
+            hostPages.refresh()
+            assertTrue("the engine serves these pages to a paired phone", hostPages.offered)
+            assertTrue(hostPages.devices.any { it.isSelf })
+            val phone = hostPages.devices.first { it.kind == com.waifucave.moss.phone.model.HostDevice.Kind.Phone }
+            assertTrue(hostPages.rename(phone, "Renamed phone"))
+            assertTrue(hostPages.rename(hostPages.devices.first { it.id == phone.id && it.name == "Renamed phone" }, phone.name))
+            assertTrue(hostPages.addPrivate("~/Phone private"))
+            hostPages.removePrivate(hostPages.rules.first { it.place == "~/Phone private" })
+            assertTrue(hostPages.rules.none { it.place == "~/Phone private" })
+            hostPages.loadTools()
+            assertTrue(hostPages.tools != null)
+            assertTrue(hostPages.saveSecret("phone-row", "A row of this test", java.util.UUID.randomUUID().toString()))
+            assertTrue(hostPages.secrets.orEmpty().any { it.name == "phone-row" })
+            assertTrue(hostPages.removeSecret("phone-row"))
+            assertTrue(hostPages.secrets.orEmpty().none { it.name == "phone-row" })
+            Log.i(TAG, "settings read and changed")
+
             // The bots.
             val botId = Runner.json("/bot").getString("id")
             val list = BotsListModel(client, MemoryPinStore())

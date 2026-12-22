@@ -423,7 +423,7 @@ private fun CutText(s: String, limit: Int, open: Boolean, onOpen: () -> Unit, st
 
 /** The gathered list of cards, behind the bell: both apps share it. */
 @Composable
-fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit) {
+fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = null, onBack: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.run() }
@@ -447,7 +447,7 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit)
                     if (model.loadFailed) item {
                         UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.cardSurface(c).padding(14.dp))
                     }
-                    items(model.cards, key = { it.id }) { card -> // in arrival order: a new card comes in at the end
+                    items(model.cards.filter { only == null || it.id == only }, key = { it.id }) { card -> // in arrival order: a new card comes in at the end
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             GroupHeading(who(card), Modifier.padding(start = 6.dp))
                             CardView(card, card.id in model.answering, model.note(card),

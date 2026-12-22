@@ -399,6 +399,7 @@ fun MossApp(
                             MossDest.Settings -> SettingsScreen(
                                 model = settings,
                                 appName = "MOSS",
+                                cards = cards,
                                 onUnpaired = { applyHostChange(null, hostID, keepSettings = false) },
                                 onBack = { reopenSettings = false; stack.removeAt(stack.lastIndex) },
                                 onScreen = { stack.add(MossDest.Screen) },
@@ -726,6 +727,7 @@ fun MossCodeApp(
                                     CodeDest.Settings -> SettingsScreen(
                                         model = settings,
                                         appName = "MOSS Code", settingsFollowed = true,
+                                        cards = cards,
                                         onUnpaired = {
                                             bar.forgetAll()
                                             applyHostChange(null, hostID, keepSettings = false)

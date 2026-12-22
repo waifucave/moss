@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ fun SettingsScreen(
     sampleCode: String? = null,
     bot: Bot? = null,
     settingsFollowed: Boolean = false,
+    cards: CardsModel? = null,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -75,6 +77,28 @@ fun SettingsScreen(
         val returning = resumed && !wasInFront
         wasInFront = resumed
         if (returning) model.reloadSettings()
+    }
+
+    // Above the screens that stand in for this one, so coming back finds the page that was open.
+    var page by remember(model) { mutableStateOf<String?>(when { bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
+    var focus by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    /** The environment's own pages opened from a tab, the newest last. */
+    var opened by remember(model) { mutableStateOf(emptyList<HostPage>()) }
+    if (bot == null) LaunchedEffect(model, model.hostRevision) { if (model.hostRevision > 0 && !model.olderMoss) model.host.refresh() }
+
+    // The engine's card for a press here is shown over Settings, as on the desktop, until it is answered or put away.
+    val raised = model.host.raisedCard?.takeIf { id -> cards?.cards?.any { it.id == id } == true }
+    var setAside by remember { mutableStateOf<String?>(null) }
+    var waited by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(raised) {
+        if (raised == null && waited != null) model.cardSettled()
+        waited = raised
+    }
+    if (cards != null && raised != null && raised != setAside) {
+        BackHandler { setAside = raised }
+        NeedsYouScreen(cards, { model.computer?.name ?: "Your environment" }, only = raised) { setAside = raised }
+        return
     }
 
     val activeAddHost = addHostModel
@@ -111,24 +135,24 @@ fun SettingsScreen(
         }
     }
 
-    var page by remember(model) { mutableStateOf<String?>(when { bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
-    var focus by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    val sections = if (bot == null) model.appSections else model.botTabs(bot.id)
+    val sections = if (bot == null) model.tabs else model.botTabs(bot.id)
     val current = sections.firstOrNull { it.id == page }
     val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
         value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
     } else null
-    val back: () -> Unit = { if (bot != null || page == null) onBack() else { page = null; focus = null } }
+    // A page of the environment goes when the environment changes or its pages aren't offered any more.
+    val top = opened.lastOrNull()?.takeIf { model.hostHere }
+    val openPage: (HostPage) -> Unit = { opened = opened + it }
+    val back: () -> Unit = { if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
     BackHandler(enabled = page != null, onBack = back)
-    val scroll = key(page, query) { rememberScrollState() }
+    val scroll = key(page, query, top) { rememberScrollState() }
 
     Scaffold(
         containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { NameText(bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
+                title = { NameText(top?.title(model) ?: bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
                     RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
                 },
@@ -143,6 +167,12 @@ fun SettingsScreen(
                 .padding(pad)
                 .padding(bottom = 28.dp),
         ) {
+            if (top != null) {
+                HostPageBody(top, model, now, openPage, back = { n -> opened = opened.dropLast(n) }) { entry ->
+                    SettingEntryRow(model, entry.copy(title = entry.tabName()), null, onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
+                }
+                return@Column
+            }
             if (bot != null) {
                 val index = sections.indexOfFirst { it.id == page }.coerceAtLeast(0)
                 ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.grouped) {
@@ -158,11 +188,7 @@ fun SettingsScreen(
             }
             if (page == null && bot == null) {
                 val q = query.trim()
-                OutlinedTextField(query, { query = it }, singleLine = true,
-                    placeholder = { Text("Find a setting") }, shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.softButton, focusedContainerColor = c.softButton,
-                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = c.secondary),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("settings-search"))
+                SettingsSearch(query, "Find a setting", "settings-search") { query = it }
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
                 } else SettingsGroup {
@@ -301,12 +327,12 @@ fun SettingsScreen(
                     }
 
                     Spacer(Modifier.height(16.dp))
-                    SettingsGroup {
+                    if (model.tabsReady) SettingsGroup {
                         val q = query.trim()
                         sections.forEach { section ->
                             if (q.isEmpty()) {
                                 val only = section.entries.singleOrNull()
-                                val line = if (only == null) section.entries.joinToString(", ") { it.tabName() }
+                                val line = model.hostLine(section.id) ?: if (only == null) section.entries.joinToString(", ") { it.tabName() }
                                 else only.tabName() + ": " + when (only.knownKind) {
                                     SettingKind.secret -> if (only.set == true) "Set" else "Not set"
                                     SettingKind.choice -> model.displayTitle(only)
@@ -315,16 +341,25 @@ fun SettingsScreen(
                                 TabLink(section.id, section.title, line) { page = section.id }
                             } else section.entries.filter {
                                 section.title.contains(q, true) || it.title.contains(q, true) || it.help?.contains(q, true) == true
-                            }.forEach { entry ->
-                                TabLink(section.id, entry.tabName(), section.title) { focus = entry.id; page = section.id }
+                            }.filterNot { model.hostHere && it.id.startsWith("tools:") }.forEach { entry ->
+                                TabLink(section.id, entry.tabName(), section.title) {
+                                    focus = entry.id; page = section.id
+                                    if (section.id == "plugins") opened = listOf(HostPage.Plugin(entry.section.removePrefix("plugin:")))
+                                }
+                            }
+                            if (q.isNotEmpty() && model.hostHere) hostRows(model, section.id).filter { it.first.contains(q, true) || section.title.contains(q, true) }.forEach { (title, pages) ->
+                                TabLink(section.id, title, section.title) { page = section.id; focus = null; opened = pages }
                             }
                         }
                     }
                 }
             } else if (current != null) {
-                Spacer(Modifier.height(16.dp))
-                SettingsGroup {
-                    current.entries.forEachIndexed { idx, entry ->
+                val host = model.hostHere && bot == null
+                val entries = when { host && current.id == "plugins" -> emptyList(); host && current.id == "tools" -> current.entries.filterNot { it.id.startsWith("tools:") }; else -> current.entries }
+                if (host) HostTab(current.id, model, now, openPage)
+                if (host && current.id == "devices" && entries.isNotEmpty()) SettingsSectionHeader("Connections") else if (entries.isNotEmpty()) Spacer(Modifier.height(16.dp))
+                if (entries.isNotEmpty()) SettingsGroup {
+                    entries.forEachIndexed { idx, entry ->
                         key(entry.id) {
                             if (idx > 0) Spacer(Modifier.height(2.dp))
                             val request = remember { BringIntoViewRequester() }
@@ -339,6 +374,7 @@ fun SettingsScreen(
                     }
                 }
             }
+            if (page == "keys" && model.hostHere && bot == null) KeysTabMore(model, openPage)
             if (page == "") {
                 // Pairing
                 SettingsSectionHeader("This phone")
@@ -551,7 +587,7 @@ private fun HostRow(
 }
 
 @Composable
-private fun SettingEntryRow(
+internal fun SettingEntryRow(
     model: SettingsModel,
     entry: SettingsEntry,
     preview: Bot?,
@@ -579,19 +615,7 @@ private fun SettingEntryRow(
                 SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                     val checked = (entry.value as? SettingValue.Bool)?.value ?: false
                     if (editable) {
-                        Switch(
-                            checked = checked,
-                            onCheckedChange = { v -> scope.launch { model.setToggle(entry, v) } },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = c.onInverse,
-                                checkedTrackColor = c.inverse,
-                                checkedBorderColor = Color.Transparent,
-                                uncheckedThumbColor = c.secondary,
-                                uncheckedTrackColor = c.softButton,
-                                uncheckedBorderColor = c.stroke,
-                            ),
-                            modifier = Modifier.semantics { contentDescription = entry.title },
-                        )
+                        SettingsSwitch(checked, true, Modifier.semantics { contentDescription = entry.title }) { v -> scope.launch { model.setToggle(entry, v) } }
                     } else {
                         FadingText(
                             entry.value?.displayText ?: "Off",
@@ -934,7 +958,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
 }
 
 @Composable
-private fun CompactSettingField(
+internal fun CompactSettingField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -977,7 +1001,7 @@ private fun CompactSettingField(
 }
 
 @Composable
-private fun FadingMenuTrigger(
+internal fun FadingMenuTrigger(
     label: String,
     currentTitle: String,
     onClick: () -> Unit,
@@ -1125,18 +1149,18 @@ private fun SettingsChoicePickerScreen(
 }
 
 @Composable
-private fun SettingsSectionHeader(text: String) {
+internal fun SettingsSectionHeader(text: String, end: androidx.compose.ui.unit.Dp = 32.dp) {
     Text(
         text,
         style = MossType.footnote,
         fontWeight = FontWeight.Medium,
         color = MossTheme.colors.secondary,
-        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 22.dp, bottom = 6.dp).semantics { heading() },
+        modifier = Modifier.padding(start = 32.dp, end = end, top = 22.dp, bottom = 6.dp).semantics { heading() },
     )
 }
 
 @Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     Column(
         Modifier
@@ -1149,7 +1173,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun FadingDetailRow(label: String, value: String) {
+internal fun FadingDetailRow(label: String, value: String) {
     val c = MossTheme.colors
     val largeText = LocalDensity.current.fontScale >= 1.5f
     SettingsLabeledRow(label = label, largeText = largeText) {
@@ -1165,7 +1189,7 @@ private fun FadingDetailRow(label: String, value: String) {
 }
 
 @Composable
-private fun SettingsLabeledRow(
+internal fun SettingsLabeledRow(
     label: String,
     largeText: Boolean = LocalDensity.current.fontScale >= 1.5f,
     control: @Composable () -> Unit,
@@ -1192,7 +1216,39 @@ private fun SettingsLabeledRow(
 }
 
 private fun SettingsEntry.tabName() = if (section.startsWith("bot:"))
-    title.substringAfter(": ").replaceFirstChar { it.uppercase() } else title
+    title.substringAfter(": ").replaceFirstChar { it.uppercase() } else fieldWords(title)
+
+/** A field a plugin names by its key (`accountId`) reads "Account id". */
+internal fun fieldWords(title: String): String =
+    if (title.any { it.isWhitespace() } || title.firstOrNull() !in 'a'..'z') title
+    else title.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase().replaceFirstChar { it.uppercase() }
+
+/** The rows of the environment's own pages that a search finds, and the pages each opens. */
+private fun hostRows(model: SettingsModel, tab: String): List<Pair<String, List<HostPage>>> = when (tab) {
+    "keys" -> listOf("Add a provider" to listOf(HostPage.AddProvider)) + if (model.app == PhoneApp.moss) listOf("Saved secrets" to emptyList()) else emptyList()
+    "devices" -> model.host.devices.map { it.name to listOf(HostPage.Device(it.id)) } + listOf("Main environment" to emptyList(), "Rename" to emptyList())
+    "plugins" -> model.host.plugins.filter { !it.notYet }.map { it.name to listOf(HostPage.Plugin(it.id)) }
+    "tools" -> listOf("What each tool may do" to emptyList())
+    "privacy" -> listOf("Private files" to emptyList())
+    else -> emptyList()
+}
+
+@Composable
+internal fun SettingsSearch(query: String, words: String, tag: String, change: (String) -> Unit) {
+    val c = MossTheme.colors
+    OutlinedTextField(query, change, singleLine = true, placeholder = { Text(words) }, shape = RoundedCornerShape(24.dp),
+        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.softButton, focusedContainerColor = c.softButton,
+            unfocusedBorderColor = Color.Transparent, focusedBorderColor = c.secondary),
+        modifier = Modifier.fillMaxWidth().padding(16.dp).testTag(tag))
+}
+
+@Composable
+internal fun SettingsSwitch(on: Boolean, enabled: Boolean, modifier: Modifier, change: (Boolean) -> Unit) {
+    val c = MossTheme.colors
+    Switch(checked = on, onCheckedChange = change, enabled = enabled, modifier = modifier, colors = SwitchDefaults.colors(
+        checkedThumbColor = c.onInverse, checkedTrackColor = c.inverse, checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = c.secondary, uncheckedTrackColor = c.softButton, uncheckedBorderColor = c.stroke))
+}
 
 @Composable
 private fun TabLink(id: String, title: String, detail: String, open: () -> Unit) {
@@ -1201,6 +1257,8 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
         "" -> MossIcon.Phone.vector
         "account" -> MossIcon.Account.vector
         "keys" -> MossIcon.Key.vector
+        "models" -> MossIcon.Chip.vector
+        "privacy" -> MossIcon.DocumentLock.vector
         "devices" -> MossIcon.Devices.vector
         "appearance" -> MossIcon.Palette.vector
         "notifications" -> MossIcon.Bell.vector

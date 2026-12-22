@@ -276,7 +276,7 @@ describe("screen.permissions and screen.ask", () => {
     expect(allowedMethods("remote").has("secret.submit")).toBe(true);
     expect(allowedMethods("remote").has("phone.push")).toBe(true);
     expect(allowedMethods("remote").has("agent.finishProject")).toBe(true);
-    expect(allowedMethods("remote").size).toBe(79); // The prior 73, session.organize and session.files, the two private entry calls (secret.pending and secret.submit), phone.push and agent.finishProject.
+    expect(allowedMethods("remote").size).toBe(97); // The prior 79, and the eighteen Settings calls a paired phone makes (docs/phone-doors.md): plugins, notifications, tools, reads, saved secrets and a provider's key.
   });
 
   test("permissions reads and never asks; ask asks once and answers what macOS then says", async () => {

@@ -628,6 +628,8 @@ public enum SampleData {
                         id: "plugin:moss/notifications.sounds", section: "notifications", title: "Sounds",
                         apps: ["moss", "moss-code"], kind: "toggle", value: .bool(false),
                         belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "tools:moss/web", section: "tools", title: "Web", kind: "choice",
+                                  choices: ToolPermission.allCases.map { SettingChoice(value: .text($0.rawValue), title: $0.title) }, value: .null, belongs: .person, asOf: studioAt),
                     SettingsEntry(
                         id: "computer.level", section: "levels", title: "Studio's level",
                         help: "What bots and agents on this environment may do without asking you.",
@@ -642,6 +644,14 @@ public enum SampleData {
                             SettingChoice(value: .text("by-folder"), title: "By folder"),
                         ],
                         value: .text("attached"), belongs: .person, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "plugin:weather.units", section: "plugin:weather", title: "Units", kind: "choice",
+                                  choices: [SettingChoice(value: .text("metric"), title: "Metric"), SettingChoice(value: .text("imperial"), title: "Imperial")],
+                                  value: .text("metric"), belongs: .person, asOf: studioAt),
+                    SettingsEntry(id: "plugin:weather.homeTown", section: "plugin:weather", title: "homeTown", kind: "text", value: .text("Lisbon"), belongs: .person, asOf: studioAt),
+                    // It decides what the plugin reaches: the engine asks on its card.
+                    SettingsEntry(id: "plugin:weather.severeOnly", section: "plugin:weather", title: "Severe weather only", help: "Asks the weather service for warnings alone.",
+                                  kind: "toggle", value: .bool(false), belongs: .person, change: .no, asOf: studioAt),
+                    SettingsEntry(id: "plugin:moss/voice.speakReplies", section: "plugin:moss/voice", title: "Speak replies", kind: "toggle", value: .bool(false), belongs: .person, asOf: studioAt),
                     SettingsEntry(
                         id: "bot:alpha.name", section: "bot:alpha", title: "Alpha: name",
                         apps: ["moss"], kind: "text", value: .text("Alpha"),

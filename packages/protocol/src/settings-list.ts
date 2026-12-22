@@ -141,32 +141,32 @@ export const SETTINGS_LIST_METHODS = {
     doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
   }),
   secretSaved: defineMethod({
-    name: "secret.saved", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.object({}), result: SavedSecrets,
     doc: "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
   }),
   secretSave: defineMethod({
-    name: "secret.save", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "secret.save", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.strictObject({ name: SecretName, purpose: utf16(500, 1), value: utf16(8192, 1) }), result: SavedSecrets,
     doc: "The person adds or replaces a saved secret in Settings. The value goes to the credential store and never comes back.",
   }),
   secretRemove: defineMethod({
-    name: "secret.remove", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "secret.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.strictObject({ name: SecretName }), result: SavedSecrets,
     doc: "The person removes a saved secret in Settings.",
   }),
   readsList: defineMethod({
-    name: "reads.list", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "reads.list", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.object({}), result: ReadRules,
     doc: "The files bots and agents may not read, as the person's own `Read(...)` rules on this environment.",
   }),
   readsDeny: defineMethod({
-    name: "reads.deny", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "reads.deny", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.strictObject({ rule: utf16(2048, 1) }), result: ReadRules,
     doc: "Adds a place to that list: a folder or file by its path (`~/Private`), a pattern, or a `Read(...)` rule as written.",
   }),
   readsRemove: defineMethod({
-    name: "reads.remove", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "reads.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.strictObject({ rule: utf16(4096, 1) }), result: ReadRules,
     doc: "Takes one rule off that list, by its exact text.",
   }),
