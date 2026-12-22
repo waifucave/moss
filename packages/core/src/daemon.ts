@@ -37,6 +37,7 @@ import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore } from "./approvals/app-access";
+import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { outsideFolderVerdict } from "./approvals/outside-folders";
@@ -4025,18 +4026,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(uiSettingsMethods({ home: mossHome, emit: (event) => void mossServer?.coreEvent(event) })));
   // Which apps a bot or an agent may use here, and the person's mouse and keyboard (`opensky/access`, approvals/app-access.ts):
   // one card per app, the answers in this environment's own file and in Settings.
+  /** Tells a conversation here of an answer its call didn't wait for. */
+  const tellOfAccess = (session: string, text: string): void => {
+    const host = daemonParts?.bots?.host;
+    const view = host?.get(session);
+    // A routine's run is over by the time an answer comes, and nobody reads in it: the answer counts from its next run on.
+    if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
+    void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
+  };
   const appAccess = new AppAccess({
     store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
     now: () => Date.now(), standing: () => (process.platform === "darwin" ? [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER] : [APP_ACCESS_OWN_BROWSER]),
-    tell: (session, text) => {
-      const host = daemonParts?.bots?.host;
-      const view = host?.get(session);
-      // A routine's run is over by the time an answer comes, and nobody reads in it: the answer counts from its next run on.
-      if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
-      void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
-    },
+    tell: (session, text) => tellOfAccess(session, text),
     changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
   });
+  /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
+  let accessLink: AccessLink | undefined;
+  /** Whether a tool here asks the person itself, app by app, so its call needs no card of its own: it confirmed that, and it is held by
+   *  the plugin fence or its scripts have no modules. */
+  const asksPerAppHere = (mcp: PluginMcp, server: string, tool: string): boolean => {
+    const asks = mcp.asksPerApp(server, tool);
+    return asks !== undefined && (!asks.modules || pluginFenceAvailable());
+  };
   /** What a question's card calls an asker: a bot by its name (the broker writes it), a coding agent by its own. */
   const accessAgentName = (as: Caller, session: string): string | undefined => {
     if (as.kind === "peer") return `${as.bot === undefined ? "an agent" : "a bot"} on ${daemonParts?.node?.registry.byDevice(as.device)?.name ?? "another environment"}`;
@@ -4831,13 +4842,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // or stop at once.
     onTicksChanged: () => void mcp.refresh(),
     // What this computer lists of its per-computer servers, for lane J's node to serve to the others.
-    listing: () => mcp.listing(),
+    listing: () => mcp.listing().map((l) => {
+      const asks = l.tools.map((t) => t.name).filter((t) => asksPerAppHere(mcp, l.server, t));
+      return asks.length === 0 ? l : { ...l, asksPerApp: asks };
+    }),
     // The key this computer gives a plugin's server, for J's node to check a remote listing against.
     known: (plugin: string, name: string) => mcp.known(plugin, name),
     fields: (server: string, _session: string, tool: string) => mcp.fields(server, tool),
     call: mcp.call,
     // The person's Tools-tab choice here for another environment's call of a tool here (`run_tool`, a tool following an attach).
     setting: (tool: string) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
+    // OpenSky's `js` called from another environment: no card for the call, one for each app, shown where the conversation is. An older
+    // MOSS there doesn't show them, so its call keeps its card.
+    perApp: ({ tool, device, session, level }: { tool: string; device: string; session: string; level: Level }) => {
+      const at = parseMcpToolName(tool);
+      if (at === null || accessLink?.with(device) !== true || !asksPerAppHere(mcp, at.server, at.tool)) return false;
+      appAccess.judged(peerSession(device, session), level);
+      return true;
+    },
     scratch: (session: string) => {
       const bots = daemonParts?.bots?.bots;
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
@@ -5354,6 +5376,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         answer: async (question, { as, session, icon }) => {
           const q = AccessQuestion.safeParse(question);
           if (!q.success) return "cancel";
+          if (as.kind === "peer" && accessLink?.with(as.device) === true) {
+            const there = await accessLink.asker(as.device, session);
+            return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
+          }
           const bot = as.kind === "session" ? as.bot : undefined;
           const agent = accessAgentName(as, session);
           return appAccess.ask(q.data, {
@@ -5453,8 +5479,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Archived or removed lets the bot go: its kept shell grants, its waiting command cards and its socket disk go. One
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
-          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); }
-          if (e.type === "session_removed") { waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); }
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); accessLink?.botGone(e.id); }
+          if (e.type === "session_removed") { waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -5462,10 +5488,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         endGrantsWhenSessionStops(side.host, editFolderGrants);
         const offEnded = side.host.watch((view) => {
           // An app allowed once is over with the turn that used it.
-          if (view.status === "idle") appAccess.turnEnded(view.id);
+          if (view.status === "idle") { appAccess.turnEnded(view.id); accessLink?.turnEnded(view.id); }
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
           appAccess.sessionEnded(view.id);
+          accessLink?.sessionEnded(view.id);
           void pluginHost?.preview?.ended(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
@@ -5857,18 +5884,25 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const row = pluginMcp?.toolListing().find(s => command.startsWith(`mcp__${s.server}__`));
             return row?.tools.find(t => command === `mcp__${row.server}__${t.name}`)?.title;
           },
-          // OpenSky's `js` asks the person itself, app by app, so it needs no card of its own: only a call that runs here, on a server
-          // that confirmed it asks, and either held by the plugin fence or with no modules in its scripts.
+          // OpenSky's `js` asks the person itself, app by app, so it needs no card of its own, wherever it runs (`asksPerAppHere` there).
           askedPerApp: (ctx, tool, input, level) => {
             const at = parseMcpToolName(tool);
-            const asks = at === null ? undefined : mcp.asksPerApp(at.server, at.tool);
-            if (at === null || asks === undefined || (asks.modules && !pluginFenceAvailable())) return false;
+            if (at === null) return false;
             const here = main.self;
-            const attached = attachments.get(ctx.sessionId);
-            if (attached !== undefined && attached !== here && node?.registry.byDevice(attached)?.name !== here) return false;
+            const nameOf = (c: string) => node?.registry.byDevice(c)?.name ?? node?.registry.get(c)?.name ?? c;
+            const attached = attachments.isAttached(ctx.sessionId) || shellModeOf(side()?.host.get(ctx.sessionId)?.shellMode) === "attached";
             const field = mcp.fields(at.server, at.tool).computer;
             const named = field === undefined ? undefined : input[field];
-            if (typeof named === "string" ? (node?.registry.get(named)?.name ?? named) !== here : mcp.placement(at.server, at.tool)?.computers[0] !== here) return false;
+            const on = callRunsOn({
+              self: here, ...(attached ? { attached: { name: nameOf(attachments.get(ctx.sessionId) ?? here), follows: mcp.followsAttach(at.server, at.tool) } } : {}),
+              ...(typeof named === "string" ? { named: nameOf(named) } : {}), computers: mcp.placement(at.server, at.tool)?.computers ?? [],
+            });
+            if (on !== undefined && on !== here) {
+              // It runs elsewhere: judged there. No card here only when that environment asks app by app, and asks here.
+              const device = node?.registry.get(on)?.device;
+              return device !== undefined && accessLink?.with(device) === true && node?.mcpAsksPerApp(on, at.server, at.tool) === true;
+            }
+            if (on !== here || !asksPerAppHere(mcp, at.server, at.tool)) return false;
             appAccess.judged(ctx.sessionId, level);
             return true;
           },
@@ -6268,6 +6302,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopPresence?.();
     stopPresence = undefined;
     settingsListWire.linksDown();
+    accessLink?.close();
+    accessLink = undefined;
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
     // The synced plugin list stops before the plugins and the registry it reads close.
@@ -6675,6 +6711,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
+      // A question whether a bot may use an app, between the person's environments: asked where the bot's conversation is.
+      blocking("parts: app access over the links", () => {
+        accessLink?.close();
+        accessLink = new AccessLink({
+          transport: links.transport, access: appAccess, broker: () => daemonParts?.broker, tell: tellOfAccess, log: (line) => console.error(line),
+          mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
+          features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
+          nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
+          conversation: (session) => {
+            const view = daemonParts?.bots?.host.get(session);
+            if (view === undefined || view.status === "stopped" || view.status === "failed") return undefined;
+            const agent = accessAgentName({ kind: "session", sessionId: session, ...(view.bot === undefined ? {} : { bot: view.bot }) } as Caller, session);
+            return { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(agent === undefined ? {} : { agent }), waits: view.kind !== "bot" && view.kind !== "side-thread" };
+          },
+        });
+      });
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
       blocking("parts: screen doors wired", () => {

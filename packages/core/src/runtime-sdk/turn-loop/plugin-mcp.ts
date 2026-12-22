@@ -1564,6 +1564,13 @@ export class PluginMcp {
     return said === undefined ? undefined : { modules: said.modules !== false };
   }
 
+  /** Whether an attached session's call of that tool runs on the environment it is attached to (`BotMcpTool.followsAttach`). */
+  followsAttach(server: string, tool: string): boolean {
+    const key = this.#resolve(server, tool);
+    const l = key === undefined ? undefined : this.#listed.get(key);
+    return l !== undefined && this.#followsAttach(l.plugin);
+  }
+
   /** The calls that run on each server now, by session: whose question a server's own request is. */
   readonly #calling = new Map<string, Map<string, { as: Caller; n: number }>>();
   #calls(server: string, session: string, as: Caller): () => void {

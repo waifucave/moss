@@ -26,6 +26,9 @@ export const SETTINGS_LIST_FEATURE = "settings.list";
 export const LINK_FEATURE_SETTINGS = "settings-1";
 /** The link feature an engine names when it serves `settings.icon` over the link: an older one shows no icon. */
 export const LINK_FEATURE_SETTINGS_ICON = "settings-icon-1";
+/** The link feature an engine names when a question about an app here is asked where the bot's conversation is (`access.*`,
+ *  approvals/app-access-link.ts). With an older one on either end both keep the card they had. */
+export const LINK_FEATURE_APP_ACCESS = "app-access-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";

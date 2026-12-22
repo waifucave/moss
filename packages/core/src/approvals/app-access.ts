@@ -13,6 +13,8 @@
 // * **Waiting:** a bot's turn never waits on it (the bots' rule): the bot is told at once that the answer is still open,
 //   the card stays, and the answer reaches the bot as a message. A coding agent waits for `AGENT_WAIT_MS`, then the same.
 //   One card at most per conversation and app; an "always" or a "refuse" closes the other conversations' cards for that app.
+// * **A bot or an agent of another environment** is asked about where its conversation is (`AccessThere`, app-access-link.ts): the
+//   card shows there and names this environment, and the answer is kept here, where the app is.
 // * **The file** (`<home>/rules/app-access.json`) lies in the fenced set beside the saved rules, so no bot writes itself an
 //   answer. It is this environment's own and never travels. One that can't be read counts as no answers: every app asks.
 import { createHash, randomBytes } from "node:crypto";
@@ -74,6 +76,18 @@ export interface AccessAsker {
   waits: boolean;
   /** Asks the asking server for the app's icon, a PNG in base64. */
   icon?: () => Promise<string | null>;
+  /** Its conversation is on another environment: the card shows there. */
+  there?: AccessThere;
+}
+
+/** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
+ *  stays one card), so a conversation whose MOSS restarted has its card back. */
+export interface AccessThere {
+  /** Shows the card; rejects when that environment can't. */
+  ask(q: { ask: string; kind: AccessKind; id: string; name: string; note: boolean }): Promise<void>;
+  /** The question was settled here without its card: by an answer that counts for others, in Settings, or with the conversation's end.
+   *  `tell`: the conversation went on without the answer, and hears it now. */
+  close(ask: string, how: Choice | "cancel", tell: boolean): void;
 }
 
 /** One row of the list in Settings. */
@@ -194,7 +208,11 @@ function shownName(name: string, id: string): string {
   return one.length > 80 ? `${one.slice(0, 79)}…` : one;
 }
 
-const cardName = (id: string, name: string): string => OWN_NAMES[id]?.card ?? shownName(name, id);
+/** What a card and a message call it: the app by its name, the two that are no app in the engine's own words. */
+export const cardName = (id: string, name: string): string => OWN_NAMES[id]?.card ?? shownName(name, id);
+
+/** The same, to the one who asked: what is the person's isn't "your". */
+export const toldName = (id: string, name: string): string => cardName(id, name).replace(/^your /, "their ");
 
 /** What the conversation is told when the answer comes after its call went on without it. */
 export function lateAnswerText(name: string, allowed: boolean, answer: "always" | "session" | "once" | "refuse", bot = false): string {
@@ -202,14 +220,21 @@ export function lateAnswerText(name: string, allowed: boolean, answer: "always" 
   return `The person lets you use ${name}${answer === "once" ? " this once" : answer === "session" ? (bot ? " until MOSS restarts" : " in this session") : ""}. Go on with what you needed it for.`;
 }
 
-type Choice = "always" | "session" | "once" | "refuse";
-const CHOICES: readonly Choice[] = ["always", "session", "once", "refuse"];
+export type AccessChoice = "always" | "session" | "once" | "refuse";
+type Choice = AccessChoice;
+export const ACCESS_CHOICES: readonly AccessChoice[] = ["always", "session", "once", "refuse"];
+
+/** What the person pressed on such a card, or `undefined` when it ended unanswered. */
+export function accessChoiceOf(d: ApprovalDecision): AccessChoice | undefined {
+  const choice = d.by === "card" ? ACCESS_CHOICES.find((c) => c === d.optionId) : undefined;
+  return choice === undefined || (choice !== "refuse") !== d.allowed ? undefined : choice;
+}
 
 /** A card's options: the first in view, the rest behind "More options". Each says what it does for the one who asks: a coding session
  *  ends, a bot's chat doesn't. */
-export const accessOptions = (bot: boolean): NonNullable<MossApprovalRequest["options"]> => [
+export const accessOptions = (bot: boolean, elsewhere = false): NonNullable<MossApprovalRequest["options"]> => [
   { id: "always", kind: "approve", label: "Always allow" },
-  { id: "session", kind: "approve", label: bot ? "Allow until MOSS restarts" : "Allow this session", more: true },
+  { id: "session", kind: "approve", label: bot ? `Allow until MOSS restarts${elsewhere ? " there" : ""}` : "Allow this session", more: true },
   { id: "once", kind: "approve", label: "Allow once", more: true },
   { id: "refuse", kind: "deny", label: "Refuse", more: true },
 ];
@@ -217,7 +242,27 @@ export const accessOptions = (bot: boolean): NonNullable<MossApprovalRequest["op
 /** Whose a "session" answer is: the bot's, wherever it works, or the one coding session's. */
 const holderOf = (who: { session: string; bot?: string }): string => (who.bot === undefined ? `session:${who.session}` : `bot:${who.bot}`);
 
+/** The card, raised on the environment of the conversation that asks. `on`: the app's environment, when that is another one. */
+export function accessRequest(
+  q: { kind: AccessKind; id: string; name: string; note: boolean },
+  who: { session: string; bot?: string; agent?: string; waits: boolean },
+  computer: string, on?: string,
+): MossApprovalRequest {
+  return {
+    kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer],
+    effect: "screen", cardAlways: true,
+    access: { kind: q.kind, row: accessRowId(q.id), name: cardName(q.id, q.name), ...(who.agent === undefined ? {} : { who: who.agent }), ...(on === undefined ? {} : { on }) },
+    fields: { ...(q.note ? { reason: { type: "text", text: RUNS_COMMANDS_NOTE } } : {}), computer: { type: "text", text: plainOf(computer) } },
+    options: accessOptions(who.bot !== undefined, on !== undefined),
+    words: { always: on === undefined ? ALWAYS_REACH_LINE : `${ALWAYS_REACH_LINE.slice(0, -1)} on ${on}.` },
+  };
+}
+
 interface Open {
+  /** Its name between two environments. */
+  ask: string;
+  there?: AccessThere;
+  kind: AccessKind;
   session: string;
   bot?: string;
   id: string;
@@ -317,15 +362,23 @@ export class AppAccess {
     if (known !== undefined) return known;
     const key = `${who.session}\u0000${q.id}`;
     let open = this.#open.get(key);
+    const fresh = open === undefined;
     if (open === undefined) {
-      open = { session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), id: q.id, name: q.name, waiting: new Set(), tell: false };
+      open = {
+        ask: randomBytes(12).toString("hex"), ...(who.there === undefined ? {} : { there: who.there }), kind: q.kind,
+        session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), id: q.id, name: q.name, waiting: new Set(), tell: false,
+      };
       this.#open.set(key, open);
       await this.#loadIcon(q, who);
       // Answered in Settings, or the conversation gone, while the icon was read.
       if (this.#open.get(key) !== open) return this.#known(who, q.id) ?? "cancel";
-      if (!this.#raise(key, open, q, who)) { this.#open.delete(key); return "cancel"; }
-      // The broker may have settled it at once (it is stopping).
+    }
+    if (open.there !== undefined || fresh) {
+      const shown = open.there === undefined ? this.#raise(key, open, q, who)
+        : await open.there.ask({ ask: open.ask, kind: q.kind, id: q.id, name: q.name, note: q.note !== undefined }).then(() => true, () => false);
+      // Settled while it was being shown, or at once (a broker that is stopping).
       if (this.#open.get(key) !== open) return this.#known(who, q.id) ?? "cancel";
+      if (!shown) { this.#open.delete(key); return "cancel"; }
     }
     if (!who.waits) { open.tell = true; return "cancel"; }
     return this.#wait(open);
@@ -351,32 +404,43 @@ export class AppAccess {
   #raise(key: string, open: Open, q: AccessQuestion, who: AccessAsker): boolean {
     const broker = this.#o.broker();
     if (broker === undefined) return false;
-    const computer = this.#o.computer();
-    const req: MossApprovalRequest = {
-      kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer],
-      effect: "screen", cardAlways: true,
-      access: { kind: q.kind, row: accessRowId(q.id), name: cardName(q.id, q.name), ...(who.agent === undefined ? {} : { who: who.agent }) },
-      fields: { ...(q.note === undefined ? {} : { reason: { type: "text", text: RUNS_COMMANDS_NOTE } }), computer: { type: "text", text: plainOf(computer) } },
-      options: accessOptions(who.bot !== undefined),
-      words: { always: ALWAYS_REACH_LINE },
-    };
-    const cardId = broker.raiseHeld(req, (d) => this.#settled(key, open, q, d));
+    const req = accessRequest({ kind: q.kind, id: q.id, name: q.name, note: q.note !== undefined }, who, this.#o.computer());
+    const cardId = broker.raiseHeld(req, (d) => this.#settled(key, open, accessChoiceOf(d)));
     if (cardId === undefined) return false;
     open.cardId = cardId;
     return true;
   }
 
-  #settled(key: string, open: Open, q: AccessQuestion, d: ApprovalDecision): void {
+  #settled(key: string, open: Open, choice: Choice | undefined): void {
     if (this.#open.get(key) !== open) return;
-    const choice = d.by === "card" ? CHOICES.find((c) => c === d.optionId) : undefined;
-    if (choice === undefined || (choice !== "refuse") !== d.allowed) { this.#finish(key, open, "cancel"); return; }
-    this.#keep({ id: q.id, kind: q.kind, name: q.name, answer: choice === "always" || choice === "refuse" ? choice : "ask", at: this.#o.now() });
-    if (choice === "session") this.#of(this.#session, holderOf(open), () => new Set<string>()).add(q.id);
-    if (choice === "once") this.#of(this.#once, open.session, () => new Map<string, boolean>()).set(q.id, false);
+    if (choice === undefined) { this.#finish(key, open, "cancel"); return; }
+    const { id } = open;
+    this.#keep({ id, kind: open.kind, name: open.name, answer: choice === "always" || choice === "refuse" ? choice : "ask", at: this.#o.now() });
+    if (choice === "session") this.#of(this.#session, holderOf(open), () => new Set<string>()).add(id);
+    if (choice === "once") this.#of(this.#once, open.session, () => new Map<string, boolean>()).set(id, false);
     this.#finish(key, open, choice);
-    if (choice === "refuse") this.#dropGrants(q.id);
-    if (choice === "always" || choice === "refuse") this.#closeOthers(q.id, choice);
-    if (choice === "session") this.#closeOthers(q.id, choice, holderOf(open));
+    if (choice === "refuse") this.#dropGrants(id);
+    if (choice === "always" || choice === "refuse") this.#closeOthers(id, choice);
+    if (choice === "session") this.#closeOthers(id, choice, holderOf(open));
+  }
+
+  /** The person's answer on the card another environment showed (`AccessThere`): taken only for a question still open for that
+   *  conversation, and kept before anyone is told. `tell`: the conversation went on without it. */
+  answered(session: string, ask: string, choice: Choice): { open: boolean; tell: boolean } {
+    const found = [...this.#open].find(([, o]) => o.ask === ask && o.session === session && o.there !== undefined);
+    if (found === undefined) return { open: false, tell: false };
+    const [key, open] = found;
+    const tell = open.tell;
+    // Its own environment tells its conversation, with this answer.
+    delete open.there;
+    open.tell = false;
+    this.#settled(key, open, choice);
+    return { open: true, tell };
+  }
+
+  /** The card another environment showed ended unanswered (its session or its MOSS is gone). */
+  dropped(session: string, ask: string): void {
+    this.#withdraw((open) => open.ask === ask && open.session === session);
   }
 
   /** Ends an open question: its waiting calls hear the answer, and a conversation that went on without it is told. */
@@ -385,8 +449,9 @@ export class AppAccess {
     const a: AccessAnswer = how === "cancel" ? "cancel" : how === "refuse" ? "decline" : "accept";
     if (how === "once" && open.waiting.size > 0) this.#once.get(open.session)?.set(open.id, true);
     for (const w of [...open.waiting]) w(a);
+    if (open.there !== undefined) { open.there.close(open.ask, how, how !== "cancel" && open.tell); return; }
     if (how === "cancel" || !open.tell) return;
-    try { this.#o.tell?.(open.session, lateAnswerText(cardName(open.id, open.name), how !== "refuse", how, open.bot !== undefined)); } catch (err) { this.#o.log?.(`[app access] ${open.session} couldn't be told of an answer: ${err instanceof Error ? err.message : String(err)}`); }
+    try { this.#o.tell?.(open.session, lateAnswerText(toldName(open.id, open.name), how !== "refuse", how, open.bot !== undefined)); } catch (err) { this.#o.log?.(`[app access] ${open.session} couldn't be told of an answer: ${err instanceof Error ? err.message : String(err)}`); }
   }
 
   /** An answer that counts for others settles their cards open for the same app: every conversation's, or one bot's (`holder`). */
@@ -431,12 +496,13 @@ export class AppAccess {
   }
 
   /** A conversation's turn ended: what was allowed once and used is over. An answer that came after its call went on waits for the
-   *  turn it starts. */
-  turnEnded(session: string): void {
+   *  turn it starts: true while one does. */
+  turnEnded(session: string): boolean {
     const once = this.#once.get(session);
-    if (once === undefined) return;
+    if (once === undefined) return false;
     for (const [id, used] of [...once]) if (used) once.delete(id);
     if (once.size === 0) this.#once.delete(session);
+    return once.size > 0;
   }
 
   /** A conversation is over (stopped, deleted): its own answers go, and its open cards with them. */
