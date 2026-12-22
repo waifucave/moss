@@ -193,7 +193,7 @@ export type ScreenControlClip = z.infer<typeof ScreenControlClip>;
 /** One event, computer to viewer, a line of the control stream. */
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
-  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture, base64 PNG. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }) }),
+  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture at the pointer's own size, base64 PNG: one pixel is one point of the display, and the hot spot is in points. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }), /** The same picture with `scale` pixels a point, for a sharp display. */ sharp: z.object({ png: z.string().max(2 * 1024 * 1024), scale: z.number().finite().gt(1).max(8) }).optional() }),
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 

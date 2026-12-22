@@ -99,6 +99,11 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+function sharpOf(v: unknown): { sharp?: { png: string; scale: number } } {
+  const s = v as Record<string, unknown> | undefined | null;
+  return s !== undefined && s !== null && typeof s.png === "string" && s.png.length > 0 && s.png.length <= 2 * 1024 * 1024 && num(s.scale) && s.scale > 1 && s.scale <= 8 ? { sharp: { png: s.png, scale: s.scale } } : {};
+}
+
 /** A cursor event as the protocol's `ScreenControlEvent` says it, or undefined for anything else. */
 function controlEvent(v: unknown): ScreenControlEvent | undefined {
   const e = v as Record<string, unknown> | undefined;
@@ -107,7 +112,7 @@ function controlEvent(v: unknown): ScreenControlEvent | undefined {
   if (e.ev === "cursorShape") {
     const h = e.hotspot as Record<string, unknown> | undefined;
     return typeof e.png === "string" && e.png.length <= 2 * 1024 * 1024 && h !== undefined && h !== null && num(h.x) && num(h.y)
-      ? { ev: "cursorShape", shapeId: e.shapeId, png: e.png, hotspot: { x: h.x, y: h.y } }
+      ? { ev: "cursorShape", shapeId: e.shapeId, png: e.png, hotspot: { x: h.x, y: h.y }, ...sharpOf(e.sharp) }
       : undefined;
   }
   return undefined;

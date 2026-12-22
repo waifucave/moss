@@ -203,6 +203,18 @@ pub struct CursorShape {
     /// Base64 of a PNG.
     pub png: String,
     pub hotspot: Hotspot,
+    /// The same picture with more pixels to a point, for a sharp display.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub sharp: Option<SharpShape>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharpShape {
+    /// Base64 of a PNG.
+    pub png: String,
+    /// Its pixels to a point.
+    pub scale: f64,
 }
 
 /// Once a second while a stream runs.
@@ -392,7 +404,7 @@ mod tests {
     fn cursor_names() {
         let c = Event::Cursor(Cursor { x: 1.5, y: 2.0, shape_id: "arrow".into() });
         assert_eq!(as_json(&c), json!({"ev": "cursor", "x": 1.5, "y": 2.0, "shapeId": "arrow"}));
-        let s = Event::CursorShape(CursorShape { shape_id: "arrow".into(), png: "AAAA".into(), hotspot: Hotspot { x: 1.0, y: 2.0 } });
+        let s = Event::CursorShape(CursorShape { shape_id: "arrow".into(), png: "AAAA".into(), hotspot: Hotspot { x: 1.0, y: 2.0 }, sharp: None });
         assert_eq!(as_json(&s), json!({"ev": "cursorShape", "shapeId": "arrow", "png": "AAAA", "hotspot": {"x": 1.0, "y": 2.0}}));
     }
 

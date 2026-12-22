@@ -128,7 +128,7 @@ final class Helper: @unchecked Sendable {
         case "clipboardRead":
             // macOS may ask the person first, and the call waits for the answer.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
-                if let c = clipboard.readOnce(asking: { send(event: Clipboard.event(.none("asking"))) }) { send(event: Clipboard.event(c)) }
+                if let c = clipboard.readOnce(slow: { [self] in send(event: Clipboard.event(.none("asking"))) }) { send(event: Clipboard.event(c)) }
             }
         case "input":
             if let err = injector.handle(m) { send(event: ["ev": "error", "message": err]) }
@@ -559,8 +559,9 @@ final class Helper: @unchecked Sendable {
             autoreleasepool {
                 let r = self.cursors.poll()
                 if let s = r.newShape {
-                    self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.png).base64EncodedString(),
-                                      "hotspot": ["x": s.hotspotX, "y": s.hotspotY]])
+                    self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.picture.png).base64EncodedString(),
+                                      "hotspot": ["x": s.picture.hotspotX, "y": s.picture.hotspotY],
+                                      "sharp": ["png": Data(s.picture.sharp).base64EncodedString(), "scale": CursorPicture.sharpScale] as [String: Any]])
                 }
                 self.ticks += 1
                 if self.ticks % 5 == 0, self.watched(), self.clipboard.changed() { self.send(event: ["ev": "clipboardChanged"]) }

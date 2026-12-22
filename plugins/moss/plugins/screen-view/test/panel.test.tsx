@@ -118,6 +118,24 @@ describe("the screen panel", () => {
     ]);
   });
 
+  test("in control the bar says so, and Only watch goes back without ending the session, letting go of what is held", async () => {
+    const r = rig();
+    const view = await watching(r);
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
+    await sleep(30);
+    expect(view.container.querySelector("[data-screen-control]")).toBeNull();
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
+    expect(view.container.querySelector("[data-screen-control]")!.textContent).toBe("You're in control");
+    const keys = view.container.querySelector("[data-screen-keys]")!;
+    await act(async () => { fireEvent.keyDown(keys, { code: "KeyA", key: "a" }); });
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-give-back]")!); });
+    await sleep();
+    expect(inputs(r.written).filter((i) => i.kind === "keyDown" || i.kind === "keyUp").map((i) => i.kind)).toEqual(["keyDown", "keyUp"]);
+    expect(view.container.querySelector("[data-screen-control]")).toBeNull();
+    expect(view.container.querySelector("[data-screen-take]")).toBeTruthy();
+    expect(r.core.calls.filter(c => c.method === "screen.remote.stop")).toHaveLength(0);
+  });
+
   test("a relayed session says so in the protocol's words and shows stills, never a wait for video", async () => {
     const r = rig({ relayed: true, mode: "stills", window: 1 });
     const view = await watching(r);

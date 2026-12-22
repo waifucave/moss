@@ -309,6 +309,7 @@ export const GRANTS_REREAD_MS = 2000;
 export const GRANTS_KEPT_MS = 5 * 60_000;
 /** A clipboard that changes this soon after a viewer's press is taken for what the person copied by it. */
 const COPIED_WITHIN_MS = 3_000;
+const CLIP_ECHO_MS = 5_000;
 
 /** What waits its turn to the helper: an input, or something pasted, which must be on the clipboard before the paste keys come. */
 type HeldInput = ScreenInput | { kind: "clip"; clip: Clip };
@@ -348,6 +349,8 @@ export class ScreenHost {
   /** Whom the clipboard is being read for. */
   private clipFor: { v: Viewer; c: Control } | undefined;
   private clipId = 0;
+  /** What last went over, either way, and when: the same coming back at once is an echo (Apple's clipboard shared between his Macs), not a new copy. */
+  private clipLast: { data: string; at: number } | undefined;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -954,7 +957,7 @@ export class ScreenHost {
         if (typeof ev.x === "number" && typeof ev.y === "number" && typeof ev.shapeId === "string") this.onCursor({ x: ev.x, y: ev.y, shapeId: ev.shapeId });
         return;
       case "cursorShape": {
-        const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot });
+        const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot, sharp: ev.sharp });
         if (shape.success && shape.data.ev === "cursorShape") this.onShape(shape.data);
         return;
       }
@@ -981,7 +984,7 @@ export class ScreenHost {
       }
       case "clipboard": {
         const of = this.clipFor;
-        // The question stands on the screen he sees; what he copied comes once he allows it.
+        // A question of macOS's would stand on the screen he sees; what he copied comes once it can be read.
         if (ev.none === "asking") {
           if (of !== undefined && of.v.control === of.c) this.writeLine(of.c, JSON.stringify({ ev: "notice", text: CLIPBOARD_ASKED, brief: true } satisfies ScreenControlNotice));
           return;
@@ -994,6 +997,9 @@ export class ScreenHost {
           return;
         }
         const clip: Clip = { type: ev.type, data: ev.data };
+        const last = this.clipLast;
+        this.clipLast = { data: clip.data, at: this.now() };
+        if (last !== undefined && last.data === clip.data && this.now() - last.at < CLIP_ECHO_MS) return;
         const problem = clipProblem(clip.type, clipBytes(clip.data), of.v.relayed);
         if (problem !== undefined) { this.writeLine(of.c, JSON.stringify({ ev: "notice", text: problem, brief: true } satisfies ScreenControlNotice)); return; }
         this.opts.log?.(`watch ${of.v.id}: ${clip.type === "png" ? "a picture" : "text"} copied here, ${clipBytes(clip.data)} bytes`);
@@ -1506,6 +1512,7 @@ export class ScreenHost {
         return;
       case "clip":
         this.opts.log?.(`watch ${v.id}: ${input.clip.type === "png" ? "a picture" : "text"} pasted here, ${clipBytes(input.clip.data)} bytes`);
+        this.clipLast = { data: input.clip.data, at: this.now() };
         helper.send({ op: "clipboard", type: input.clip.type, data: input.clip.data });
         return;
     }

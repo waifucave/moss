@@ -43,22 +43,18 @@ public final class Clipboard: @unchecked Sendable {
         return ok
     }
 
-    /// Whether macOS will ask the person before it lets this program read (its rule for every program from 15.4 on, until they choose Allow for it).
-    public var asks: Bool {
-        guard #available(macOS 15.4, *) else { return false }
-        return [.default, .ask].contains(board.accessBehavior)
-    }
-
-    /// One reading at a time: while macOS's question stands, a further copy raises no second one. `asking` is called before a reading that waits for the
-    /// person; the answer is of what is there when they allow it.
-    public func readOnce(asking: () -> Void) -> Content? {
+    /// One reading at a time: while one waits, a further copy starts no second one. `slow` is called when a reading takes longer than it should, which it does
+    /// while macOS asks the person first; the answer is of what is there when it comes back.
+    public func readOnce(after seconds: Double = 0.7, slow: @escaping @Sendable () -> Void) -> Content? {
         lock.lock()
         let busy = reading
         reading = true
         lock.unlock()
         if busy { return nil }
         defer { lock.lock(); reading = false; lock.unlock() }
-        if asks { asking() }
+        let waits = DispatchWorkItem(block: slow)
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: waits)
+        defer { waits.cancel() }
         return read()
     }
     private var reading = false

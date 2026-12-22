@@ -380,6 +380,21 @@ describe("copy and paste while the person controls the other environment", () =>
     expect(app.events()).toEqual([]);
   });
 
+  test("the same coming back at once is an echo and isn't sent again", async () => {
+    const copied: Clip[] = [];
+    const s = setup({ clipboard: true, copy: async (c) => { copied.push(c); } });
+    const { app } = await watched(s);
+    await settle();
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clips" }), encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyDown", code: 8, flags: ["command"] }));
+    await settle();
+    for (const text of ["one", "one", "two", "one"]) {
+      s.helper.event({ ev: "clipboardChanged" });
+      s.helper.event({ ev: "clipboard", type: "text", data: b64(text) });
+      await settle();
+    }
+    expect(copied.map((c) => Buffer.from(c.data, "base64").toString())).toEqual(["one", "two", "one"]);
+  });
+
   test("a copy made at B itself, or while the person only watches, is not even read", async () => {
     const s = setup({ clipboard: true, copy: async () => { throw new Error("must not"); } });
     const { app } = await watched(s);
@@ -409,7 +424,7 @@ describe("copy and paste while the person controls the other environment", () =>
     expect([old.helper.ops("clipboard"), old.helper.ops("input").length]).toEqual([[], 1]);
   });
 
-  test("while macOS asks there, the person is told, and what he copied comes once he allows it", async () => {
+  test("while a copy takes its time there, the person is told once, and it comes when it can be read", async () => {
     const copied: Clip[] = [];
     const s = setup({ clipboard: true, copy: async (c) => { copied.push(c); } });
     const { app } = await watched(s);

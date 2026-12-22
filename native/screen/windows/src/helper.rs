@@ -460,7 +460,7 @@ impl Stream {
         }
         if let Some(shape) = up.shape {
             let id = format!("s{}", self.cap.shape_serial());
-            if let Some(ev) = shape_event(&id, &shape) {
+            if let Some(ev) = shape_event(&id, &shape, self.cap.monitor().scale) {
                 out.event(&Event::CursorShape(ev));
                 self.shape_id = id;
             }
@@ -622,9 +622,10 @@ impl Stream {
     }
 }
 
-fn shape_event(id: &str, shape: &CursorImage) -> Option<CursorShape> {
+/// Windows gives the pointer in pixels, already as large as the display's scale and the person's own setting make it.
+fn shape_event(id: &str, shape: &CursorImage, scale: f64) -> Option<CursorShape> {
     let img = Image::tight(shape.width, shape.height, PixelFormat::Bgra, &shape.bgra);
-    pictures::cursor_shape(id, &img, f64::from(shape.hot_x), f64::from(shape.hot_y)).ok()
+    pictures::cursor_shape(id, &img, f64::from(shape.hot_x), f64::from(shape.hot_y), scale).ok()
 }
 
 fn spawn_reader(tx: Sender<Msg>) {

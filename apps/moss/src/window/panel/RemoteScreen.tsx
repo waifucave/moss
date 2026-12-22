@@ -4,7 +4,7 @@
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, IN_CONTROL, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
@@ -182,7 +182,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
               {cursor?.shape !== undefined ? (
                 <img
                   alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} data-remote-cursor
-                  style={{ position: "absolute", pointerEvents: "none", left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transformOrigin: "0 0", transform: cursorTransform(box.current?.getBoundingClientRect().width, shown.display.width, cursor.shape.hotspot) }}
+                  style={{ position: "absolute", pointerEvents: "none", left: `${(cursor.x / shown.display.width) * 100}%`, top: `${(cursor.y / shown.display.height) * 100}%`, transformOrigin: "0 0", transform: cursorTransform(box.current?.getBoundingClientRect().width, shown.display.width, cursor.shape) }}
                 />
               ) : null}
               {state.phase === "waiting" ? <span className="screen__wait" data-remote-waiting>{state.stills ? "Waiting for the first picture…" : "Connecting…"}</span> : null}
@@ -213,6 +213,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
                 </span>
               )}
               {!controlling && state.phase !== "ended" ? <button type="button" className="text-button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>Take over</button> : null}
+              {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{IN_CONTROL}</span><button type="button" className="text-button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>Only watch</button></> : null}
               <button type="button" className="text-button" data-remote-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </div>
           </>

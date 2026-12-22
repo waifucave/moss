@@ -290,7 +290,17 @@ describe("the cursor", () => {
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 5, y: 6, shapeId: "ibeam" })));
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursorShape", shapeId: "ibeam", png: "AAAA", hotspot: { x: 3, y: 4 } })));
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 7, y: 8, shapeId: "ibeam" })));
-    expect(seen).toEqual([{ x: 5, y: 6 }, { x: 7, y: 8, shape: { png: "AAAA", hotspot: { x: 3, y: 4 } } }]);
+    expect(seen).toEqual([{ x: 5, y: 6 }, { x: 7, y: 8, shape: { png: "AAAA", scale: 1, hotspot: { x: 3, y: 4 } } }]);
+  });
+});
+
+describe("the line of numbers", () => {
+  test("a screen where nothing changes is still, and no fault; a slow link is said as one", () => {
+    const n = { fps: 0, kbps: 0, width: 1920, height: 1080, delayMs: 81, path: "direct" } as const;
+    expect([numbersLine(n), limitLine(n)]).toEqual(["Screen is still · 81 ms · 1920 × 1080 · Direct", undefined]);
+    expect([numbersLine({ ...n, limit: "quiet" }), limitLine({ ...n, limit: "quiet" })]).toEqual(["Screen is still · 81 ms · 1920 × 1080 · Direct", undefined]);
+    expect([numbersLine({ ...n, limit: "link" }), limitLine({ ...n, limit: "link" })]).toEqual(["0 pictures a second · 81 ms · 1920 × 1080 · Direct", "The connection is slow"]);
+    expect(numbersLine({ ...n, fps: 3.2 })).toBe("3.2 pictures a second · 81 ms · 1920 × 1080 · Direct");
   });
 });
 
@@ -326,11 +336,25 @@ describe("input, a pointer taken away", () => {
 });
 
 describe("the cursor picture's place", () => {
-  test("the picture and its hotspot are scaled by how much the view is scaled on the page", () => {
-    expect(cursorTransform(720, 1440, { x: 4, y: 8 })).toBe("translate(-2px, -4px) scale(0.5)");
-    expect(cursorTransform(1440, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
-    expect(cursorTransform(0, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
-    expect(cursorTransform(undefined, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
+  test("the pointer is as large as on the computer, scaled like the view, whatever number of pixels its picture has to a point", () => {
+    const at = (view: number | undefined, scale: number) => cursorTransform(view, 1440, { hotspot: { x: 4, y: 8 }, scale });
+    expect(at(720, 1)).toBe("translate(-2px, -4px) scale(0.5)");
+    expect(at(1440, 1)).toBe("translate(-4px, -8px) scale(1)");
+    expect(at(1440, 2)).toBe("translate(-4px, -8px) scale(0.5)");
+    expect(at(2880, 2)).toBe("translate(-8px, -16px) scale(1)");
+    expect(at(0, 1)).toBe("translate(-4px, -8px) scale(1)");
+    expect(at(undefined, 2)).toBe("translate(-4px, -8px) scale(0.5)");
+  });
+
+  test("a sharp picture is taken where there is one; an older computer's is one pixel a point; a broken one is left out", () => {
+    const shapes: unknown[] = [];
+    const r = rig({ onCursor: (c) => { if (c.shape) shapes.push(c.shape); } });
+    const say = (o: Record<string, unknown>) => { r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursorShape", png: "AAAA", hotspot: { x: 1, y: 2 }, ...o }))); r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 1, y: 1, shapeId: o.shapeId }))); };
+    say({ shapeId: "a" });
+    say({ shapeId: "b", sharp: { png: "BBBB", scale: 2 } });
+    say({ shapeId: "c", sharp: { png: 7, scale: 2 } });
+    say({ shapeId: "d", sharp: { png: "DDDD", scale: 900 } });
+    expect(shapes).toEqual([{ png: "AAAA", scale: 1, hotspot: { x: 1, y: 2 } }, { png: "BBBB", scale: 2, hotspot: { x: 1, y: 2 } }, { png: "AAAA", scale: 1, hotspot: { x: 1, y: 2 } }, { png: "AAAA", scale: 1, hotspot: { x: 1, y: 2 } }]);
   });
 });
 

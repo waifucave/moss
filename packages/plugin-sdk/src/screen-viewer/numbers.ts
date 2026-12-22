@@ -36,11 +36,17 @@ export function sessionLine(session: "locked" | "otherUser", controlling: boolea
   return controlling ? "Locked. Type its password as you would there." : "Locked. Take over to type its password.";
 }
 
+/** What stands beside the button that goes back to only watching. */
+export const IN_CONTROL = "You're in control";
+
+/** Nothing changes on that screen, so no pictures come: that is no fault. */
+const still = (n: ViewerNumbers): boolean => n.fps < 1 && (n.limit === undefined || n.limit === "quiet");
+
 /** The line a view shows: "31 pictures a second · 45 ms · 2880 × 1800 · Direct". */
 export function numbersLine(n: ViewerNumbers): string {
   const fps = n.fps > 0 && n.fps < 10 ? Math.round(n.fps * 10) / 10 : Math.round(n.fps);
   return [
-    `${fps} ${fps === 1 ? "picture" : "pictures"} a second`,
+    still(n) ? "Screen is still" : `${fps} ${fps === 1 ? "picture" : "pictures"} a second`,
     ...(n.delayMs !== undefined ? [`${Math.round(n.delayMs)} ms`] : []),
     `${n.width} × ${n.height}`,
     ...(n.path !== undefined ? [PATH_WORDS[n.path]] : []),
@@ -49,5 +55,5 @@ export function numbersLine(n: ViewerNumbers): string {
 
 /** Why it is no better, in one short sentence, or undefined when nothing holds it back. */
 export function limitLine(n: ViewerNumbers): string | undefined {
-  return n.limit === undefined ? undefined : LIMIT_WORDS[n.limit];
+  return n.limit === undefined || still(n) ? undefined : LIMIT_WORDS[n.limit];
 }

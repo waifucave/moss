@@ -478,7 +478,7 @@ impl Worker {
                     rgba.extend_from_slice(&[un((p >> 16) & 0xff), un((p >> 8) & 0xff), un(p & 0xff), a as u8]);
                 }
                 let img = Image::tight(w, h, PixelFormat::Rgba, &rgba);
-                if let Ok(shape) = pictures::cursor_shape(&id, &img, f64::from(c.xhot), f64::from(c.yhot)) {
+                if let Ok(shape) = pictures::cursor_shape(&id, &img, f64::from(c.xhot), f64::from(c.yhot), 1.0) {
                     out::event(&Event::CursorShape(shape));
                 }
             }

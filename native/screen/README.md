@@ -88,7 +88,7 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | `waiting` | `text`: the Linux helper on Wayland, while a `start` waits on the desktop's own dialog (someone at that computer has to allow it); a fixed sentence of at most 200 UTF-16 units. `started`, or `error` and `stopped`, follow |
 | `restoreToken` | `token`: the Linux helper on Wayland, after the desktop's portal started a session and kept the person's choice. The engine keeps it in its home (one per computer, mode 0600) and sends it back; never logged, never sent to a viewer |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
-| `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
+| `cursorShape` | `shapeId`, `png` (base64) at the pointer's own size, one pixel a point of the display, `hotspot` in points, and where the display has more pixels `sharp` (`png`, `scale`: its pixels to a point); once per shape. The cursor is never in the video |
 | `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty`; on macOS `encodeMs`, the mean from the screen's change to the encoded picture since the last `stats` |
 | `error` | `message` |
 | `notice` | `text`: a line for the person, sent when a condition starts (the Windows helper: a locked screen or security prompt, no H.264 encoder, an encoder that cannot follow a display change, input Windows refuses). Only the helper's own fixed sentences, no path, window title, process or user name, nothing read from the screen, at most 200 UTF-16 units (the engine drops a longer one); the macOS helper does not send it |

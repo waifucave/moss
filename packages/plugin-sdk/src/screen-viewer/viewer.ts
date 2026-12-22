@@ -43,8 +43,10 @@ export function browserDecoders(): Decoders {
 }
 
 export interface CursorShape {
-  /** Base64 PNG. */
+  /** Base64 PNG, `scale` pixels to a point of the display. */
   png: string;
+  scale: number;
+  /** In points. */
   hotspot: { x: number; y: number };
 }
 
@@ -445,7 +447,7 @@ export class ScreenViewer {
   #event(event: Extract<ScreenFrame, { kind: "event" }>["event"]): void {
     if (event.ev === "cursorShape") {
       if (this.#shapes.size >= 64) this.#shapes.delete(this.#shapes.keys().next().value!);
-      this.#shapes.set(event.shapeId, { png: event.png, hotspot: event.hotspot });
+      this.#shapes.set(event.shapeId, { ...(event.sharp ?? { png: event.png, scale: 1 }), hotspot: event.hotspot });
       return;
     }
     this.#pointer = { x: event.x, y: event.y, shapeId: event.shapeId };

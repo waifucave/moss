@@ -286,7 +286,7 @@ fn watch(op: &StartOp, opened: super::portal::Opened, portal: &mut Portal, annou
                     let id = format!("w{:016x}", fnv(rgba));
                     if seen_shapes.insert(id.clone()) {
                         let img = Image::tight(*cw, *ch, PixelFormat::Rgba, rgba);
-                        if let Ok(shape) = pictures::cursor_shape(&id, &img, f64::from(c.hot_x), f64::from(c.hot_y)) {
+                        if let Ok(shape) = pictures::cursor_shape(&id, &img, f64::from(c.hot_x), f64::from(c.hot_y), 1.0 / to_listed.0) {
                             out::event(&Event::CursorShape(shape));
                         }
                     }

@@ -294,17 +294,21 @@ async function main(): Promise<void> {
       await cdp.click(page, at.x, at.y);
       await sleep((RELAY ? 1_500 : 600) + (i % 5) * 37);
       const after = await take(page);
+      // One not seen yet is waited for, so a late picture is told from one that never comes.
+      const changed = (): boolean => after.pictures.some((p) => p.green !== (shown ?? after.pictures[0]?.green) && p.at >= (after.presses[0] ?? Infinity));
+      for (let more = 0; more < 24 && !changed(); more++) { await sleep(100); after.pictures.push(...(await take(page)).pictures); }
       const from = shown ?? after.pictures[0]?.green;
       const flip = after.pictures.find((p) => p.green !== from && p.at >= (after.presses[0] ?? Infinity));
       const old = was ?? after.pictures[0]?.green;
       if (flip !== undefined && !after.pictures.some((p) => p.green !== old && p.at >= (after.presses[0] ?? Infinity))) firstLookMissed++;
       shown = after.pictures.at(-1)?.green ?? shown;
-      if (flip === undefined) { row("press_unseen", J({ i, from, presses: after.presses.length, pictures: after.pictures.map((p) => [Math.round(p.at - (after.presses[0] ?? 0)), p.green]).slice(-12), clicked: Math.round(cardCount("click_at") - (after.presses[0] ?? 0)) })); continue; }
+      if (flip === undefined) { row("press_unseen", J({ i, from, presses: after.presses.length, waited: Math.round(Date.now() - (after.presses[0] ?? 0)), pictures: after.pictures.map((p) => [Math.round(p.at - (after.presses[0] ?? 0)), p.green]).slice(-12), clicked: Math.round(cardCount("click_at") - (after.presses[0] ?? 0)) })); continue; }
       presses.push(flip.at - after.presses[0]!);
       const landed = cardCount("click_at");
       if (landed >= after.presses[0]! && landed <= flip.at) { inward.push(landed - after.presses[0]!); outward.push(flip.at - landed); }
     }
     row("press_to_picture_ms", spread(presses));
+    row("presses_seen_later_than_half_a_second", presses.filter((ms) => ms > 500).map(Math.round).join(" ") || "none");
     row("press_to_card_ms", spread(inward));
     row("card_to_picture_ms", spread(outward));
     row("card_clicks", cardCount("clicks"));
@@ -315,6 +319,9 @@ async function main(): Promise<void> {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
     check("a_key_reached_the_card", await until("the key at the card", 5_000, () => cardCount("keys") > 0).catch(() => false));
+    // The pointer is drawn as large as on that screen (macOS's own shapes are 22 to 48 points on a side), in points of the display.
+    const pointer = (await cdp.evaluate(page, `(() => { const c = document.querySelector("[data-screen-cursor]")?.getBoundingClientRect(), v = document.querySelector("[data-screen-view]").getBoundingClientRect(), k = ${display.width} / v.width; return c ? { width: Math.round(c.width * k), height: Math.round(c.height * k) } : undefined; })()`)) as { width: number; height: number } | undefined;
+    check("the_pointer_has_its_own_size", pointer !== undefined && pointer.width >= 8 && pointer.width <= 64 && pointer.height >= 8 && pointer.height <= 64, pointer === undefined ? "not drawn" : `${pointer.width} by ${pointer.height} points`);
     // Copy and paste, both ways. The two environments are one Mac here and so have one clipboard (the runner's): each way is told by what is on it and by both logs.
     if (process.env.GITHUB_ACTIONS === "true") {
       const clipboard = (): string => spawnSync("/usr/bin/pbpaste", [], { encoding: "utf8", env: { ...process.env, LANG: "en_US.UTF-8" } }).stdout;
@@ -324,12 +331,12 @@ async function main(): Promise<void> {
       await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "b", code: "KeyB", windowsVirtualKeyCode: 66 }, page);
       await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "b", code: "KeyB", windowsVirtualKeyCode: 66 }, page);
       spawnSync("/usr/bin/pbcopy", [], { input: "copied there ".repeat(4_000), env: { ...process.env, LANG: "en_US.UTF-8" } });
-      // macOS asks a person before a program reads the clipboard, and nobody is at a runner to answer: then the panel says so, which is what is checked.
+      // macOS may ask a person before a program reads the clipboard, and nobody is at a runner to answer: then the panel says that it isn't here yet.
       const came = (): boolean => /text copied here, 52000 bytes/.test(logOf("Beta")) && /text copied there, 52000 bytes/.test(logOf("Alpha"));
       let told = "";
-      await until("the copy", 5_000, async () => { told = await noticeText(page); return came() || told.includes("macOS asks there"); }).catch(() => false);
+      await until("the copy", 5_000, async () => { told = await noticeText(page); return came() || told.includes("isn't here yet"); }).catch(() => false);
       row("a_copy_there", came() ? "came here" : told);
-      check("a_copy_there_comes_here_or_is_asked_for", came() || told.includes("macOS asks there"), told);
+      check("a_copy_there_comes_here_or_is_waited_for", came() || told.includes("isn't here yet"), told);
     }
     await sleep(1_500);
     const said = await numbersOf(page);

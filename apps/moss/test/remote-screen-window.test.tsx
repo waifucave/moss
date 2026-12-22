@@ -163,6 +163,17 @@ describe("the side panel's remote screen", () => {
     ]);
   });
 
+  test("in control the bar says so, and Only watch goes back without ending the session", async () => {
+    const f = fakePort();
+    const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    expect(r.container.querySelector("[data-screen-control]")!.textContent).toBe("You're in control");
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-give-back]")!); });
+    expect(r.container.querySelector("[data-screen-control]")).toBeNull();
+    expect(r.container.querySelector("[data-screen-take]")).toBeTruthy();
+    expect(r.container.querySelector("[data-remote-view]")).toBeTruthy();
+  });
+
   test("the focus leaving lets go of a button held", async () => {
     const f = fakePort();
     const r = await open(f);
