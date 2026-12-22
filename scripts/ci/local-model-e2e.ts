@@ -193,6 +193,7 @@ try {
   socket.end();
   await daemon.stop();
   check("nothing of the engine is left running", engineMemory() === undefined, engineMemory());
-  rmSync(root, { recursive: true, force: true });
+  // The runner is thrown away. On a Mac a bot's small disk may still be letting go of its folder.
+  try { rmSync(root, { recursive: true, force: true }); } catch (err) { console.log(`its folder stays on the runner: ${(err as Error).message}`); }
 }
 process.exit(failures.length === 0 ? 0 : 1);

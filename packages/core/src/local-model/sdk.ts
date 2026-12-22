@@ -2,7 +2,8 @@
 // has no local model, and MOSS says so where it is asked; nothing else changes. Once the pin is at such a release, these
 // types are the SDK's own and this file goes.
 import * as runtime from "@waifucave/clover-provider-runtime";
-import { loadCatalog } from "@waifucave/clover-provider-catalog";
+import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
+import type { LocalModelFacts } from "./model";
 
 /** The catalog provider of the model the runtime runs itself. */
 export const LOCAL_PROVIDER_ID = "local";
@@ -13,7 +14,7 @@ export interface ToolWords { description: string; properties?: Record<string, st
 export interface EngineRefusal { reason: string; lasting: boolean }
 
 export interface LocalEngine {
-  readonly model: { id: string; displayName: string; contextTokens: number };
+  readonly model: LocalModelFacts;
   state(): string;
   /** Why it can't start here and now; `lasting`: it never will on this computer. */
   refusal(): EngineRefusal | undefined;
@@ -39,19 +40,21 @@ interface EngineSdk {
   openLocalEngineDoor(engine: LocalEngine, o?: { picture?(name: string): Promise<{ mediaType: string; data: string } | undefined> }): Promise<LocalEngineDoor>;
   localPictureMark(name: string): string;
   readLocalEngineFiles(dir: string): unknown | undefined;
+  /** The model as a session's catalog: its provider and its one row. */
+  localModelCatalog(model: LocalModelFacts): WinterCatalog;
 }
 
 /** The SDK's local engine, when this runtime has one. */
 export function localEngineSdk(): EngineSdk | undefined {
   const sdk = runtime as unknown as Partial<EngineSdk>;
-  if (typeof sdk.createLocalEngine !== "function" || typeof sdk.openLocalEngineDoor !== "function" || typeof sdk.readLocalEngineFiles !== "function") return undefined;
+  if (typeof sdk.createLocalEngine !== "function" || typeof sdk.openLocalEngineDoor !== "function" || typeof sdk.readLocalEngineFiles !== "function" || typeof sdk.localModelCatalog !== "function") return undefined;
   if (!loadCatalog().providers.some((p) => p.id === LOCAL_PROVIDER_ID)) return undefined;
   return sdk as EngineSdk;
 }
 
 /** The SDK's stager, for the builds (scripts/local-model.ts): it downloads the pinned files, checks each and lays them out. */
 export interface EngineStager {
-  stageLocalEngine(o: { dir: string; target: string; cache?: string; log?(line: string): void }): Promise<{ engineFiles: string[] }>;
+  stageLocalEngine(o: { dir: string; target: string; model: LocalModelFacts; cache?: string; log?(line: string): void }): Promise<{ engineFiles: string[] }>;
   readLocalEngineFiles(dir: string): { model: { id: string; displayName: string } } | undefined;
 }
 export function localEngineStager(): EngineStager | undefined {

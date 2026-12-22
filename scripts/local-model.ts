@@ -1,5 +1,5 @@
-// The local model's files in a build: the engine and the model the agent runtime pins (its `LOCAL_ENGINE` and `LOCAL_MODEL`, each
-// file by address and SHA-256 from its maker's own repository), staged as a resources folder of its own, `local-model`, beside
+// The local model's files in a build: the engine the agent runtime pins and the model MOSS brings (packages/core/src/local-model/model.ts), each
+// file by address and SHA-256 from its maker's own repository, staged as a resources folder of its own, `local-model`, beside
 // `daemon` and `plugins` in both apps (packages/core/src/local-model/where.ts finds it there):
 //
 //   local-model/engine/llama-server[.exe]   llama.cpp's server, the libraries it loads and its licence texts (MIT and its parts')
@@ -7,7 +7,7 @@
 //   local-model/THIRD-PARTY.md              what each is, its licence and the address it came from
 //   local-model/local-model.json            which they are, written last by the runtime's stager
 //
-// Which model that is, is the runtime's one pin; nothing here names one. A runtime without the engine stages nothing and says so.
+// A runtime without the engine stages nothing and says so.
 // `MOSS_LOCAL_MODEL_CACHE` names a folder the downloads are kept in between builds (default: beside the stage).
 // `MOSS_LOCAL_MODEL=off` builds without it (a quick build, a job that doesn't look at it), said in one line.
 //
@@ -15,6 +15,7 @@
 // (library validation then takes them, all being of one team), before the app is sealed over them.
 import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MOSS_LOCAL_MODEL } from "../packages/core/src/local-model/model";
 import { localEngineStager } from "../packages/core/src/local-model/sdk";
 import { LOCAL_MODEL_FOLDER } from "../packages/core/src/local-model/where";
 import type { DaemonTarget } from "./build-daemon";
@@ -50,7 +51,7 @@ export async function stageLocalModel(dir: string, target: DaemonTarget, log: (l
     log(env.MOSS_LOCAL_MODEL === "off" ? "the local model is left out of this build (MOSS_LOCAL_MODEL=off)" : "no local model: this agent runtime has no local engine");
     return false;
   }
-  await localEngineStager()!.stageLocalEngine({ dir, target, ...(env.MOSS_LOCAL_MODEL_CACHE ? { cache: env.MOSS_LOCAL_MODEL_CACHE } : {}), log });
+  await localEngineStager()!.stageLocalEngine({ dir, target, model: MOSS_LOCAL_MODEL, ...(env.MOSS_LOCAL_MODEL_CACHE ? { cache: env.MOSS_LOCAL_MODEL_CACHE } : {}), log });
   writeFileSync(join(dir, "THIRD-PARTY.md"), localModelNotice(readFileSync(join(dir, "local-model.json"), "utf8")));
   const problems = localModelProblems(dir, target);
   if (problems.length > 0) throw new Error(`the local model: ${problems.join("; ")}`);

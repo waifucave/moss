@@ -9,7 +9,7 @@ import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../src/c
 import { botPaths } from "../../src/bots/paths";
 import { DEFAULT_BOT_INSTRUCTIONS } from "../../src/bots/default-bot";
 import { removeSessionFiles } from "../../src/deletion/session-files";
-import { isLocalModel, localAddress, localModel, setLocalModel } from "../../src/local-model/address";
+import { isLocalModel, localAddress, localModel, setLocalModel, type LocalModelPresence } from "../../src/local-model/address";
 import { LOCAL_MODEL_NOTE, withLocalModel, type LocalAwareDeps } from "../../src/local-model/bot-driver";
 import { noConnectionTo, onAnyNetwork, remoteHost } from "../../src/local-model/link";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
@@ -17,6 +17,7 @@ import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_
 import { readingDir, readingPaths } from "../../src/local-model/reading";
 import { smallSession } from "../../src/local-model/small-session";
 import { botDriverFactory, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
+import { activeCatalog } from "../../src/runtime-sdk/model-plugins/catalog-source";
 import { catalogModelListings } from "../../src/runtime-sdk/models-list";
 import { isLocalServerProvider } from "../../src/runtime-sdk/model-plugins/local-servers";
 import { providerFor } from "../../src/runtime-sdk/provider-selection";
@@ -26,7 +27,7 @@ import { cleanUp, fakeLocalModel, HAS_LOCAL_ENGINE, temp } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
-const LOCAL = { model: "local/small", name: "Small", baseUrl: "http://127.0.0.1:1/k/v1" };
+const LOCAL: LocalModelPresence = { model: "local/small", name: "Small", baseUrl: "http://127.0.0.1:1/k/v1", catalog: { providers: [], models: [] } as never, file: { path: "/nowhere", sha256: "" } };
 const wifi = () => ({ en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] }) as never;
 const alone = () => ({ lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }], en0: [{ address: "169.254.3.4", family: "IPv4", internal: false }] }) as never;
 const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", sentAt: 1, clientMessageId: crypto.randomUUID() });
@@ -291,7 +292,7 @@ describe("what the small model is given", () => {
 });
 
 (HAS_LOCAL_ENGINE ? describe : describe.skip)("the local model on this computer", () => {
-  const listed = () => catalogModelListings(loadCatalog(), new Set(), new Map()).filter((m) => isLocalModel(m.id));
+  const listed = () => catalogModelListings(activeCatalog(), new Set(), new Map()).filter((m) => isLocalModel(m.id));
 
   test("here and on: listed once, as the build carries it, with nothing started", async () => {
     const f = fakeLocalModel();
@@ -333,6 +334,7 @@ if (HAS_LOCAL_ENGINE) describeWithEmbeddedRuntime("a bot on the local model, thr
   const fill: NonNullable<BotDriverDeps["provider"]> = async (model, options) => {
     options.model = runtimeModelId(model);
     options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: localAddress("b_luna"), endpointOrigin: "user", local: true } } as never;
+    options.modelProviders = { catalog: localModel()!.file };
   };
   const driverFor = (home: string, records: { type: string; [k: string]: unknown }[] = []) => {
     const ctx = context(home, localModel()!.model);

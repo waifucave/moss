@@ -9,9 +9,10 @@
 //     listening socket and does nothing by itself.
 //   * A computer with too little memory never tries: the state says why, in words for the person.
 //   * What is written to it stays here: the engine listens on this computer alone and is told to stay offline.
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { LOCAL_PROVIDER_ID, setLocalModel } from "./address";
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { LOCAL_PROVIDER_ID, setLocalModel, type LocalModelPresence } from "./address";
 import { attachedPicture } from "./pictures";
 import { clearReading, readingDir, setForgetting } from "./reading";
 import { localModelFolders } from "./where";
@@ -41,6 +42,7 @@ export class LocalModelService {
   readonly #o: LocalModelServiceOptions;
   #engine: LocalEngine | undefined;
   #door: LocalEngineDoor | undefined;
+  #catalog: Pick<LocalModelPresence, "catalog" | "file"> | undefined;
   #applying: Promise<void> = Promise.resolve();
   #closed = false;
 
@@ -99,7 +101,18 @@ export class LocalModelService {
       return;
     }
     this.#door ??= await localEngineSdk()!.openLocalEngineDoor(this.#engine!, { picture: attachedPicture });
-    setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf });
+    this.#catalog ??= this.#describe(this.#engine!);
+    setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf, ...this.#catalog });
+  }
+
+  /** What the model is, written where its sessions read it (`Options.modelProviders`): the engine's own run folder. */
+  #describe(engine: LocalEngine): Pick<LocalModelPresence, "catalog" | "file"> {
+    const catalog = localEngineSdk()!.localModelCatalog(engine.model);
+    const text = JSON.stringify(catalog);
+    const path = join(this.#o.home, "run", "local-model-catalog.json");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text, { mode: 0o600 });
+    return { catalog, file: { path, sha256: createHash("sha256").update(text).digest("hex") } };
   }
 
   /** The engine is ending. */

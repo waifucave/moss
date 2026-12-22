@@ -1,6 +1,7 @@
 // The local model as the rest of the core meets it: which model it is, where its door is and whether it is there. A few
 // values the daemon's one `LocalModelService` keeps current, in a file of its own, so the settings' endpoint reader and
 // the model lists can read them without the engine's code.
+import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { chatOf } from "./reading";
 import { LOCAL_PROVIDER_ID } from "./sdk";
 
@@ -14,6 +15,9 @@ export interface LocalModelPresence {
   baseUrl: string;
   /** The same for one session, so what the model has read of it is kept while the engine is let go (`reading.ts`). */
   addressOf?(chat: string): string;
+  /** What the model is, as the lists and its sessions read it: a catalog of its provider and its one row, and the file that holds it. */
+  catalog: WinterCatalog;
+  file: { path: string; sha256: string };
 }
 
 let present: LocalModelPresence | undefined;

@@ -82,7 +82,8 @@ jobs:
       - name: The sandbox's tools (Linux)
         if: runner.os == 'Linux'
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap socat
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun install --frozen-lockfile
         env:

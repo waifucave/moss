@@ -44,6 +44,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; of
         if (testProviderNameFor(model) !== undefined) return;
         options.model = runtimeModelId(model);
         options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: "http://127.0.0.1:1/v1", endpointOrigin: "user", local: true } } as never;
+        options.modelProviders = { catalog: localModel()!.file };
       },
       pause: { mayAct: () => true },
     })],
