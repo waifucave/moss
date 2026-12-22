@@ -288,7 +288,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Prepare Chromium
-        run: node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
+        run: |
+          node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
+          # The strip over a Quiet editor is in the system's font: on a runner that is one far wider than a Mac's or Windows's.
+          timeout 120 sudo apt-get install -y -qq fonts-inter
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: craft-${{ env.EDITOR_ID }}-web

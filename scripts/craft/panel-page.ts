@@ -99,7 +99,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   // An editor in the Quiet style is pictured with the panel's own strip over it.
   if (panel instanceof FigEditor) {
     for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(cssProperty(name), String(value));
-    document.body.style.fontFamily = 'system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif';
+    document.body.style.fontFamily = 'Inter, system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif';
     mountStrip(id, panel.canvas, documentName.replace(/\.[^.]*$/, ""), mode);
   }
   console.info("MOSS preview appearance");

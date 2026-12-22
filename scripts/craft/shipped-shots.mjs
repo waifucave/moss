@@ -94,11 +94,17 @@ async function step(page, size, s) {
 // Every scene starts from a freshly opened document: what one opened never shows in the next.
 async function quietShots() {
   const sizes = { wide: { width: 1286, height: 698 }, panel: { width: 470, height: 698 } };
-  for (const theme of ["light", "dark"]) for (const [width, size] of Object.entries(sizes)) {
-    for (const scene of [{ name: "", steps: [] }, ...scenes].filter(s => !s.sizes || s.sizes.includes(width))) {
+  const jobs = ["light", "dark"].flatMap(theme => Object.entries(sizes).flatMap(([width, size]) =>
+    [{ name: "", steps: [] }, ...scenes].filter(s => !s.sizes || s.sizes.includes(width)).map(scene => ({ theme, width, size, scene }))));
+  const work = async () => {
+    for (let job; (job = jobs.shift());) {
+      const { theme, width, size, scene } = job;
       const { browser, page, errors } = await open(theme, size);
+      page.setDefaultTimeout(8000);
       try {
         for (const s of scene.steps) await step(page, size, s);
+        // The page it is laid beside has no pointer on it.
+        if (!scene.steps.at(-1)?.hover) { await page.mouse.move(size.width / 2, 12); await settle(page); }
         await picture(page, [id, width, scene.name, theme, label].filter(Boolean).join("-") + ".png");
       } catch (e) {
         failed.push(`${width} ${scene.name || "at rest"} ${theme}: ${String(e?.message ?? e).split("\n")[0]}`);
@@ -106,7 +112,8 @@ async function quietShots() {
       if (errors.length) failed.push(`${width} ${scene.name} ${theme}: ${errors.join("; ")}`);
       await browser.close();
     }
-  }
+  };
+  await Promise.all([work(), work(), work()]);
 }
 
 const failed = [];
