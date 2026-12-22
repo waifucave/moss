@@ -938,7 +938,7 @@ async function archiveRow(s: UnitState): Promise<string> {
   await s.w.click(`[data-section="archived"]`);
   const item = `[data-archived-bot=${JSON.stringify(id)}]`;
   await s.w.waitFor(`${name} under Archived bots`, `!!document.querySelector(${JSON.stringify(item)})`, 20_000);
-  await s.w.click(`${item} .text-button`, "Bring back");
+  await s.w.click(`${item} .cl-settings__button`, "Bring back");
   await s.w.waitFor(`${name} back in MOSS's list`, `!!document.querySelector(${JSON.stringify(`[data-bot-row="${id}"]`)})`, 20_000).catch(async (err: unknown) => {
     // What the engine and the page say, beside the miss: a press that never reached Bring back leaves no note.
     const engine = `bot.records: ${(await records(s.c)).map((b) => b.id).join(", ")}; bot.archived: ${(await s.c.request<{ bots: { id: string }[] }>("bot.archived", {})).bots.map((b) => b.id).join(", ") || "none"}`;
