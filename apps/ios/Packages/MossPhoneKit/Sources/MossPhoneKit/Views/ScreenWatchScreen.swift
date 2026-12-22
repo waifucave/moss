@@ -266,7 +266,9 @@ public struct ScreenWatchScreen: View {
                 ForEach(ScreenKeys.modifiers(model.display.os), id: \.modifier) { m in
                     let on = model.heldForNext.contains(m.modifier)
                     Button { model.toggle(m.modifier) } label: { Text(m.label).frame(minWidth: 20) }
-                        .buttonStyle(.bordered).tint(on ? Color.primary : Theme.accent).foregroundStyle(.primary)
+                        .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(on ? Color(uiColor: .systemBackground) : .primary)
+                        // Held, it is filled: which one is down must be seen at a glance.
+                        .background(on ? Theme.inverse : .clear, in: Capsule())
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel(m.name).accessibilityAddTraits(on ? .isSelected : [])
                         .accessibilityIdentifier("screen-key-\(m.modifier.rawValue)")
