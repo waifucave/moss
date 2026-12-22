@@ -14,11 +14,11 @@ final class SettingsTabsTests: XCTestCase {
 
     func testEveryTabIsInTheEnginesOrderUnderTheDesktopsName() async {
         let (_, moss) = await make(app: .moss)
-        XCTAssertEqual(moss.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Tools", "Approval level", "Weather", "Voice", "Alpha"])
+        XCTAssertEqual(moss.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Tools", "OpenSky", "Approval level", "Weather", "Voice", "Alpha"])
         let (_, code) = await make(app: .code)
-        XCTAssertEqual(code.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Tools", "Approval level", "Weather", "Voice"])
+        XCTAssertEqual(code.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Tools", "OpenSky", "Approval level", "Weather", "Voice"])
         XCTAssertEqual(code.sections.map { SettingsModel.tabSymbol(for: $0.id) },
-                       [.account, .key, .devices, .palette, .bell, .tools, .shield, .plugin, .microphone])
+                       [.account, .key, .devices, .palette, .bell, .tools, .computerUse, .shield, .plugin, .microphone])
     }
 
     func testEachSettingIsUnderExactlyOneTabTheSectionItNames() async {

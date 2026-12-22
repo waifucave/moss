@@ -9,8 +9,8 @@
 // Not in the list: pairing, approving a device and comparing words, the devices list and removing one (their own calls
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
-import type { BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
+import { APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 
@@ -40,6 +40,11 @@ export interface SettingsSources {
   setToolType?(type: "normal" | "script", bot?: string): Promise<void>;
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
+  /** The apps the person answered a card about, with the mouse and keyboard and their own browser (approvals/app-access.ts):
+   *  empty until the first answer; how one is changed, and an app's icon by its entry's id. */
+  apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number }[];
+  setApp?(row: string, answer: AppAccessAnswer): void;
+  appIcon?(row: string): string | null | Promise<string | null>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
@@ -74,7 +79,11 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
-export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "levels"] as const;
+export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
+
+/** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
+export const APP_ROWS_MAX = 60;
+const APP_ANSWER_TITLES: Record<AppAccessAnswer, string> = { always: "Always allow", ask: "Ask", refuse: "Refuse" };
 
 const BOTH: SettingsApp[] = ["moss", "moss-code"];
 const CODE: SettingsApp[] = ["moss-code"];
@@ -168,7 +177,8 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const { defaultModel, toolRows } = s;
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
-  return { self, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
+  const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
+  return { self, apps, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
 }
 
 /** Builds this environment's list now. A part whose handler fails is left out (its section reads as empty), never the
@@ -353,6 +363,19 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
       value: values.size === 1 ? [...values][0]! : null, belongs: "person", rule: "open",
     }, async (value) => {
       await s.call("tool.setPermission", { server: p.server, permission: value });
+    });
+  }
+
+  // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
+  const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
+  for (const a of state.apps ?? []) {
+    if (!kept.has(a.row) && a.at !== 0) continue;
+    put({
+      id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), apps: BOTH, kind: "choice",
+      choices: APP_ACCESS_ANSWERS.map((value) => ({ value, title: APP_ANSWER_TITLES[value] })),
+      value: a.answer, belongs: "computer", rule: "open",
+    }, async (value) => {
+      s.setApp?.(a.row, value as AppAccessAnswer);
     });
   }
 

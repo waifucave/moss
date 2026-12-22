@@ -683,6 +683,7 @@ export class RoutineEngine {
           computer: { type: "text", text: this.#o.computer },
           command: { type: "code", code: l.routine.body.slice(0, 64_000), language: "markdown" },
         },
+        words: { labels: { detail: "Which one", command: "What it does" } },
       });
       if (!decision.allowed || decision.by !== "card") return;
       const oks = this.#oks();

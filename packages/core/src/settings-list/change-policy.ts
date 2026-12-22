@@ -4,6 +4,7 @@ type Params = Record<string, unknown>;
 export const changePolicy = {
   "computer.level": (e: Pick<SettingsEntry, "value">, v: SettingValue) => levelAbove(Level.parse(v), Level.parse(e.value)),
   "tools:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => v === "allow" && e.value !== v,
+  "opensky:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => v === "always" && e.value !== v,
   secret: (_e: Pick<SettingsEntry, "value">, v: SettingValue) => v === null,
   "tool.setPermission": (p: Params) => p.permission === "allow",
   "reads.remove": "ask",

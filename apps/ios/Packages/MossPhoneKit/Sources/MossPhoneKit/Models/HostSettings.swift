@@ -200,6 +200,7 @@ private struct Lossy<T: Decodable>: Decodable {
 
 /// The answers as the engine sends them.
 private enum Wire {
+    struct Icon: Decodable { let png: String? }
     struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]? }
     struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
     struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
@@ -263,6 +264,17 @@ public extension HostRequest where Answer == HostOutcome {
     static func renameDevice(_ id: String, name: String) -> Self { change("device.rename", ["id": id, "name": name]) }
     static func makeMain(_ id: String) -> Self { change("main.set", ["device": id]) }
     static func removeDevice(_ id: String) -> Self { change("device.revoke", ["id": id]) }
+}
+
+public extension HostRequest where Answer == Data? {
+    /// The app's own icon (a small PNG) for its card and its row in Settings; nil where the environment has none.
+    static func appIcon(computer: String, row: String) -> Self {
+        make("settings.icon", ["computer": computer, "id": row]) { data, _ in
+            guard let png = try JSONDecoder().decode(Wire.Icon.self, from: data).png, png.utf8.count <= 96_000, let bytes = Data(base64Encoded: png),
+                  bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+            return bytes
+        }
+    }
 }
 
 public extension HostRequest where Answer == [HostPlugin] {

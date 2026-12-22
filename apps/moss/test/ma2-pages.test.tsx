@@ -361,7 +361,7 @@ describe("Settings", () => {
     expect([...r.container.querySelectorAll(".cl-settings__group")].map(el => el.textContent))
       .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools", "OpenSky"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-item=devphone000000000001]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -1440,6 +1440,7 @@ describe("a bot's own settings panel", () => {
       ["levels/Laptop", { section: "levels", item: "Laptop" }],
       ["level", { section: "levels" }],
       ["relay", { section: "devices" }],
+      ["opensky/opensky:foreground", { section: "opensky", item: "opensky:foreground" }],
       ["screen", { section: "devices" }],
       ["pairing", { section: "devices" }],
       ["archived", { section: "archived" }],

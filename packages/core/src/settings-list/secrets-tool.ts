@@ -97,6 +97,7 @@ export function secretsTool(d: SettingsTools, use: SecretUse): CoreToolDef {
             effect: shell ? "execute" : "fetch", contained: shell,
             fields: { title: { type: "text", text: shell ? "Run a command with a saved secret?" : "Send a saved secret to this address?" },
               detail: { type: "rows", rows: [{ label: "Secret", value: n }] }, command: { type: "code", code: shell ? p.command! : p.url! } },
+            words: { act: shell ? "run a command with a saved secret" : "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", ...(shell ? {} : { command: "Address" }) } },
           }, signal);
           if (!allowed) return failed;
         }

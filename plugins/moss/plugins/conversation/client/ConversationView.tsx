@@ -222,10 +222,12 @@ function MessageUnit({
 
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
-const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, renderToolResult, renderMessageExtra }: {
+const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, small, renderToolResult, renderMessageExtra }: {
   unit: Exclude<Unit, { type: "day" }>;
   /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
   keeps?: boolean;
+  /** In the stack: a card about an app, as tall whole as folded, so it never folds. */
+  small?: boolean;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -243,6 +245,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
       data-key={unit.key}
       data-pending={unit.type === "message" && unit.item.kind === "approval" && unit.item.state === "pending" ? "" : undefined}
       data-keeps={keeps === true ? "" : undefined}
+      data-small={small === true ? "" : undefined}
     >
       <MessageUnit
         unit={unit}
@@ -260,6 +263,10 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
 
 /** A card that waits for the person's answer: it is drawn in the view's pinned stack, not in the transcript. */
 const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
+
+/** How many cards about an app stay whole in the stack at once: each is a line and a button; a bot that asks for more has the rest fold like any card. */
+const SMALL_CARDS = 2;
+const isSmallCard = (u: Unit): boolean => isWaitingCard(u) && u.type === "message" && u.item.kind === "approval" && u.item.access !== undefined;
 
 /** Brings a waiting card into view, its buttons first: a card taller than the view (a narrow window, a long preview) shows
  *  its buttons rather than its head, since a press counts only on a button that shows; the reader scrolls up for the rest. */
@@ -474,7 +481,9 @@ export function ConversationView(props: ConversationViewProps) {
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
   const [openCard, setOpenCard] = useState<string | undefined>(undefined);
   const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
-  const keeper = openCard !== undefined && stackedKeys.includes(openCard) ? openCard : stackedKeys[0];
+  const smallKeys = units.flatMap((u) => (u.type !== "day" && isSmallCard(u) ? [u.key] : [])).slice(0, SMALL_CARDS);
+  const large = stackedKeys.filter((k) => !smallKeys.includes(k));
+  const keeper = openCard !== undefined && large.includes(openCard) ? openCard : large[0];
   const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
     <Row
       key={unit.key}
@@ -484,7 +493,8 @@ export function ConversationView(props: ConversationViewProps) {
       expanded={open.has(unit.key)}
       toggle={toggle}
       inline={inlineExtra(unit)}
-      keeps={unit.key === keeper}
+      keeps={unit.key === keeper || smallKeys.includes(unit.key)}
+      small={smallKeys.includes(unit.key)}
       {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
       {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
     />
@@ -513,7 +523,7 @@ export function ConversationView(props: ConversationViewProps) {
         {stacked.length > 0 && (
           <div
             className="cl-conv__stack"
-            data-count={stacked.length}
+            data-count={Math.max(1, large.length)}
             onClick={(e) => {
               // The press on a folded card's "Show what it asks": that card keeps its words, the others fold.
               const open = (e.target as HTMLElement).closest("[data-open-card]");

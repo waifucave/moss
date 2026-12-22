@@ -17,7 +17,7 @@ final class SettingsTests: XCTestCase {
         await moss.load()
         XCTAssertFalse(moss.olderMoss)
         XCTAssertEqual(moss.selectedEnvironment, "Studio")
-        XCTAssertEqual(moss.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "levels", "plugin:weather", "plugin:moss/voice", "bot:alpha"])
+        XCTAssertEqual(moss.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "opensky", "levels", "plugin:weather", "plugin:moss/voice", "bot:alpha"])
         let mossIds = moss.sections.flatMap(\.entries).map(\.id)
         XCTAssertTrue(mossIds.contains("bot:alpha.name"))
         XCTAssertTrue(mossIds.contains("bot:alpha.visualAnswers"))
@@ -27,7 +27,7 @@ final class SettingsTests: XCTestCase {
 
         let (_, code) = make(app: .code)
         await code.load()
-        XCTAssertEqual(code.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "levels", "plugin:weather", "plugin:moss/voice"])
+        XCTAssertEqual(code.sections.map(\.id), ["account", "keys", "devices", "appearance", "notifications", "tools", "opensky", "levels", "plugin:weather", "plugin:moss/voice"])
         let codeIds = code.sections.flatMap(\.entries).map(\.id)
         XCTAssertTrue(codeIds.contains("plugin:moss/settings.appearance.textSize"))
         XCTAssertTrue(codeIds.contains("computers.mode"))

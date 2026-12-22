@@ -182,6 +182,8 @@ export interface ApprovalOption {
   id: string;
   kind: "approve" | "deny";
   remember?: "always";
+  /** One of the answers behind "More options". */
+  more?: true;
 }
 
 export interface ApprovalItem extends ItemBase {
@@ -189,6 +191,8 @@ export interface ApprovalItem extends ItemBase {
   cardId: string;
   /** What the card asks about. Absent: a tool call. */
   cardKind?: ApprovalCardKind;
+  /** It asks whether an app, or the mouse and keyboard, may be used: the small card of its own. */
+  access?: "app" | "foreground";
   /** The card's options, in the core's order: one sealed button each. Absent: one Deny, one Approve. */
   options?: ApprovalOption[];
   /** A plugin's card (`confirm`, `plugin-ok`): whose. The sealed `source` field names it too. */
