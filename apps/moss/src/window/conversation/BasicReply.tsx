@@ -117,7 +117,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
   if (!block) return <>{fence.fallback}</>;
   const live = fence.streaming || busy;
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
-    data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
+    data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark} data-rim-light={paint?.rimLight} data-rim-dark={paint?.rimDark}>
     {block.type === "choices" && <div className="cl-conv-ui__buttons">{block.items.map((text,i) =>
       <button type="button" className="cl-conv-ui__button" data-variant="secondary" key={i} disabled={live || !fence.onAction}
         onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}>{text}</button>)}</div>}

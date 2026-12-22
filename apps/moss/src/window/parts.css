@@ -139,6 +139,21 @@
 .basic-row:hover > span, .basic-row[aria-pressed=true] > span, .basic-row > [data-moss-icon] { color: var(--cl-conv-ui-tone); }
 .basic-reply [data-moss-icon] { flex: none; }
 .basic-reply .cl-conv-ui__button:enabled { color: var(--cl-conv-ui-tone); border-color: var(--cl-conv-ui-edge); }
+/* A choice has the size of the person's own bubble (its text and its padding, the rim inside them): a rounded rectangle with a thin
+   rim in the bot's colour and no fill, a light touch of the colour under the pointer. The press area is 45 px high. */
+.basic-reply[data-part="choices"] { --choice-rim: var(--cl-conv-ui-accent, var(--text)); }
+.basic-reply[data-part="choices"]:last-child { margin-bottom: 0; }
+.basic-reply[data-part="choices"][data-rim-light] { --choice-rim: light-dark(attr(data-rim-light type(<color>)), attr(data-rim-dark type(<color>))); }
+.basic-reply[data-part="choices"] .cl-conv-ui__button {
+  position: relative; box-sizing: border-box; min-height: 0; max-width: 100%;
+  padding: calc(var(--bubble-y) - 1px) calc(var(--bubble-x) - 1px); border: 1px solid var(--moss-color-hairline-raised); border-radius: 12px; background: none;
+  font: inherit; text-align: start; overflow-wrap: anywhere;
+}
+.basic-reply[data-part="choices"] .cl-conv-ui__button::after { content: ""; position: absolute; inset: -4px 0; }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:enabled { border-color: var(--choice-rim); }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:hover { background: color-mix(in srgb, var(--choice-rim) 7%, transparent); }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:active { background: color-mix(in srgb, var(--choice-rim) 14%, transparent); }
+@media (prefers-contrast: more), (forced-colors: active) { .basic-reply.basic-reply[data-part="choices"] { --choice-rim: var(--text); } }
 /* Let media use the transcript itself, including mixed prose and gallery replies. */
 .bubble.bubble--bot:has(.basic-reply:is([data-part="photos"], [data-part="map"])) {
   padding: 0;

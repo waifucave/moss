@@ -955,7 +955,7 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
     const face = ProtocolBotFace.safeParse(a.face);
     if (a.face !== undefined && !face.success) return { ok: false, why: "Choose a face again." };
-    return engine.createBot(name, str(a.model, 200), face.data, str(a.effort, 32));
+    return engine.createBot(name, str(a.model, 200), face.data, str(a.effort, 32), str(a.instructions, 200_000));
   });
   on("moss:mark-read", (w, a) => {
     if (w !== mainWindow && !w.isFocused()) return;

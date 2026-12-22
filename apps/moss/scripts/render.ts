@@ -187,6 +187,7 @@ if (visual || neutral) {
 if (basic) {
   const scenes = [
     ["maple", "When could we meet tomorrow?", { type: "choices", items: ["Before lunch", "After 3 pm", "Friday instead"] }],
+    ["brook", "What should we cook on Friday?", { type: "choices", items: ["Something quick", "Vegetable curry with rice and yoghurt, and enough left over for lunch on Saturday and Sunday", "Surprise me"] }],
     ["fern", "Where can I read about the train and metro?", { type: "links", items: [
       { title: "National rail", caption: "Routes and tickets", url: "https://www.cp.pt/" },
       { title: "Lisbon Metro", caption: "Lines and service updates", url: "https://www.metrolisboa.pt/" },
