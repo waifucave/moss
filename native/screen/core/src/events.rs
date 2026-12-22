@@ -19,6 +19,20 @@ pub enum Event {
     Notice(Notice),
     Waiting(Waiting),
     RestoreToken(RestoreToken),
+    /// Someone else changed the clipboard while a stream runs; nothing of its content is said.
+    ClipboardChanged,
+    Clipboard(ClipboardContent),
+}
+
+/// The answer to `clipboardRead` (`clip::event`): what is there, or why nothing goes over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardContent {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub none: Option<String>,
 }
 
 impl Event {
@@ -40,6 +54,9 @@ pub struct Ready {
     /// What video this helper can make (the Linux helper sends it; the macOS helper does not, so it is absent from its JSON).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<ReadyVideo>,
+    /// It reads and writes this computer's clipboard.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clipboard: bool,
 }
 
 /// `ready`'s `video`: the encoder a watch will use (`openh264`, or `stills` when the system has no H.264 encoder) and whether a
@@ -55,18 +72,18 @@ pub struct ReadyVideo {
 }
 
 impl Ready {
-    /// A `ready` without `responsible` and with `video`.
-    pub fn event_video(pid: u32, video: ReadyVideo) -> Event {
-        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None, video: Some(video) })
+    /// A `ready` without `responsible`, with `video` and whether the clipboard is this helper's to use.
+    pub fn event_video(pid: u32, video: ReadyVideo, clipboard: bool) -> Event {
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None, video: Some(video), clipboard })
     }
 
     /// A `ready` without `responsible`.
     pub fn event(pid: u32) -> Event {
-        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None, video: None })
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: None, video: None, clipboard: false })
     }
 
     pub fn event_responsible(pid: u32, responsible: bool) -> Event {
-        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: Some(responsible), video: None })
+        Event::Ready(Ready { version: crate::PROTOCOL_VERSION, pid, responsible: Some(responsible), video: None, clipboard: false })
     }
 }
 
@@ -322,15 +339,16 @@ mod tests {
         let without: Event = serde_json::from_value(json!({"ev": "ready", "version": 1, "pid": 1})).unwrap();
         assert_eq!(without, Ready::event(1));
         // `video` is additive: absent when None, and the field names are camelCase.
-        let v = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: true, note: None });
+        let v = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: true, note: None }, false);
         assert_eq!(as_json(&v), json!({"ev": "ready", "version": 1, "pid": 5, "video": {"encoder": "stills", "vaapiH264": true}}));
         let back: Event = serde_json::from_value(as_json(&v)).unwrap();
         assert_eq!(back, v);
         assert!(as_json(&Ready::event(1)).get("video").is_none());
         // `note` is absent when None and present when set.
         assert!(as_json(&v)["video"].get("note").is_none());
-        let n = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: false, note: Some("install libopenh264-7 for smooth video".into()) });
+        let n = Ready::event_video(5, ReadyVideo { encoder: "stills".into(), vaapi_h264: false, note: Some("install libopenh264-7 for smooth video".into()) }, true);
         assert_eq!(as_json(&n)["video"]["note"], "install libopenh264-7 for smooth video");
+        assert_eq!(as_json(&n)["clipboard"], true);
         assert_eq!(serde_json::from_value::<Event>(as_json(&n)).unwrap(), n);
     }
 
