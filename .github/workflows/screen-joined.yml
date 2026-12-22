@@ -77,6 +77,11 @@ jobs:
           # A short folder: an engine's socket path has a limit.
           mkdir -p /private/tmp/sj && export TMPDIR=/private/tmp/sj JOINED_LOGS="$RUNNER_TEMP/joined-logs"
           bun scripts/acceptance/screen-joined.ts --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
+      - name: The same through the relay, with no direct way
+        timeout-minutes: 12
+        run: |
+          mkdir -p /private/tmp/sr && export TMPDIR=/private/tmp/sr JOINED_LOGS="$RUNNER_TEMP/joined-relay-logs"
+          bun scripts/acceptance/screen-joined.ts --relay --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
 
   away:
     name: nobody at the Mac · macos-26

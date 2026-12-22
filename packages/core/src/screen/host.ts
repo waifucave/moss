@@ -217,6 +217,8 @@ interface Viewer {
   offEnd: () => void;
   control?: Control;
   sent: number;
+  /** The pictures' bytes sent to it. */
+  bytes: number;
   dropped: number;
   lowered: number;
   raised: number;
@@ -670,7 +672,7 @@ export class ScreenHost {
     const viewer: Viewer = {
       id, device: a.device, display: display.id, link: stream, window, maxKbps, fullKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
-      sent: 0, dropped: 0, lowered: 0, raised: 0,
+      sent: 0, bytes: 0, dropped: 0, lowered: 0, raised: 0,
     };
     viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
     viewer.offEnd = stream.onEnd(() => this.removeViewer(viewer, "gone"));
@@ -1066,6 +1068,7 @@ export class ScreenHost {
     if (head.kind === FRAME_KIND.config) v.configSent = true;
     if (head.kind === FRAME_KIND.frame) {
       v.sent++;
+      v.bytes += bytes.byteLength;
       v.unacked.push({ ts: head.timestamp, at: this.now() });
     }
     const size = bytes.byteLength;
@@ -1247,7 +1250,7 @@ export class ScreenHost {
   private detach(v: Viewer): void {
     v.done = true;
     clearTimeout(v.directTimer);
-    if (v.live) this.opts.log?.(`watch ${v.id} ended after ${Math.round((this.now() - v.since) / 1000)} s: ${v.sent} pictures sent, ${v.dropped} dropped, ${v.lowered} times lowered, ${v.path}${v.report !== undefined ? `; the viewer last saw ${reportWords(v.report)}` : ""}`);
+    if (v.live) this.opts.log?.(`watch ${v.id} ended after ${Math.round((this.now() - v.since) / 1000)} s: ${v.sent} pictures sent (${Math.round(v.bytes / 1000)} KB), ${v.dropped} dropped, ${v.lowered} times lowered, ${v.path}${v.report !== undefined ? `; the viewer last saw ${reportWords(v.report)}` : ""}`);
     v.offData();
     v.offEnd();
     this.viewers.delete(v.id);

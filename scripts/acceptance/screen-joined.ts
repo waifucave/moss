@@ -11,7 +11,8 @@
 // It is red when a picture, a press or a key does not come through. Numbers are a runner's (no graphics card, a small display): a floor.
 //
 // Only on a GitHub-hosted runner: it captures the screen and presses on it.
-//   bun scripts/acceptance/screen-joined.ts --helper <moss-screen> --harness <screen-harness> --link <moss-link>
+//   bun scripts/acceptance/screen-joined.ts --helper <moss-screen> --harness <screen-harness> --link <moss-link> [--relay]
+// With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -37,10 +38,14 @@ const arg = (name: string): string => {
   if (v === undefined || !existsSync(v)) { console.error(`screen-joined: --${name} <path> is missing or names no file`); process.exit(2); }
   return resolve(v);
 };
+const RELAY = process.argv.includes("--relay");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
 const root = mkdtempSync(join(realpathSync(tmpdir()), "sj-"));
+// The link's own test switch leaves it no direct way; the engine hands its link no environment, so a wrapper sets it.
+const link = RELAY ? join(root, "relay-link") : LINK;
+if (RELAY) writeFileSync(link, `#!/bin/sh\nMOSS_LINK_TEST_NO_IP=1 exec ${JSON.stringify(LINK)} "$@"\n`, { mode: 0o700 });
 const logs = process.env.JOINED_LOGS ?? join(root, "logs");
 mkdirSync(logs, { recursive: true });
 
@@ -101,7 +106,7 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
   `], { cwd: REPO, env, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`${name}'s bundled plugins didn't build: ${built.stderr.slice(-300)}`);
   start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
-    ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: LINK, MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
+    ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: link, ...(RELAY ? { MOSS_ACCEPTANCE_LINK_RELAY: "1" } : {}), MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
   });
   const token = (f: string) => readFileSync(join(home, "run", f), "utf8").trim();
   await until(`${name}'s engine up`, 180_000, () => logOf(name).includes("[parts] the environment node, the browser and the agents are up") && existsSync(join(home, "run", HARNESS_TOKEN_FILE)));
@@ -197,6 +202,8 @@ function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; 
 }
 const numbersOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-numbers]")?.innerText.replace(/\\n+/g, " | ") ?? "(none)"`));
 
+const noticeOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-relay-notice]")?.innerText ?? "(no notice)"`));
+
 async function main(): Promise<void> {
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
   const [alpha, beta] = await Promise.all([
@@ -255,9 +262,11 @@ async function main(): Promise<void> {
     await sleep(500);
     await take(page);
     await sleep(6_000);
-    const watched = pictureRows("watch", await take(page), 6);
+    const seen = await take(page), watchedSizes = seen.sizes;
+    const watched = pictureRows("watch", seen, 6);
     row("watch_panel_says", await numbersOf(page));
-    check("watch_shows_video", watched.fps >= 5, `${watched.fps} a second`);
+    if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
+    check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second`);
 
     // Take over: the same view, and the person's presses.
     await press("Take over", "[data-screen-take]");
@@ -265,7 +274,7 @@ async function main(): Promise<void> {
     await take(page);
     await sleep(15_000);
     const video = pictureRows("control", await take(page), 15);
-    check("control_shows_video", video.fps >= 5, `${video.fps} a second`);
+    check("control_shows_video", video.fps >= (RELAY ? 2 : 5), `${video.fps} a second`);
 
     // Each press's two halves: to the card (its own clock when the click came), and from there to the picture that shows it.
     const presses: number[] = [], inward: number[] = [], outward: number[] = [];
@@ -276,7 +285,7 @@ async function main(): Promise<void> {
       const was = before.pictures.at(-1)?.green;
       const at = await block();
       await cdp.click(page, at.x, at.y);
-      await sleep(600 + (i % 5) * 37);
+      await sleep((RELAY ? 1_500 : 600) + (i % 5) * 37);
       const after = await take(page);
       const from = was ?? after.pictures[0]?.green;
       const flip = after.pictures.find((p) => p.green !== from && p.at >= (after.presses[0] ?? Infinity));
