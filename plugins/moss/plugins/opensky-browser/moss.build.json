@@ -1,0 +1,24 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts). Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "linux-x64": [
+      {
+        "url": "https://github.com/waifucave/opensky/archive/61e2e570cb83c71af29cbd724cdc07e0055b78d7.tar.gz",
+        "sha256": "288480ceef86244893de2a35c42a94b13946706f8ea0b1bd01fa4aac95178aa6",
+        "into": "runtime",
+        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "exclude": ["src/browser/playwright-launch.mjs"]
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/waifucave/opensky/archive/61e2e570cb83c71af29cbd724cdc07e0055b78d7.tar.gz",
+        "sha256": "288480ceef86244893de2a35c42a94b13946706f8ea0b1bd01fa4aac95178aa6",
+        "into": "runtime",
+        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "exclude": ["src/browser/playwright-launch.mjs"]
+      }
+    ]
+  }
+}

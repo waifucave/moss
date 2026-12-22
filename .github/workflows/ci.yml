@@ -377,6 +377,10 @@ jobs:
         if: env.WORKSPACES == 'true' && runner.os != 'Windows'
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
 
+      - name: OpenSky's runtime, for the browser-only plugin's rows
+        if: env.WORKSPACES == 'true' && runner.os != 'Windows'
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
+
       - name: Workspaces · test
         if: env.WORKSPACES == 'true' && runner.os != 'Linux'
         run: bun scripts/workspaces.ts run test
@@ -695,6 +699,9 @@ jobs:
 
       - name: OpenSky's runtime, for the opensky plugin's server rows
         run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+
+      - name: OpenSky's runtime, for the browser-only plugin's rows
+        run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
 
       - name: Workspaces · test (on a private Secret Service)
         run: scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test

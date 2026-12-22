@@ -41,7 +41,7 @@ export interface BrowserAttachDeps {
  *  (the OpenSky client's `builtinPipeName` is the same six lines). */
 export function builtinPipeName(socketPath: string): string {
   let hash = 0x811c9dc5;
-  for (const ch of socketPath) {
+  for (const ch of socketPath.replaceAll("\\", "/")) {
     hash ^= ch.codePointAt(0) ?? 0;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
