@@ -824,13 +824,24 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     row("child_stats", stats.as_ref().map_or("none".to_string(), |s| format!("kbps={} maxKbps={} sent={} bytes={} keyframes={} dropped={} lowered={} raised={}", s["kbps"], s["maxKbps"], s["sent"], s["bytes"], s["keyframes"], s["dropped"], s["lowered"], s["raised"])));
     check("child_set_max_in_stats", stats.as_ref().is_some_and(|s| s["maxKbps"] == 600 && s["kbps"].as_u64().unwrap_or(9999) <= 600), "maxKbps is not 600");
 
-    // A still screen costs nothing, and a keyframe on request still comes.
+    // A still screen has its last picture made sharp and then costs nothing, and a keyframe on request still comes.
+    let still_bytes = c.st(|s| s.wire_bytes);
     paint(colour, 255, 255, 255);
     pump(1800);
+    let sharp = Instant::now();
+    let mut quiet = false;
+    while !quiet && sharp.elapsed().as_secs() < 12 {
+        let n = c.st(|s| s.frames.len());
+        pump(1000);
+        quiet = c.st(|s| s.frames.len()) == n;
+    }
+    let spent = c.st(|s| s.wire_bytes) - still_bytes;
+    let most = u64::from(screen.px_w) * u64::from(screen.px_h) / 2;
+    row("child_still_screen_sharp_after_s", format!("{:.1}, {spent} bytes", 1.8 + sharp.elapsed().as_secs_f64()));
+    check("child_still_screen_is_sharp_soon", quiet && (spent as u64) < most, format!("{spent} bytes, at most {most}"));
     let n0 = c.st(|s| s.frames.len());
     pump(3000);
     let still = c.st(|s| s.frames.len()) - n0;
-    // Counted after the first frame and after the change settled; the repeats an encoder needs are done by then.
     row("child_still_screen_wire_frames_3s", still);
     check("child_still_screen_costs_nothing", still == 0, format!("{still} frames while nothing changed"));
     let k0 = c.st(|s| s.frames.iter().filter(|f| f.key).count());

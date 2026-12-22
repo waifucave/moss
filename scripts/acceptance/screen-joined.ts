@@ -39,6 +39,7 @@ const arg = (name: string): string => {
   return resolve(v);
 };
 const RELAY = process.argv.includes("--relay");
+if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");

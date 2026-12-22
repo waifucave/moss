@@ -67,7 +67,7 @@ if (linkHost !== "127.0.0.1") {
 }
 // The joined screen test's second run (screen-joined.ts --relay) alone sets MOSS_ACCEPTANCE_LINK_RELAY: its links have the product's own default relay
 // and, by the link's own test switch in the wrapper it names as the link, no other way.
-const linkRelay = process.env.MOSS_ACCEPTANCE_LINK_RELAY === "1" && process.env.GITHUB_ACTIONS === "true" ? "default" : "disabled";
+const linkRelay = process.env.MOSS_ACCEPTANCE_LINK_RELAY === "1" ? "default" : "disabled";
 const publicTime = { sample: async () => ({ offsetMs: 37.5 + Math.random(), rttMs: 1.25 }) };
 const links = linkBin !== undefined && linkBin !== ""
   ? {
