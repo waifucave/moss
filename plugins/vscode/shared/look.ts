@@ -247,6 +247,8 @@ export function lookOf(tokens: Tokens, narrow = false): Look {
   const settings: Record<string, unknown> = {
     // The scheme's own built-in theme, with MOSS's colours over it; MOSS's light or dark decides it, never the browser's.
     "workbench.colorTheme": scheme === "dark" ? "Default Dark Modern" : "Default Light Modern",
+    "workbench.productIconTheme": "moss-controls",
+    "workbench.iconTheme": "moss-files",
     "window.autoDetectColorScheme": false,
     "workbench.colorCustomizations": colors,
     // The editor's own welcome, tips, title bar controls and menu are not MOSS's: the panel is a part of MOSS's window.
@@ -273,6 +275,7 @@ export function lookOf(tokens: Tokens, narrow = false): Look {
 
 /** Every key `lookOf` can write, whatever the tokens: the keys the host half owns in the machine settings. */
 export const LOOK_KEYS: readonly string[] = [
+  "workbench.iconTheme", "workbench.productIconTheme",
   "workbench.colorTheme", "window.autoDetectColorScheme", "workbench.colorCustomizations", "workbench.startupEditor", "workbench.tips.enabled",
   "workbench.layoutControl.enabled", "window.commandCenter", "window.menuBarVisibility", "telemetry.telemetryLevel", "update.mode",
   "editor.minimap.enabled", "workbench.activityBar.iconClickBehavior", "workbench.secondarySideBar.defaultVisibility", "chat.disableAIFeatures",

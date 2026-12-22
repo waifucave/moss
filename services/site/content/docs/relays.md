@@ -23,6 +23,6 @@ Choose in Settings, under **Relay** (press **You** at the bottom of the list of 
 | **A server of your own** | Your own relay server, by its `https://` address. |
 | **No relay** | Devices that can't reach each other directly won't connect at all. A small share of pairs are like that. |
 
-Press **Save**. The links use the new choice at once.
+The links use the new choice at once.
 
 A relay plugin you install shows in the list but can't be chosen yet: the links don't take one in the first release.

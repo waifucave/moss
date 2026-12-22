@@ -167,10 +167,15 @@ describe("where the mark is worn", () => {
   test("the in-app mark is the kit's single-colour path, and wears Night on light themes and Paper on dark ones", () => {
     const { paths } = markShape(readFileSync(sourcePath("mark/shards-mark-white.svg"), "utf8"));
     expect(paths.length).toBe(1);
+    const shared = readFileSync(join(REPO, "packages/plugin-sdk/src/ui/icons/MossBrandMark.tsx"), "utf8");
+    expect(shared.match(/MOSS_MARK_PATH =\s*"([^"]+)"/)?.[1]).toBe(paths[0]!.d);
+    expect(shared).toContain('viewBox="86 86 828 828"');
+    expect(shared).toContain('<path fill="currentColor" d={MOSS_MARK_PATH} />');
     for (const file of ["plugins/moss/plugins/sidebar/client/icons.tsx", "plugins/moss/plugins/conversation/client/icons.tsx", "plugins/moss/plugins/plugin-index/client/icons.tsx"]) {
       const source = readFileSync(join(REPO, file), "utf8");
-      expect([file, source.match(/MOSS_MARK_PATH =\s*"([^"]+)"/)?.[1]]).toEqual([file, paths[0]!.d]);
-      expect(source).toContain('viewBox="86 86 828 828"');
+      expect(source, file).toMatch(/import \{[^}]*\bMossBrandMark\b[^}]*\} from "@waifucave\/moss-plugin-sdk\/ui"/);
+      expect(source, file).toContain("<MossBrandMark ");
+      expect(source, file).not.toContain("MOSS_MARK_PATH");
     }
     const text = JSON.stringify(JSON.parse(readFileSync(join(REPO, "plugins/moss/plugins/base-theme/theme.json"), "utf8")));
     expect(text.match(/"plugin\.moss\.mark":"(#[0-9A-F]{6})"/g)).toEqual(['"plugin.moss.mark":"#161A33"', '"plugin.moss.mark":"#F6F4EE"']);

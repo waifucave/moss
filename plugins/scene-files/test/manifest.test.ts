@@ -74,8 +74,11 @@ describe("Save as", () => {
     const asked: string[] = [];
     const tree = SaveAsButtons({ exports: ["glb", "obj", "stl"], onSave: (f) => asked.push(f) });
     const html = renderToStaticMarkup(tree);
+    expect(html).toContain('data-moss-icon="save-as"');
     expect(html).not.toContain("<select");
-    expect([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(["Save as GLB…", "Save as OBJ…", "Save as STL…"]);
+    expect([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(["GLB", "OBJ", "STL"]);
+    expect([...html.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(m => m[1])).toEqual(["Save as GLB…", "Save as OBJ…", "Save as STL…"]);
+    expect([...html.matchAll(/<button[^>]*title="([^"]+)"/g)].map(m => m[1])).toEqual(["Save as GLB…", "Save as OBJ…", "Save as STL…"]);
     const pressed = buttons(tree);
     expect(pressed).toHaveLength(3);
     pressed[1]!.props.onClick!();

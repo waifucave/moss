@@ -15,12 +15,12 @@ struct SessionListRow: View {
             Group {
                 switch state {
                 case .needsYou:
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                    MossGlyph(.alert, size: 20).foregroundStyle(.red)
                 case .running, .waiting:
                     Circle().fill(ShardLibrary.shared.accent(for: design))
                         .frame(width: 10, height: 10)
-                case .failed: Image(systemName: "xmark.circle").foregroundStyle(Theme.subtle)
-                case .stopped: Image(systemName: "stop.circle").foregroundStyle(Theme.subtle)
+                case .failed: MossGlyph(.dismiss, size: 20).foregroundStyle(Theme.subtle)
+                case .stopped: MossGlyph(.stopCircle, size: 20).foregroundStyle(Theme.subtle)
                 case .none: EmptyView()
                 }
             }.frame(width: 30)

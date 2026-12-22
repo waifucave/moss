@@ -909,6 +909,21 @@ export async function run(ctx: Ctx): Promise<void> {
         await press(cdp, `the ${name} section`, "button.cl-settings__section", `=${name}`, 10_000);
         await sleep(1_500);
         await shoot(cdp, "04", `settings-${String(k).padStart(2, "0")}-${slug(name)}`);
+        // What a page opens in place, and a page longer than the window at its end.
+        const file = `settings-${String(k).padStart(2, "0")}-${slug(name)}`;
+        const opens = ({ models: "[data-item='model.default'] [data-pick-open]", tools: ".cl-settings__fold", plugins: "[data-plugin-settings='moss/web']" } as Record<string, string>)[slug(name)];
+        if (opens !== undefined) {
+          try {
+            await press(cdp, `what ${name} opens`, opens, undefined, 10_000);
+            await sleep(1_000);
+            await shoot(cdp, "04", `${file}-open`);
+          } catch (e) { say(`SKIPPED 04 settings ${name}, open: ${why(e)}`); }
+        }
+        const long = await docWith(cdp, ".cl-settings__page");
+        if (opens === undefined && long !== undefined && (await cdp.evaluate(long.session, "(() => { const p = document.querySelector('.cl-settings__page'); if (p.scrollHeight <= p.clientHeight + 8) return false; p.scrollTop = p.scrollHeight; return true; })()")) === true) {
+          await sleep(500);
+          await shoot(cdp, "04", `${file}-end`);
+        }
         if (slug(name).startsWith("keys")) {
           // Conversation's live-source keys (currency, stock, weather, Google Maps): pictured with none
           // saved, then with a dummy key saved for the first, its value never shown. The dummy goes in

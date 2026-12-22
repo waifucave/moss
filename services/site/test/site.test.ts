@@ -565,7 +565,7 @@ describe("removing MOSS, as the page says", () => {
     const panel = src("apps", "moss", "src", "window", "bots", "BotPanel.tsx");
     expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
     expect(panel).toContain(">Delete {rec.name}</button>");
-    expect(settings).toContain('<Card title="Archived bots"');
+    expect(settings).toContain('title: "Archived bots"');
     expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other environments keep their copies until you delete it there too. This environment never takes them back."');
     expect(archiving).toContain("Your other environments keep their copies until you delete it there too, and this environment never takes them back.");
     expect(src("packages", "cli", "src", "delete-cli.ts")).toContain('export const DELETE_WORD = "DELETE"');

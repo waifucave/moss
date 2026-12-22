@@ -1,11 +1,14 @@
 // One app and appearance per gallery leg. Both weights use the same mounted conversation,
 // scroll offset and clock. The comparison is local to these pages, never a production switch.
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { captureCrossing, checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
 import { ownsPosition } from "./shard.mjs";
+import { inspectIconControls } from "./icon-measures.mjs";
+
+export const art = JSON.parse(readFileSync(new URL("../../../../../packages/plugin-sdk/src/ui/icons/icons.json", import.meta.url), "utf8"));
 
 const baseline = `
   .conversation, .cl-bot-tab {
@@ -151,6 +154,11 @@ export async function chromePictures(browser, site, out, shard) {
       console.log(`@@END chrome ${theme}_${file}`);
       return bytes;
     };
+    const required = app === "bot" ? ["search", "microphone", "controls"] : ["folder", "terminal"];
+    const seen = await page.evaluate(inspectIconControls, { required, art });
+    console.log(`MOSS icons in ${name}: ${seen.join(", ")}`);
+    await capture(`chrome--${app}-icons.png`);
+    await log.evaluate(el => { el.scrollTop = 850; });
     if (app === "bot") {
       await log.evaluate(el => { el.scrollTop = 0; });
       await page.waitForFunction(() => document.querySelector(".messages").scrollTop === 0);

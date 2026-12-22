@@ -22,6 +22,7 @@ import { talkCommandOf, type TalkCommand } from "./voice";
 import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
+import { SETTINGS_CALLS } from "./settings-calls";
 import type {
   Attachment, BotHomeView, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
@@ -56,14 +57,8 @@ export function botsRunOf(lease: LeaseNow | undefined, here = "this environment"
   return undefined;
 }
 
-/** This environment's `computers.mode` entry from the one settings list (`settings.list`), as the window draws it:
- *  its title, choices and help as the list has them, never a second copy here. */
-export function attachModeOf(r: { computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] } | undefined): { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | undefined {
-  const mine = (r?.computers ?? []).find((c) => c.self === true) ?? (r?.computers ?? [])[0];
-  const e = mine?.entries?.find((x) => x.id === "computers.mode");
-  if (e === undefined || !Array.isArray(e.choices) || e.choices.length === 0) return undefined;
-  return { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change };
-}
+/** What MOSS reads of the settings list (`settings.list`) for itself; the pages read the rest through `settingsCall`. */
+interface ListedSettings { computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }
 
 /** A lease event's lease, read defensively (an older engine's shape never breaks the list). */
 export function leaseOf(raw: unknown): LeaseNow | undefined {
@@ -478,6 +473,8 @@ export class MossEngine {
   private chatPairResult: MossView["chatPairResult"];
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
+  /** Counts the changes to any environment's settings (here, on another device, or by a bot): an open Settings reads them again. */
+  private settingsRev = 0;
   private readonly deviceRows = new Map<string, string>();
   private connectedOnce = false;
 
@@ -551,7 +548,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -1072,8 +1069,13 @@ export class MossEngine {
         break;
       }
       case "settings_changed":
-        if (Array.isArray(e.ids) && !e.ids.includes("computers.mode") && !e.ids.includes("computer.level")) return;
+        this.settingsRev++;
+        if (Array.isArray(e.ids) && !e.ids.includes("computers.mode") && !e.ids.includes("computer.level")) break;
         this.devicesRev++;
+        break;
+      case "tool_settings_changed":
+      case "ui_settings_changed":
+        this.settingsRev++;
         break;
       case "device_removed":
         if (typeof e.id === "string") this.deviceRows.delete(e.id);
@@ -1116,6 +1118,8 @@ export class MossEngine {
         // providers the setup counts.
         void this.loadTalk();
         this.setupAgain();
+        this.settingsRev++;
+        this.changed();
         return;
       case "plugin_auth_changed":
         // A key or a sign-in added or removed, here or in MOSS Code: the setup may be done, or need a model again.
@@ -1407,7 +1411,7 @@ export class MossEngine {
   async settings(): Promise<SettingsView> {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
-      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
+      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
       this.read<{ computers: { name: string; level: string; self?: boolean; link?: string; state?: string; hasDisplay?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
@@ -1424,19 +1428,12 @@ export class MossEngine {
       }
       signIns = rows;
     }
-    const listed = await this.read<{ computers: { computer: string; self: boolean; entries: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>("devices", "settings.list", {});
-    const attachEntry = attachModeOf(listed);
-    const phoneAlerts = listed?.computers?.find(c => c.self)?.entries?.flatMap(e =>
-      e.id.startsWith("push.") && !e.id.startsWith("push.session.") && e.change === "yes" && typeof e.value === "boolean"
-        ? [{ id: e.id, title: e.title, help: e.help, value: e.value }] : []);
     return {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
       computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true || c.link === "self" ? { self: true as const } : {}),
         ...(c.state !== undefined && c.state !== "online" ? { screenUnavailable: "Offline" as const } : c.hasDisplay === false ? { screenUnavailable: "No display" as const } : {}) })),
-      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
-      attach: attachEntry ?? "waiting",
-      ...(phoneAlerts?.length ? { phoneAlerts } : {}),
+      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.isMain === true ? { main: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
     };
   }
 
@@ -1449,6 +1446,18 @@ export class MossEngine {
     if (mine === undefined || entry === undefined || !(entry.choices ?? []).some((c) => String(c.value) === mode)) return false;
     const r = await this.act("settings.set", { computer: mine.computer, id: "computers.mode", value: mode }, "How agents reach other environments");
     return r.ok;
+  }
+
+  /** One of Settings' own calls (settings-calls.ts names them all; main has already asked for the person's press where it is a
+   *  change). The engine's own words for a refusal stay in the log: the page says plainly that nothing changed. */
+  async settingsCall(method: string, params: Record<string, unknown>): Promise<{ ok: true; value: unknown } | { ok: false }> {
+    const client = this.client;
+    if (client === undefined || !Object.hasOwn(SETTINGS_CALLS, method)) return { ok: false };
+    try {
+      return { ok: true, value: await client.request(method, params, 30_000) };
+    } catch {
+      return { ok: false };
+    }
   }
 
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),
@@ -1571,7 +1580,7 @@ export class MossEngine {
   /** Keeps one switch in the notifier's own field. A change the engine puts on a card isn't kept yet: it says so. */
   async setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }> {
     if (key.startsWith("push.")) {
-      const listed = await this.ask<NonNullable<Parameters<typeof attachModeOf>[0]>>("settings.list", {});
+      const listed = await this.ask<ListedSettings>("settings.list", {});
       const mine = listed?.computers?.find(c => c.self);
       if (!mine?.entries?.some(e => e.id === key && e.change === "yes" && typeof e.value === "boolean")) return { ok: false, why: "That notification setting is unavailable." };
       const saved = await this.act<{ applied: boolean }>("settings.set", { computer: mine.computer, id: key, value: on }, "Saving phone notifications");
@@ -1630,7 +1639,7 @@ export class MossEngine {
 
   private async botToolType(bot: string) {
     const id = `bot:${bot}.toolType`;
-    const list = await this.ask<NonNullable<Parameters<typeof attachModeOf>[0]>>("settings.list", {});
+    const list = await this.ask<ListedSettings>("settings.list", {});
     for (const env of list?.computers ?? []) {
       const e = env.entries?.find((x) => x.id === id);
       if (!e?.choices?.length || typeof e.value !== "string") continue;

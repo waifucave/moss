@@ -1,9 +1,9 @@
-import { AppView } from "@waifucave/moss-plugin-sdk/ui";
+import { AppView, ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { useId, useRef, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { clip, firstLine, hostOf } from "../format";
-import { IconChevron, IconFileText, IconGlobe, IconPencil, IconSparkles, IconTerminal, IconWrench } from "../icons";
+import { IconChevron } from "../icons";
 import { StatusGlyph } from "../parts";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
@@ -51,14 +51,32 @@ function runKind(calls: readonly ToolCall[]): string {
   return kinds.size === 1 ? [...kinds][0]! : "mixed";
 }
 
-/** The run's kind as one icon, for a theme that shows the run as a card (`.cl-conv-tools__icon`, hidden in the stock look). */
-function kindIcon(kind: string): { name: string; glyph: ReactNode } {
-  if (kind === "write") return { name: "edit", glyph: <IconPencil /> };
-  if (kind === "bash") return { name: "terminal", glyph: <IconTerminal /> };
-  if (kind === "websearch" || kind === "webfetch" || kind === "browser") return { name: "web", glyph: <IconGlobe /> };
-  if (kind === "agent" || kind === "task") return { name: "agent", glyph: <IconSparkles /> };
-  if (kind === "read" || /(^|-)(read|note|notes|file|files)(-|$)/.test(kind)) return { name: "file", glyph: <IconFileText /> };
-  return { name: "tool", glyph: <IconWrench /> };
+// In a mixed run, follow the active call. An expanded script can include calls from several tool sets.
+function runIcon(calls: readonly ToolCall[]): ToolIconName {
+  const active = calls.find(c => c.status === "running");
+  if (active) {
+    const child = active.children?.find(c => c.status === "running");
+    return toolIcon(child?.name ?? active.name);
+  }
+  const names = new Set(calls.map(c => toolIcon(c.name)));
+  // Looking up a command and then using it is one operation in the collapsed
+  // transcript. Keep the lookup's own drawing in its expanded row.
+  const actions = [...names].filter(name => name !== "glossary" && name !== "tool-search");
+  if (actions.length === 1) return actions[0]!;
+  return names.size === 1 ? [...names][0]! : "tools";
+}
+
+function RunMark({ name, status, row = false }: { name: ToolIconName; status: ToolCall["status"]; row?: boolean }) {
+  const moving = status === "running" && hasToolMotion(name);
+  return (
+    <>
+      <span className={row ? "cl-conv-call__icon" : "cl-conv-tools__icon"} data-icon={name}
+        {...(moving ? { role: "img", "aria-label": S.toolRunning } : { "aria-hidden": true })}>
+        <ToolIcon name={name} running={moving} size={16} className="cl-conv-icon" />
+      </span>
+      {!moving && <StatusGlyph status={status} />}
+    </>
+  );
 }
 
 /** A one-call run's result in a few words, for a theme that shows the run as a card (`.cl-conv-tools__meta`): its
@@ -176,9 +194,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
   const diffs = calls.filter((c) => c.diff);
   const apps = calls.filter((c) => c.app);
-  // What a theme can show of the run as a card (hidden in the stock look): the kind's icon, and for one call its hint
-  // and its result in a few words.
-  const kind = kindIcon(runKind(calls));
+  const kind = runIcon(calls);
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
@@ -196,7 +212,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
     return (
       <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
         <div className="cl-conv-call__head">
-          <StatusGlyph status={call.status} />
+          <RunMark name={toolIcon(call.name)} status={call.status} row />
           <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(callName(call, ctx.botId))}</span>
           {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
           <CallDetail call={call} ctx={ctx} />
@@ -219,10 +235,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
-        <span className="cl-conv-tools__icon" data-icon={kind.name} aria-hidden="true">
-          {kind.glyph}
-        </span>
-        <StatusGlyph status={status} />
+        <RunMark name={kind} status={status} />
         {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
@@ -230,6 +243,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
           <span className="cl-conv-tools__chips">
             {own.map((c) => (
               <span key={c.callId} className="cl-conv-chip" data-tool={toolKind(c.name)} data-kind={c.display?.kind} data-status={c.status} title={titleFor(c, ctx.botId)}>
+                {calls.length > 1 && <ToolIcon name={toolIcon(c.name)} size={14} className="cl-conv-icon" running={false} />}
                 {c.display?.swatch && /^#[0-9A-Fa-f]{6}$/.test(c.display.swatch) ? <span className="cl-conv-chip__swatch" aria-hidden="true" style={{ background: c.display.swatch }} /> : null}
                 <bdi>{chipText(c)}</bdi>
               </span>

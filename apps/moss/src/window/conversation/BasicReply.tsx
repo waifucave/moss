@@ -1,4 +1,5 @@
 import { useContext, useRef, useState } from "react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { safeLink, targetOf } from "../../../../../plugins/moss/plugins/conversation/client/links";
 import type { FenceBlock } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
@@ -41,14 +42,14 @@ function Places({ places }: { places: Place[] }) {
           onClick={() => move(i, zoom)}>{i+1}</button>;
       })}
       <div className="basic-map__zoom">
-        <button type="button" aria-label="Zoom in" disabled={zoom === 18} onClick={() => move(picked, zoom + 1)}>+</button>
-        <button type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => move(picked, zoom - 1)}>−</button>
+        <button type="button" aria-label="Zoom in" disabled={zoom === 18} onClick={() => move(picked, zoom + 1)}><MossIcon name="plus" size={18} /></button>
+        <button type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => move(picked, zoom - 1)}><MossIcon name="minus" size={18} /></button>
       </div>
       {Object.keys(tiles).length > 0 && <button className="basic-map__source" type="button" onClick={() => void bridge().openLink("https://www.openstreetmap.org/copyright")}>© OpenStreetMap contributors</button>}
     </div>
     {mac && !nativeFailed && <button className="basic-map__native" type="button" onClick={async e => {
       if (e.nativeEvent.isTrusted && !await bridge().showPlaces?.(places).catch(() => false)) nativeFailure(true);
-    }}>Explore in Apple Maps ↗</button>}
+    }}>Explore in Apple Maps <MossIcon name="open" size={14} /></button>}
     {!Object.keys(tiles).length && <button type="button" className="text-button" data-load-streets="" disabled={loading} onClick={() => move(picked, zoom, true)}>
       {loading ? "Loading streets" : requested ? "Streets unavailable · Try again" : "Show streets with OpenStreetMap"}
     </button>}
@@ -100,8 +101,8 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
     {missing && <small role="alert">Couldn’t open this photo.</small>}
     <div className="basic-photos__footer">
       <span aria-live="polite"><strong>{title}</strong>{photo.caption && <small>{photo.caption}</small>}</span>
-      {photos.length > 1 && <><button type="button" aria-label="Previous photo" onClick={() => go(i-1)}>‹</button>
-        <small>{i+1} / {photos.length}</small><button type="button" aria-label="Next photo" onClick={() => go(i+1)}>›</button></>}
+      {photos.length > 1 && <><button type="button" aria-label="Previous photo" onClick={() => go(i-1)}><MossIcon name="chevron-left" size={18} /></button>
+        <small>{i+1} / {photos.length}</small><button type="button" aria-label="Next photo" onClick={() => go(i+1)}><MossIcon name="chevron-right" size={18} /></button></>}
     </div>
   </div>;
 }
@@ -124,7 +125,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
       const href = safeLink(url);
       return <button type="button" className="basic-row" key={i} title={href} disabled={live || !href}
         onClick={e => { if (e.nativeEvent.isTrusted && href) fence.onOpenLink?.(href); }}>
-        <span>{title}{caption && <small>{caption}</small>}<small dir="ltr">{href && targetOf(href)}</small></span><b aria-hidden="true">↗</b>
+        <span>{title}{caption && <small>{caption}</small>}<small dir="ltr">{href && targetOf(href)}</small></span><MossIcon name="open" size={16} />
       </button>;
     })}
     {block.type === "session" && <button type="button" className="basic-row" disabled={live} onClick={async e => {
@@ -132,7 +133,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
       setBusy(true); setFailure(false);
       const ok = await bridge().openCodingSession?.(block.id).catch(() => false);
       setFailure(!ok); setBusy(false);
-    }}><span>{block.title}<small>{busy ? "Opening MOSS Code" : "Open in MOSS Code"} · <bdi>{block.id}</bdi></small></span><b aria-hidden="true">›</b></button>}
+    }}><span>{block.title}<small>{busy ? "Opening MOSS Code" : "Open in MOSS Code"} · <bdi>{block.id}</bdi></small></span><MossIcon name="chevron-right" size={16} /></button>}
     {failure && <small role="alert">Couldn’t open this session.</small>}
     {block.type === "photos" && <Photos photos={block.items} message={message} bot={bot} />}
     {block.type === "map" && <Places places={block.items} />}

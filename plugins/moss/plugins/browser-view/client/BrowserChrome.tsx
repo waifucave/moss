@@ -8,6 +8,7 @@
 // the live view in another panel; the paused mark is a line above the frame).
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BEZEL, KINDS } from "./device";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
 import { S } from "./strings";
 import type { AnnotateTool, BrowserChromeProps } from "./types";
@@ -134,7 +135,7 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
                   closeMenu();
                 }}
               >
-                {S.device[kind]}
+                <MossIcon name={kind} size={16} className="cl-browser-icon" />{S.device[kind]}
               </button>
             ))}
             <button type="button" className="cl-browser__button" aria-label={S.device.rotate} title={S.device.rotate} disabled={device.choice.kind === "fit"} aria-pressed={device.choice.kind !== "fit" ? device.choice.rotated : undefined} onClick={device.onRotate}>

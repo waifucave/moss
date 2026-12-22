@@ -20,6 +20,8 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { commonControls, disclosurePainter, editorIcons, namedPainter } from "./ui-icons";
+import { checkBundledRegistry, panelControls, panelSource } from "./panel-icons";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -242,7 +244,7 @@ function run(cmd: string[], cwd?: string): string {
 }
 
 /** A shallow checkout of `repo` at exactly `commit`, with no line-ending changes. */
-function checkout(repo: string, commit: string, dir: string): void {
+export function checkout(repo: string, commit: string, dir: string): void {
   mkdirSync(dir, { recursive: true });
   run(["git", "init", "-q"], dir);
   run(["git", "config", "core.autocrlf", "false"], dir);
@@ -260,6 +262,20 @@ function applyAll(dir: string, patches: string[]): void {
     run(["git", "apply", p], dir);
     console.log(`[craft] applied ${p.slice(p.lastIndexOf("/") + 1)}`);
   }
+}
+
+// The menu arrow is a widget glyph. The SVG registry never sees it.
+// Separately downloaded editors use just this pinned widget patch in previews.
+export function prepareDisclosures(libs: string, preview?: Pins) {
+  const name = "0006-moss-disclosures.patch";
+  if (preview) {
+    const file = join(patchDir("libs"), name);
+    if (sha256(readFileSync(file)) !== preview.libs.patches[name]) throw new Error("Unpinned editor disclosure patch");
+    applyAll(libs, [file]);
+  }
+  const folder = join(libs, "crates/ui-widgets/src/controls/disclosure");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "moss_icons.rs"), disclosurePainter());
 }
 
 /** Each asset read from its pinned commit, checked against its blob hash, and written into the checkout. */
@@ -280,7 +296,7 @@ async function putAssets(dir: string, a: Assets): Promise<void> {
 
 /** craft-fonts at its pinned commit in `dir`: each manifest checked against its pin, every face and licence file it names
  *  present, and every face against the manifest's SHA-256. Says the faces `editorId`'s web build embeds. */
-function putCraftFonts(dir: string, c: CraftFonts, editorId: string): void {
+export function putCraftFonts(dir: string, c: CraftFonts, editorId: string): void {
   checkout(c.repo, c.commit, dir);
   let faces = 0;
   const web: FontRow[] = [];
@@ -300,12 +316,12 @@ function putCraftFonts(dir: string, c: CraftFonts, editorId: string): void {
   console.log(`[craft] ${c.repo}: ${faces} faces checked against their manifests; a web build embeds ${web.map((r) => `${r.family} ${r.style} (${r.licence}, sha256 ${r.sha256.slice(0, 12)})`).join(", ")}`);
 }
 
-function libsMembers(libsDir: string): { name: string; dir: string }[] {
+export function libsMembers(libsDir: string): { name: string; dir: string }[] {
   const meta = JSON.parse(run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"], libsDir)) as { packages: { name: string; manifest_path: string }[] };
   return meta.packages.map((p) => ({ name: p.name, dir: resolve(p.manifest_path, "..") }));
 }
 
-async function main(argv: string[]): Promise<void> {
+export async function prepareCraft(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
   const flag = (name: string): string | undefined => {
     const i = rest.indexOf(name);
@@ -326,7 +342,22 @@ async function main(argv: string[]): Promise<void> {
   const libsDir = join(into, "libs");
   checkout(pins.libs.repo, libsRev, libsDir);
   applyAll(libsDir, libsPatchesFor(pins, rest.includes("--libs-only") ? undefined : id).map((n) => join(patchDir("libs"), n)));
-  if (rest.includes("--libs-only")) return;
+  const sharedOnly = rest.includes("--libs-only");
+  const names = new Map<string, string>();
+  // The Photo library has its own enum and no shared SVG registry in this revision.
+  if (sharedOnly || id !== "lightcraft") {
+    prepareDisclosures(libsDir);
+    const ui = join(libsDir, "crates/ui-contract");
+    for (const [command, drawing] of commonControls(readFileSync(join(ui, "icons/icons.toml"), "utf8"))) names.set(command, drawing);
+    if (!sharedOnly && (id === "vectorcraft" || id === "pdfcraft")) {
+      for (const [command, drawing] of panelControls(id)) names.set(command, drawing);
+    }
+    const registry = join(ui, "src/primitives/icon");
+    mkdirSync(registry, { recursive: true });
+    writeFileSync(join(registry, "moss_icons.rs"), namedPainter(names));
+    console.log(`[craft] ${names.size} UI commands have MOSS drawings`);
+  }
+  if (sharedOnly) return;
   if (editor === undefined) throw new Error(`no editor ${JSON.stringify(id)} in pins.json`);
   const dir = join(into, id);
   checkout(editor.repo, editor.commit, dir);
@@ -340,6 +371,15 @@ async function main(argv: string[]): Promise<void> {
     if (other.length > 0) console.log(`[craft] ${id} Cargo.lock also names ${repo} at other revs (${other.length} source line(s)); the patched checkout supersedes them`);
   }
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
+  const src = join(dir, "crates/ui-egui/src");
+  if (id === "vectorcraft" || id === "pdfcraft") {
+    const registry = id === "vectorcraft" ? "icon_data.rs" : "icons.rs";
+    checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names);
+  } else {
+    const icons = join(src, "icons");
+    mkdirSync(icons, { recursive: true });
+    writeFileSync(join(icons, "moss_icons.rs"), id === "lightcraft" ? panelSource(id) : editorIcons(id));
+  }
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   if (editor.craftFonts === true) {
     const fonts = join(into, "craft-fonts");
@@ -356,7 +396,7 @@ async function main(argv: string[]): Promise<void> {
 
 if (import.meta.main) {
   try {
-    await main(process.argv.slice(2));
+    await prepareCraft(process.argv.slice(2));
   } catch (e) {
     console.error(`[craft] ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);

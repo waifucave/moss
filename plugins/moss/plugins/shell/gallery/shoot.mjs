@@ -10,12 +10,14 @@
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
-import { chromePictures } from "./chrome-pictures.mjs";
+import { art, chromePictures } from "./chrome-pictures.mjs";
+import { measureIcons, weightStudy } from "./icon-measures.mjs";
+import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
@@ -563,9 +565,9 @@ async function checkSubject(page, id, theme) {
 
 const browser = await chromium.launch();
 const problems = [];
-async function openGallery(only) {
+async function openGallery(only, capture = "windows") {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
-  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
@@ -577,6 +579,7 @@ async function openGallery(only) {
 
   const url = pathToFileURL(join(site, "index.html"));
   url.searchParams.set("shoot", "1");
+  url.searchParams.set("capture", capture);
   if (only) url.searchParams.set("story", only);
   else url.searchParams.set("share", `${shard.index}/${shard.count}`);
   await page.goto(url.href);
@@ -612,9 +615,16 @@ try {
 }
 const page = await openGallery();
 const overview = page;
+const kit = await openGallery(undefined, "icons");
 const interactive = new Map();
 const ids = JSON.parse(await page.locator("[data-gallery-order]").getAttribute("data-gallery-order"));
-const mounted = new Set(await page.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story)));
+const mounted = new Set();
+for (const part of [overview, kit]) {
+  for (const id of await part.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story))) {
+    if (mounted.has(id)) throw new Error(`The gallery mounted ${id} twice`);
+    mounted.add(id);
+  }
+}
 for (const [index, id] of ids.entries()) {
   if ((ownsPosition(shard, index) || ownsPosition(shard, ids.length + index)) && !mounted.has(id)) {
     throw new Error(`The gallery did not mount its assigned story ${id}`);
@@ -646,12 +656,16 @@ for (const [id, label] of presses) {
 // screen's shot, in each theme (a page has one focus), so the focus line shows as a person's Tab would draw it.
 const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
+broken.push(...await kit.$$eval("[data-story-error]", (els) => els.map(e => e.getAttribute("data-story-error"))));
 console.log(`${ids.length} stories`);
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
-// The card-stack stories also take real presses. Keep the two themes of each
-// stack on the same page so the restore press is checked on the next visit.
+// The card stack and the browser device selector take real presses. Isolate
+// each from the shared document's focus and scroll changes, like the reply
+// buttons above. Keep both appearances together to exercise closing the menu.
+const browserDeviceStory = "shell/tabs-browser-1024";
 for (const [position, id] of ids.entries()) {
-  if (id.startsWith("screen/cards-three-") && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
+  const needsWindow = id.startsWith("screen/cards-three-") || id === "icons/tool-motion" || id === browserDeviceStory;
+  if (needsWindow && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
     interactive.set(id, await openGallery(id));
   }
 }
@@ -670,26 +684,42 @@ let foreground;
 const startedAt = Date.now();
 console.log(`gallery shard ${shard.index}/${shard.count}: ${themes.length * ids.length} (theme, story) pairs in all`);
 
-for (const [themeAt, theme] of themes.entries()) {
+// Capture the sheets first, with the same (theme, story) ownership and checks. Publish them as soon
+// as they exist, so a later problem in a full-window story cannot discard the evidence.
+const iconWindow = interactive.get("icons/tool-motion");
+const windowPages = [overview, ...[...interactive.values()].filter(p => p !== iconWindow)];
+const iconPages = iconWindow ? [kit, iconWindow] : [kit];
+for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries()) {
+  // Both appearances have been checked and saved. Release the thousands of
+  // offscreen size samples before painting all the desktop windows.
+  if (!icons && themeAt === 0) await Promise.all(iconPages.map(p => p.close()));
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
-  for (const window of [overview, ...interactive.values()]) {
-    await window.emulateMedia({ colorScheme: theme });
+  for (const window of (icons ? iconPages : windowPages)) {
+    await window.emulateMedia({ colorScheme: theme, ...(window === interactive.get("icons/tool-motion") ? { reducedMotion: "no-preference" } : {}) });
     await window.evaluate((t) => {
       document.documentElement.dataset.theme = t;
     }, theme);
   }
   mkdirSync(join(out, theme), { recursive: true });
   for (const [idAt, id] of ids.entries()) {
+    if (icons !== id.startsWith("icons/")) continue;
     if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
     shotCount++;
-    const page = interactive.get(id) ?? overview;
+    const page = interactive.get(id) ?? (icons ? kit : overview);
     if (foreground !== page) {
       await page.bringToFront();
       foreground = page;
     }
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    if (id.startsWith("icons/")) {
+      const sheet = frame.locator("[data-icon-sheet]");
+      const measures = await sheet.evaluate(measureIcons);
+      console.log(`${theme}/${id}\n${measures.join("\n")}`);
+      if (id === "icons/tool-motion") problems.push(...await captureToolMotion(page, sheet, join(out, theme, "icons--tools-live.png")));
+      await sheet.screenshot({ scale: "css", path: join(out, theme, `${id.replaceAll("/", "--")}-1x.png`) });
+    }
     if (id.startsWith("materials/")) {
       await frame.locator(`canvas[data-drawn="${theme}"]`).waitFor({ state: "visible", timeout: 5000 });
     }
@@ -803,7 +833,7 @@ for (const [themeAt, theme] of themes.entries()) {
         const out = { options: 0, outside: [], covering: [], wrapped: [] };
         const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
         const d = dialog.getBoundingClientRect();
-        for (const row of root.querySelectorAll(".cl-settings__row--stacked")) {
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps")) {
           const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
           for (const b of row.querySelectorAll("[role=radio]")) {
             const x = b.getBoundingClientRect();
@@ -899,6 +929,57 @@ for (const [themeAt, theme] of themes.entries()) {
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), caret: "hide" });
+    if (icons) {
+      const base = id.replaceAll("/", "--");
+      const files = [base + ".png", base + "-1x.png"];
+      if (id === "icons/tool-motion") files.push("icons--tools-live.png", "icons--terminal-live.png", "icons--terminal-steps.png", "icons--terminal-inline.png");
+      if (id === "icons/panel-wordcraft") {
+        const study = frame.locator("[data-type-comparison]");
+        const comparison = "icons--type-comparison.png";
+        if (await study.locator("svg").count() !== 48) throw new Error("Missing type samples");
+        await study.screenshot({ scale: "css", path: join(out, theme, comparison) });
+        files.push(comparison);
+        const file = "icons--font-group.png";
+        const group = frame.locator("[data-font-group]");
+        if (await group.locator("svg").count() !== 23 || await group.locator('[data-moss-icon="chevron-down"]').count() !== 7)
+          throw new Error("Incomplete font controls reference");
+        await group.screenshot({ scale: "css", path: join(out, theme, file) });
+        files.push(file);
+      }
+      if (id === "icons/panel-vectorcraft") {
+        const file = "icons--vector-column.png";
+        const column = frame.locator("[data-vector-column]");
+        if (await column.locator("svg").count() !== 22) throw new Error("Incomplete Vector column reference");
+        await column.screenshot({ scale: "css", path: join(out, theme, file) });
+        files.push(file);
+      }
+      if (id === "icons/all") {
+        const study = await frame.locator("[data-icon-sheet]").evaluateHandle(weightStudy, art.stroke);
+        try {
+          for (const scale of ["css", "device"]) {
+            const file = scale === "css" ? "icons--weights-1x.png" : "icons--weights.png";
+            await study.asElement().screenshot({ scale, path: join(out, theme, file) });
+            files.push(file);
+          }
+          for (const pen of ["1.875", "1.5"]) {
+            const file = "icons--weight-" + pen.replace(".", "") + ".png";
+            const row = await study.asElement().$(`[data-weight="${pen}"]`);
+            await row.screenshot({ scale: "css", path: join(out, theme, file) });
+            files.push(file);
+          }
+        } finally {
+          await study.evaluate(el => el.remove());
+          await study.dispose();
+        }
+      }
+      for (const file of files) {
+        const bytes = readFileSync(join(out, theme, file));
+        const data = bytes.toString("base64");
+        console.log(`@@BEGIN shell-gallery ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+        console.log(`@@END shell-gallery ${theme}_${file}`);
+      }
+    }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
     if (id.startsWith("materials/") || id === "screen/project") {
       const label = id === "screen/project" ? "projects" : "bot-materials";
@@ -909,6 +990,28 @@ for (const [themeAt, theme] of themes.entries()) {
       console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
+    if (id === browserDeviceStory) {
+      // Keep the normal tabs picture. Also show the controls a person sees after
+      // pressing Device, using the active page and the panel's own toggle.
+      const opener = frame.getByRole("button", { name: "Device", exact: true });
+      if (await opener.getAttribute("aria-expanded") !== "false") throw new Error(`${theme}/${id}: Device didn't start closed`);
+      await opener.click({ timeout: 5000 });
+      const menu = frame.locator(".cl-browser__device");
+      await menu.waitFor({ state: "visible", timeout: 5000 });
+      if (await opener.getAttribute("aria-expanded") !== "true") throw new Error(`${theme}/${id}: Device didn't announce the menu`);
+      const buttons = await menu.locator("button").evaluateAll((items, stroke) => items.map(b => {
+        const svg = b.querySelector("svg[data-moss-icon]");
+        const r = svg?.getBoundingClientRect();
+        const path = svg?.querySelector("path");
+        return r && r.width > 0 && Math.abs(r.width - r.height) < .01 && path && parseFloat(getComputedStyle(path).strokeWidth) === stroke
+          ? svg.dataset.mossIcon : "invalid";
+      }), art.stroke);
+      if (buttons.join(" ") !== "fit phone tablet rotate-device") problems.push(`${theme}/${id}: device drawings ${buttons.join(" ")}`);
+      await page.mouse.move(0, 0);
+      await frame.screenshot({ scale: "css", path: join(out, theme, "shell--device-selector.png"), animations: "disabled", caret: "hide" });
+      await opener.click({ timeout: 5000 });
+      await menu.waitFor({ state: "detached", timeout: 5000 });
+    }
     if (frameBox && focusEdges.has(id)) {
       // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground
       // a few pixels further in. (Read from the PNG, not from computed style.)
@@ -1044,6 +1147,8 @@ for (const [themeAt, theme] of themes.entries()) {
   }
 }
 await browser.close();
+const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
+if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
 if (problems.length > 0) {

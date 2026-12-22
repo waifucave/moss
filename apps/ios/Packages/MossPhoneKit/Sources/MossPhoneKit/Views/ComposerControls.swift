@@ -28,13 +28,13 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .automatic: "Never asks; the fences still hold"
         }
     }
-    var symbol: String {
+    var symbol: MossIcon {
         switch self {
-        case .readOnly: "eye"
-        case .ask: "hand.raised"
-        case .askRisky: "checkmark.shield"
-        case .acceptEdits: "pencil.and.list.clipboard"
-        case .automatic: "exclamationmark.shield"
+        case .readOnly: .eye
+        case .ask: .hand
+        case .askRisky: .shield
+        case .acceptEdits: .clipboard
+        case .automatic: .shieldAlert
         }
     }
     /// The level id `session.setLevel` takes and `SessionView.level` carries for this level (the desktop's own ids).
@@ -130,7 +130,7 @@ struct PermissionButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: level?.isWidest == true ? "exclamationmark.shield" : "shield")
+            MossGlyph(level?.isWidest == true ? .shieldAlert : .shieldPlain, size: 22)
                 .font(.body.weight(.medium))
                 .foregroundStyle(level == .automatic || level == .acceptEdits
                                  ? ShardLibrary.shared.accent(for: design) : Color.primary)
@@ -255,7 +255,7 @@ struct EffortOverlay: View {
                  + Text((shown ?? effort).map { " " + EffortWord.label($0) } ?? "").foregroundStyle(Theme.subtle))
                     .font(.title2.weight(.medium))
                     .fadesWhenLong(alwaysFade: true)
-                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.subtle)
+                MossGlyph(.chevronRight, size: 15).foregroundStyle(Theme.subtle)
             }
             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
         }
@@ -316,7 +316,7 @@ struct ModelEffortSheet: View {
             Button {
                 if g.id != group?.id { Task { await model.setModel(g.base) } }
             } label: {
-                if g.id == group?.id { Label(g.title, systemImage: "checkmark") }
+                if g.id == group?.id { Label(g.title, moss: .check) }
                 else { Text(g.title) }
             }
         }
@@ -326,7 +326,7 @@ struct ModelEffortSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text(ComposerControls.modelSheetTitle)
-                Image(systemName: "chevron.right").font(.subheadline.bold()).accessibilityHidden(true)
+                MossGlyph(.chevronRight, size: 15).accessibilityHidden(true)
             }
                 .font(.headline)
                 .padding(.top, 30).padding(.bottom, 4)
@@ -348,7 +348,7 @@ struct ModelEffortSheet: View {
                                 Text("Model").foregroundStyle(Color.primary)
                                 Spacer()
                                 Text(group?.title ?? "").fadesWhenLong().foregroundStyle(.secondary)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                                MossGlyph(.chevronsVertical, size: 14).foregroundStyle(.secondary)
                             }
                         }
                         .accessibilityLabel("Model")
@@ -491,13 +491,13 @@ struct PermissionSheet: View {
     private func row(_ level: PermissionLevel) -> some View {
         let ink: Color = level.isWidest ? Theme.waitingText : .primary
         return HStack(spacing: 14) {
-            Image(systemName: level.symbol).font(.title3).foregroundStyle(ink).frame(width: 28)
+            MossGlyph(level.symbol, size: 23, relativeTo: .title3).foregroundStyle(ink).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(level.title).font(.body).foregroundStyle(ink).multilineTextAlignment(.leading)
                 Text(level.detail).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 8)
-            if level == current { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.primary) }
+            if level == current { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -512,7 +512,7 @@ struct AutomaticConfirmation: View {
     @State private var height: CGFloat = 340
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.shield").font(.system(size: 40, weight: .regular)).foregroundStyle(Theme.waitingText).padding(.top, 24)
+            MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text("This session will run commands and change files without asking; the fences around your folders and secrets still hold.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)

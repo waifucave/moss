@@ -121,6 +121,13 @@ export const SecretPrompt = z.object({
 export type SecretPrompt = z.infer<typeof SecretPrompt>;
 export const SecretPromptsChanged = coreEvent("secret_prompts_changed", {});
 
+export const SecretName = z.string().regex(/^[A-Za-z0-9._-]{1,96}$/);
+/** One secret saved for the bots: never its value. */
+export const SavedSecret = z.object({ name: SecretName, purpose: utf16(500), lastUsedHere: z.number().nullable() });
+export type SavedSecret = z.infer<typeof SavedSecret>;
+const SavedSecrets = z.object({ secrets: z.array(SavedSecret).max(10_000) });
+const ReadRules = z.object({ rules: z.array(utf16(4096)).max(10_000) });
+
 export const SETTINGS_LIST_METHODS = {
   secretPending: defineMethod({
     name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -132,6 +139,36 @@ export const SETTINGS_LIST_METHODS = {
     params: z.strictObject({ request: z.string().uuid(), value: utf16(8192, 1).nullable() }),
     result: z.object({ saved: z.boolean() }),
     doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
+  }),
+  secretSaved: defineMethod({
+    name: "secret.saved", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({}), result: SavedSecrets,
+    doc: "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
+  }),
+  secretSave: defineMethod({
+    name: "secret.save", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ name: SecretName, purpose: utf16(500, 1), value: utf16(8192, 1) }), result: SavedSecrets,
+    doc: "The person adds or replaces a saved secret in Settings. The value goes to the credential store and never comes back.",
+  }),
+  secretRemove: defineMethod({
+    name: "secret.remove", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ name: SecretName }), result: SavedSecrets,
+    doc: "The person removes a saved secret in Settings.",
+  }),
+  readsList: defineMethod({
+    name: "reads.list", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({}), result: ReadRules,
+    doc: "The files bots and agents may not read, as the person's own `Read(...)` rules on this environment.",
+  }),
+  readsDeny: defineMethod({
+    name: "reads.deny", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ rule: utf16(2048, 1) }), result: ReadRules,
+    doc: "Adds a place to that list: a folder or file by its path (`~/Private`), a pattern, or a `Read(...)` rule as written.",
+  }),
+  readsRemove: defineMethod({
+    name: "reads.remove", owner: "J", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ rule: utf16(4096, 1) }), result: ReadRules,
+    doc: "Takes one rule off that list, by its exact text.",
   }),
   appSetupStep: defineMethod({
     name: "app.setupStep", owner: "J", roles: ["app"], direction: "from-daemon",

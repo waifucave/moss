@@ -1,5 +1,6 @@
 // The mesh-editing bar of the 3D panel: sculpt, paint, simplify and save for the selected node. It holds no mesh state of
 // its own: the meshes' editors live in `Editors` (editors.ts), and this draws their controls and starts and stops them.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApplyResult } from "../../shared/contract";
 import type { SceneNode } from "../../shared/doc";
@@ -153,17 +154,18 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
           </select>
         ) : null}
         <span role="group" aria-label={E.bar} className="moss-scene__modes">
-          {(["sculpt", "paint", "simplify"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{E.modes[m]}</button>)}
+          {(["sculpt", "paint", "simplify"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}><MossIcon name={m === "paint" ? "brush" : m} />{E.modes[m]}</button>)}
         </span>
-        <button type="button" disabled={!editor.canUndo || busy} onClick={() => { editor.undo(); redraw((n) => n + 1); }}>{E.undo}</button>
-        <button type="button" disabled={!editor.canRedo || busy} onClick={() => { editor.redo(); redraw((n) => n + 1); }}>{E.redo}</button>
+        <button type="button" className="moss-scene__tool" title={E.undo} aria-label={E.undo} disabled={!editor.canUndo || busy} onClick={() => { editor.undo(); redraw((n) => n + 1); }}><MossIcon name="undo" size={18} /></button>
+        <button type="button" className="moss-scene__tool" title={E.redo} aria-label={E.redo} disabled={!editor.canRedo || busy} onClick={() => { editor.redo(); redraw((n) => n + 1); }}><MossIcon name="redo" size={18} /></button>
         <span className="moss-scene__hint-inline">{E.triangles(editor.triangles)}</span>
-        <button type="button" title={E.saveTitle} disabled={!dirty || busy} onClick={() => void save()}>{E.save}</button>
+        <button type="button" title={E.saveTitle} disabled={!dirty || busy} onClick={() => void save()}><MossIcon name="save-as" />{E.save}</button>
         {dirty ? <span className="moss-scene__hint-inline">{E.unsaved}</span> : null}
       </div>
       {refusal !== undefined ? <p className="moss-scene__note" role="status">{refusal}</p> : null}
       {mode === "sculpt" && refusal === undefined ? (
         <div className="moss-scene__bar">
+          <MossIcon name={s.tool} size={18} />
           <select aria-label={E.brush} value={s.tool} onChange={(e) => set("tool", e.target.value as SculptTool)}>
             {TOOLS.map((t) => <option key={t} value={t}>{E.tools[t]}</option>)}
           </select>
@@ -179,15 +181,15 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
           <label className="moss-scene__line"><span>{E.colour}</span><input type="color" value={editor.paint.color} onChange={(e) => { editor.paint.color = e.target.value; redraw((n) => n + 1); }} /></label>
           <label className="moss-scene__line"><span>{E.radius}</span><input type="range" min={0.005} max={1} step={0.005} value={editor.paint.radius} onChange={(e) => { editor.paint.radius = Number(e.target.value); redraw((n) => n + 1); }} /></label>
           <label className="moss-scene__line"><span>{E.strength}</span><input type="range" min={0.05} max={1} step={0.05} value={editor.paint.strength} onChange={(e) => { editor.paint.strength = Number(e.target.value); redraw((n) => n + 1); }} /></label>
-          <button type="button" disabled={busy} onClick={() => { editor.fill(editor.paint.color); redraw((n) => n + 1); }}>{E.fill}</button>
+          <button type="button" disabled={busy} onClick={() => { editor.fill(editor.paint.color); redraw((n) => n + 1); }}><MossIcon name="fill-color" />{E.fill}</button>
           <p className="moss-scene__note">{E.paintHint} {E.dragHint}</p>
         </div>
       ) : null}
       {mode === "simplify" ? (
         <div className="moss-scene__bar">
           <label className="moss-scene__line"><span>{E.keep}</span><input type="range" min={Math.round(RATIO_MIN * 100)} max={Math.round(RATIO_MAX * 100)} step={1} value={keep} onChange={(e) => setKeep(Number(e.target.value))} /><output>{keep}%</output></label>
-          <button type="button" disabled={busy || refusal !== undefined && editor.refusal(false) !== undefined} onClick={() => void simplify()}>{busy ? E.working : E.simplify}</button>
-          <button type="button" disabled title={E.booleanNone}>{E.boolean}</button>
+          <button type="button" disabled={busy || refusal !== undefined && editor.refusal(false) !== undefined} onClick={() => void simplify()}><MossIcon name="simplify" />{busy ? E.working : E.simplify}</button>
+          <button type="button" disabled title={E.booleanNone}><MossIcon name="combine" />{E.boolean}</button>
           <p className="moss-scene__note">{E.booleanNone}</p>
         </div>
       ) : null}

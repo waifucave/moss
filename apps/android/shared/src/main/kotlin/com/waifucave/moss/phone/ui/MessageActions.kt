@@ -7,8 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,7 +55,7 @@ internal fun QuoteStrip(text: String, close: (() -> Unit)? = null) {
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(3.dp).height(28.dp).background(c.secondary, RoundedCornerShape(2.dp)))
         FadingText(text, MossType.footnote, c.text, Modifier.weight(1f).padding(10.dp), maxLines = 2)
-        if (close != null) IconButton(onClick = close) { Icon(Icons.Filled.Close, "Cancel reply", tint = c.text) }
+        if (close != null) IconButton(onClick = close) { Icon(MossIcon.Close.vector, "Cancel reply", tint = c.text) }
     }
 }
 

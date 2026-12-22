@@ -4,12 +4,12 @@
 // tab as on every tab (Bots doesn't offer a bot the sidebar). What the buttons do is the plugin API's: `avatar.*` for her figure, her stage's store
 // for the rest. Nothing here is special-cased for Alpha by the app: any bot plugin can draw its own.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { AvatarBox, AvatarCatalogue, AvatarCue, ShellState } from "@waifucave/moss-plugin-sdk";
 import { useStageState } from "./stage-store";
 import { DARK_SCENES } from "./backdrop";
 import { Grass } from "./grass";
-import { GLYPH, NOW, useBot, useDark, useSeen, type BotRef } from "./live";
+import { NOW, useBot, useDark, useSeen, type BotRef } from "./live";
 import { localDay } from "./seen";
 import { controlsInset, roomSize, tabWidth, TOGGLE_GAP_PX, TOGGLE_PX } from "./room-size";
 import { cuesToDress, dressedIn, nextOutfit, OUTFIT_SETTING, outfitOf, outfitTitle, wearsHerOutfits, type Outfit } from "./outfits";
@@ -29,7 +29,7 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
   position: relative; box-sizing: border-box; height: 100vh; width: 100vw; overflow: hidden; color: var(--ink); user-select: none; }
 .rm[data-dark] { --ink: #EEF0FB; --ink2: #B9BFDC; --ink3: #8A90B4; --glass: rgba(16,22,52,.62); --glass-line: rgba(255,255,255,.10); --field: rgba(255,255,255,.07);
   --gold: #D9B46A; --gold-soft: rgba(217,180,106,.28); --moss: #5FD29A; --cyan: #74D2FF; --paper: #F3EAD3; --seg-on: #EEF0FB; --seg-on-ink: #141A3C; --shadow-ink: 0,0,0; }
-.rm svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.rm [data-moss-icon] { flex: none; }
 :where(.rm) button { all: unset; box-sizing: border-box; cursor: pointer; }
 :where(.rm) button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
@@ -53,7 +53,6 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 .rm__chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .rm__chip { display: flex; align-items: center; gap: 7px; padding: 6px 12px 6px 9px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-line); font-size: 13px; color: var(--ink2); backdrop-filter: blur(12px); }
 .rm__chip b { font-weight: 600; color: var(--ink); }
-.rm__chip svg { width: 14px; height: 14px; }
 
 .rm__left { position: absolute; left: clamp(20px, 4.8%, 100px); top: calc(72px + clamp(170px, 20vh, 240px)); width: 200px; display: flex; flex-direction: column; gap: clamp(18px, 3.2vh, 40px); }
 .rm__pin { position: relative; padding: 22px 18px 16px; background: var(--paper); color: var(--paper-ink); border-radius: 3px 3px 10px 3px; transform: rotate(-3deg); box-shadow: 0 18px 30px -12px rgba(0,0,0,.5), 0 2px 0 rgba(255,255,255,.4) inset; animation: rm-pin .5s ease both; }
@@ -99,14 +98,13 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 @media (prefers-reduced-motion: reduce) { .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; } }
 `;
 
-const Icon = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
-const WAVE = <Icon><path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10V5a1.5 1.5 0 0 1 3 0v6M14 10.5V6.5a1.5 1.5 0 0 1 3 0V13a6 6 0 0 1-6 6h-.5a5 5 0 0 1-4.2-2.3L4 13.5a1.4 1.4 0 0 1 2.3-1.6L8 14" /></Icon>;
-const POSE = <Icon><circle cx="12" cy="5" r="1.8" /><path d="M5 9l7 1.5L19 9M12 10.5V15M12 15l-3.5 5M12 15l3.5 5" /></Icon>;
-const OUTFIT = <Icon><path d="M9 4l3 2 3-2 5 3.5-2 3.5-2-1V20H8v-9l-2 1-2-3.5z" /></Icon>;
-const SMILE = <Icon><circle cx="12" cy="12" r="8.5" /><path d="M8.5 14c1 1.5 2.2 2.2 3.5 2.2s2.5-.7 3.5-2.2M9 9.5v.5M15 9.5v.5" /></Icon>;
-const MOON = <Icon><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></Icon>;
-const SUN = <Icon><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" /></Icon>;
-const HEART = <Icon><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></Icon>;
+const WAVE = <MossIcon name="hand" size={18} />;
+const POSE = <MossIcon name="pose" size={18} />;
+const OUTFIT = <MossIcon name="shirt" size={18} />;
+const SMILE = <MossIcon name="smile" size={18} />;
+const MOON = <MossIcon name="moon" size={14} />;
+const SUN = <MossIcon name="sun" size={14} />;
+const HEART = <MossIcon name="heart" size={14} />;
 
 /** How often her room checks the window's width when no `resize` said it changed. */
 const WIDTH_LOOK_MS = 2000;
@@ -231,7 +229,6 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
     if (tool) return { title: "All caught up", sub: `Last: ${(NOW[tool.name] ?? tool.name).toLowerCase()} ${tool.detail}`.trim() };
     return { title: "Ready when you are", sub: "Ask me anything" };
   }, [seen, tool, running, stage.activity]);
-  void GLYPH;
 
   const state = bot?.state ?? "idle";
   const width = useWindowWidth();

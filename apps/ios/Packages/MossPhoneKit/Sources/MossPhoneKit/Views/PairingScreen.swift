@@ -70,7 +70,7 @@ public struct PairingScreen: View {
                 RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.background.secondary)
                 if simulatedCamera {
                     VStack(spacing: 10) {
-                        Image(systemName: "qrcode.viewfinder").font(.system(size: 64, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
+                        MossGlyph(.scan, size: 64, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
                         Text("No camera here.").font(.footnote).foregroundStyle(.secondary)
                         #if DEBUG
                         Button("Use a sample code") { Task { await model.scanned("moss-pair:sample") } }
@@ -95,7 +95,7 @@ public struct PairingScreen: View {
     private var linkStep: some View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
-            Image(systemName: "qrcode.viewfinder").font(.system(size: 56, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
+            MossGlyph(.scan, size: 56, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
             Text("Pair this phone with an environment?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
             Text("Continue only if you opened the code in your own environment.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
@@ -148,7 +148,7 @@ public struct PairingScreen: View {
     private func pairedStep(_ c: PairedComputer) -> some View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
-            Image(systemName: "checkmark.circle").font(.system(size: 64, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            MossGlyph(.checkCircle, size: 64, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1)
             Text("Paired with \(c.name)").font(.title2.weight(.semibold))
             Text("This phone can now see \(appName) and answer cards from it.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
@@ -162,7 +162,7 @@ public struct PairingScreen: View {
     private func failedStep(_ e: PairingError) -> some View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
-            Image(systemName: "exclamationmark.circle").font(.system(size: 56, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
+            MossGlyph(.alert, size: 56, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
             Text(e.message).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
         .scrollable()
@@ -181,29 +181,29 @@ struct CameraScanner: View {
 
     var body: some View {
         if !DataScannerViewController.isSupported {
-            note("Scanning isn't supported on this device.", icon: "xmark.circle")
+            note("Scanning isn't supported on this device.", icon: .dismiss)
         } else {
             switch authorization {
             case .authorized: Scanner(onScan: onScan)
             case .notDetermined:
                 VStack(spacing: 12) {
-                    Image(systemName: "camera").font(.system(size: 40, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
+                    MossGlyph(.camera, size: 40, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
                     Text("The camera is only used to read the code. Nothing is recorded.").font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
                     Button("Continue") { AVCaptureDevice.requestAccess(for: .video) { ok in Task { @MainActor in authorization = ok ? .authorized : .denied } } }
                         .buttonStyle(.bordered).tint(Theme.accent)
                 }.padding()
             default:
                 VStack(spacing: 12) {
-                    note("Allow the camera in Settings to scan the code.", icon: "camera")
+                    note("Allow the camera in Settings to scan the code.", icon: .camera)
                     Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                         .buttonStyle(.bordered).tint(Theme.accent)
                 }
             }
         }
     }
-    private func note(_ text: String, icon: String) -> some View {
+    private func note(_ text: String, icon: MossIcon) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 40, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
+            MossGlyph(icon, size: 40, relativeTo: .title).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
             Text(text).font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
         }.padding()
     }

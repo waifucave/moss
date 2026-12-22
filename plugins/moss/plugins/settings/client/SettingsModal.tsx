@@ -4,33 +4,38 @@
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
 import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
-import { Component, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
-import { IconMenuBar, IconPlugin, IconSearch, IconToolType, SECTION_ICONS } from "./icons";
+import { IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
+import { EntryRows, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
+import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
-import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
+import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
-export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
+export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"];
 
 const groups = S.groups;
 const sectionGroup: Record<SettingsSection, string> = {
-  account: groups.account, keys: groups.account, appearance: groups.app, notifications: groups.app,
-  devices: groups.integrations, plugins: groups.integrations, tools: groups.coding, levels: groups.coding,
+  account: groups.account, keys: groups.account, models: groups.account, appearance: groups.app, notifications: groups.app,
+  devices: groups.integrations, plugins: groups.integrations, tools: groups.coding, privacy: groups.privacy, levels: groups.coding,
 };
 
 /** The settings each page holds, for the search box. */
 const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
-  keys: [S.keysAdd, S.keysFind, "key", "sign in"],
-  devices: [S.devices, "attach", "environments"],
+  keys: [S.keysAdd, S.keysFind, "key", "sign in", S.secrets],
+  models: ["Default model"],
+  devices: [S.devices, S.relayTitle, S.rename, "attach", "environments"],
   appearance: [S.shard, S.theme, S.themePlugin, S.textSize, S.language],
+  privacy: [S.privacyPlace, "read", "block"],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
   tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
@@ -41,37 +46,6 @@ export function sectionsMatching(query: string, among: readonly SettingsSection[
   const q = query.trim().toLowerCase();
   if (q.length === 0) return [...among];
   return among.filter((s) => S.section[s].toLowerCase().includes(q) || INDEX[s].some((label) => label.toLowerCase().includes(q)));
-}
-
-/** What marks the row a place opened Settings at. */
-const marks = (item: string | undefined, id: string) =>
-  ({ "data-item": id, ...(item === id ? { "data-marked": true, "aria-current": true } : {}) }) as const;
-
-/** `stacked`: the control goes on its own line under the label and detail, the row's full width (a list of options too long to sit beside them). */
-function Row({ label, detail, help, mark, stacked, children }: { label: string; detail?: string; /** What is useful but not needed to choose: behind the question mark beside the label. */ help?: string; mark?: ReturnType<typeof marks>; stacked?: boolean; children: ReactNode }) {
-  const id = useId();
-  return (
-    <div className={stacked ? "cl-settings__row cl-settings__row--stacked" : "cl-settings__row"} role="group" aria-labelledby={id} {...mark}>
-      <div className="cl-settings__text">
-        <span className="cl-settings__label" id={id}>
-          {label}
-          {help && <HelpMark text={help} />}
-        </span>
-        {detail && <span className="cl-settings__detail">{detail}</span>}
-      </div>
-      <div className="cl-settings__control">{children}</div>
-    </div>
-  );
-}
-
-/** A page's subheading, with the question mark for what is useful but not needed. */
-function Subhead({ title, help }: { title: string; help?: string }) {
-  return (
-    <h3 className="cl-settings__subhead">
-      {title}
-      {help && <HelpMark text={help} />}
-    </h3>
-  );
 }
 
 /** The waifucave account: signed out, the sentence, the two sign-in buttons and what the engine said; signed in, Sign out. */
@@ -170,7 +144,10 @@ function ActivePickers({ points, onPick }: { points: OneAtATimeView[] | undefine
 }
 
 function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tools: ToolsView | undefined; onSet: SettingsModalProps["onSetTool"]; onSetAvailability: SettingsModalProps["onSetAvailability"]; onTakeBack: SettingsModalProps["onTakeBackRule"]; item: string | undefined }) {
+  // Each plugin is one row; its tools open under it (a place that names a plugin opens it).
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(item !== undefined ? [item] : []));
   if (tools === undefined) return <p className="cl-settings__note">{S.toolsLoading}</p>;
+  const flip = (id: string): void => setOpen((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   return (
     <>
       <Subhead title={S.toolsTitle} help={[S.toolsDetail, S.toolsReadsDetail, S.toolsAlwaysDetail, tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) ? S.toolsOfferedDetail : ""].filter(Boolean).join(" ")} />
@@ -180,93 +157,45 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
         const every = p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : undefined;
         const offered = p.tools.every((t) => t.availability !== undefined);
         const everyOffered = offered && p.tools.every((t) => t.availability === p.tools[0]!.availability) ? p.tools[0]!.availability : undefined;
+        const shown = open.has(p.pluginId);
+        const fresh = p.tools.some((t) => t.isNew);
         return (
           <section key={p.server} className="cl-settings__tool-group" aria-label={p.name} data-item={p.pluginId} {...(item === p.pluginId ? { "data-marked": true } : {})}>
-            <Row label={p.name} detail={S.toolsAll}>
+            <Row label={p.name} {...(fresh ? { detail: S.toolsNew } : {})}>
               <ThreeWay label={S.toolsAllFor(p.name)} value={every} mixed={every === undefined} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, undefined, v) } : {})} />
+              <button type="button" className="cl-settings__fold" aria-expanded={shown} aria-label={S.toolsEachFor(p.name)} title={S.toolsEach} onClick={() => flip(p.pluginId)}><IconChevron /></button>
             </Row>
-            {offered && (
-              <Row label={S.toolOffered} detail={S.toolsAll}>
-                <Availability label={S.toolsAllOfferedFor(p.name)} value={everyOffered} mixed={everyOffered === undefined} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, undefined, v) } : {})} />
-              </Row>
-            )}
-            {p.tools.map((t) => (
-              <Row key={t.name} label={t.title ?? t.name} detail={t.isNew ? S.toolsNew : undefined} {...(t.availability === "on-demand" ? { help: S.toolOnDemandRunning } : {})}>
-                {t.availability !== undefined && (
-                  <Availability label={S.toolOfferedFor(t.name)} value={t.availability} fallback={declaredAvailability(t.declared)} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, t.name, v) } : {})} />
+            {shown ? (
+              <div className="cl-settings__folded">
+                {offered && (
+                  <Row label={S.toolOffered} detail={S.toolsAll}>
+                    <Availability label={S.toolsAllOfferedFor(p.name)} value={everyOffered} mixed={everyOffered === undefined} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, undefined, v) } : {})} />
+                  </Row>
                 )}
-                <ThreeWay label={S.toolFor(t.name)} value={t.permission} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, t.name, v) } : {})} />
-                {t.cardRules.map((r) => (
-                  <span key={r.bot} className="cl-settings__tool-rule">
-                    {S.toolRule(r.botName, r.computers)}
-                    {onTakeBack && (
-                      <button type="button" className="cl-settings__button" aria-label={S.toolTakeBackFor(r.botName, t.name)} onClick={() => onTakeBack(p.server, t.name, r.bot)}>
-                        {S.toolTakeBack}
-                      </button>
+                {p.tools.map((t) => (
+                  <Row key={t.name} label={t.title ?? t.name} detail={t.isNew ? S.toolsNew : undefined} {...(t.availability === "on-demand" ? { help: S.toolOnDemandRunning } : {})}>
+                    {t.availability !== undefined && (
+                      <Availability label={S.toolOfferedFor(t.name)} value={t.availability} fallback={declaredAvailability(t.declared)} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, t.name, v) } : {})} />
                     )}
-                  </span>
+                    <ThreeWay label={S.toolFor(t.name)} value={t.permission} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, t.name, v) } : {})} />
+                    {t.cardRules.map((r) => (
+                      <span key={r.bot} className="cl-settings__tool-rule">
+                        {S.toolRule(r.botName, r.computers)}
+                        {onTakeBack && (
+                          <button type="button" className="cl-settings__button" aria-label={S.toolTakeBackFor(r.botName, t.name)} onClick={() => onTakeBack(p.server, t.name, r.bot)}>
+                            {S.toolTakeBack}
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </Row>
                 ))}
-              </Row>
-            ))}
+              </div>
+            ) : null}
           </section>
         );
       })}
     </>
-  );
-}
-
-/** Which controls are saving and which failed to save (SettingsModalProps.saves). */
-const Saves = createContext<{ busy: ReadonlySet<string>; failed: ReadonlySet<string> }>({ busy: new Set(), failed: new Set() });
-
-/** A control's save: while it is under way the control takes no second press; when it failed, one plain line beside it
- *  says so (read out at once) and the control is back on its stored value. */
-function useSave(path: string | undefined): { busy: boolean; failed: boolean } {
-  const s = useContext(Saves);
-  return { busy: path !== undefined && s.busy.has(path), failed: path !== undefined && s.failed.has(path) };
-}
-
-function SaveFailed({ label }: { label: string }) {
-  return <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(label)}</span>;
-}
-
-function Toggle({ label, on, onChange, path }: { label: string; on: boolean; onChange: (on: boolean) => void; path?: string }) {
-  const save = useSave(path);
-  return (
-    <span className="cl-settings__control">
-      {save.failed && <SaveFailed label={label} />}
-      <button type="button" role="switch" aria-checked={on} aria-label={label} aria-busy={save.busy || undefined} className="cl-settings__switch" onClick={() => { if (!save.busy) onChange(!on); }}>
-        <span className="cl-settings__knob" />
-      </button>
-    </span>
-  );
-}
-
-/** The arrow keys move between the options of a group of buttons; choosing is the press (Enter or Space) on the one focused. */
-function moveAmong(e: KeyboardEvent<HTMLElement>): void {
-  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-  if (step === 0) return;
-  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-  const at = all.indexOf(document.activeElement as HTMLButtonElement);
-  if (all.length === 0 || at < 0) return;
-  e.preventDefault();
-  all[(at + step + all.length) % all.length]!.focus();
-}
-
-/** A choice drawn in the page as buttons (never a native menu: a gated setting goes on the press of the option itself, not on the
- *  pick in a popup, which is not a press in this page). `wrap` lets a long list (the theme plugins) wrap and scroll in the page. */
-function Choice<T extends string>({ label, value, options, labels, onChange, path, wrap, list, disabled, requested }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (value: T) => void; path?: string; wrap?: boolean; /** One option a line: for long labels, which never wrap mid-choice. */ list?: boolean; disabled?: boolean; requested?: string | undefined }) {
-  const save = useSave(path);
-  return (
-    <span className="cl-settings__control">
-      {save.failed && <SaveFailed label={label} />}
-      <div className={list ? "cl-settings__segmented cl-settings__segmented--list" : wrap ? "cl-settings__segmented cl-settings__segmented--wrap" : "cl-settings__segmented"} role="radiogroup" aria-label={label} aria-busy={save.busy || undefined} aria-disabled={disabled || undefined} data-requested={requested} onKeyDown={moveAmong}>
-        {options.map((o) => (
-          <button key={o} type="button" role="radio" aria-checked={o === value} disabled={disabled} className="cl-settings__segment" onClick={() => { if (!save.busy && o !== value) onChange(o); }}>
-            {labels[o]}
-          </button>
-        ))}
-      </div>
-    </span>
   );
 }
 
@@ -309,11 +238,11 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      <h3 className="cl-settings__subhead">{joining ? "Join your environments" : S.pairTitle}</h3>
+      {joining ? <h3 className="cl-settings__subhead">Join your environments</h3> : <Subhead title={S.pairTitle} help={S.pairDetail} />}
       {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words. Only the other environment can confirm.</p>}
       {!p ? (
         <>
-          <p className="cl-settings__note">{joining ? "Enter the code from Devices on your other environment." : S.pairDetail}</p>
+          {joining && <p className="cl-settings__note">Enter the code from Devices on your other environment.</p>}
           <div className="cl-settings__control cl-settings__pair-row">
             {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
@@ -391,59 +320,107 @@ function Pairing({ props }: { props: SettingsModalProps }) {
 
 const last = (d: SettingsDevice): string => (d.online || d.here ? S.online : d.lastSeen !== undefined ? S.lastSeen(new Date(d.lastSeen).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) : S.neverSeen);
 
-/** Which relay the links use (§8.3): n0's public relays (the default), a server of the person's own, or none; saved at once by the
- *  engine. A relay plugin that is installed is listed and not offered, as the setup guide's page does. */
-function Relay({ props }: { props: SettingsModalProps }) {
-  const held = props.relay;
+/** Which relay the links use (§8.3): n0's public relays (the default), a server of the person's own, or none; kept by the engine at the
+ *  press. A server of one's own is kept once its address is. */
+export function Relay({ held, onSet }: { held: RelayChoice | undefined; onSet: (choice: RelayChoice) => void }) {
   const [mode, setMode] = useState<RelayChoice["mode"]>(held?.mode ?? "n0");
   const [url, setUrl] = useState(held?.url ?? "");
-  const [saved, setSaved] = useState(false);
   // What the engine holds is what the control shows: read again, or changed from elsewhere.
   useEffect(() => {
     if (held === undefined) return;
     setMode(held.mode);
     setUrl(held.url ?? "");
   }, [held]);
-  if (!props.onSetRelay) return null;
-  const valid = mode !== "custom" || /^https:\/\/[^\s/@]+/i.test(url.trim());
-  const choose = (m: RelayChoice["mode"]) => {
+  const valid = /^https:\/\/[^\s/@]+/i.test(url.trim());
+  const kept = held?.mode === "custom" && held.url === url.trim();
+  const choose = (m: RelayChoice["mode"]): void => {
     setMode(m);
-    setSaved(false);
+    if (m !== "custom") onSet({ mode: m });
+    else if (held?.url !== undefined) onSet({ mode: m, url: held.url });
   };
-  const options: { value: RelayChoice["mode"]; title: string; detail?: string }[] = [
-    { value: "n0", title: S.relayN0, detail: S.relayN0Detail },
-    { value: "custom", title: S.relayCustom },
-    { value: "off", title: S.relayOff, detail: S.relayOffDetail },
-  ];
   return (
-    <section className="cl-settings__relay" aria-label={S.relayTitle}>
-      <h3 className="cl-settings__subhead">{S.relayTitle}</h3>
-      <p className="cl-settings__note">{S.relayDetail}</p>
-      <div className="cl-settings__three cl-settings__relay-options" role="radiogroup" aria-label={S.relayTitle}>
-        {options.map((o) => (
-          <button key={o.value} type="button" role="radio" aria-checked={mode === o.value} data-relay={o.value} className="cl-settings__three-option" disabled={held === undefined} onClick={() => choose(o.value)} title={o.detail}>
-            {o.title}
-          </button>
-        ))}
-      </div>
-      {mode === "custom" && (
-        <div className="cl-settings__control cl-settings__pair-row">
-          <input className="cl-settings__input" type="url" aria-label={S.relayCustomLabel} placeholder="https://relay.example.com" value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
-          {!valid && url.trim() !== "" && <span className="cl-settings__reason" role="alert">{S.relayInvalid}</span>}
-        </div>
-      )}
-      <div className="cl-settings__control">
-        <button
-          type="button"
-          className="cl-settings__button"
-          disabled={held === undefined || !valid || (mode === "custom" && url.trim() === "") || (held.mode === mode && (mode !== "custom" || held.url === url.trim()))}
-          onClick={() => { props.onSetRelay?.(mode === "custom" ? { mode, url: url.trim() } : { mode }); setSaved(true); }}
-        >
-          {S.relaySave}
-        </button>
-        {saved && held?.mode === mode && <span className="cl-settings__detail" role="status">{S.relaySaved}</span>}
-      </div>
-    </section>
+    <>
+      <Row label={S.relayTitle} help={S.relayDetail} mark={marks(undefined, "links.relay")}>
+        <Choice label={S.relayTitle} value={mode} options={["n0", "custom", "off"] as const} labels={{ n0: S.relayN0, custom: S.relayCustom, off: S.relayOff }} disabled={held === undefined} onChange={choose} />
+      </Row>
+      {mode === "custom" ? (
+        <form className="cl-settings__add" data-relay-custom onSubmit={(e) => { e.preventDefault(); if (valid && !kept) onSet({ mode: "custom", url: url.trim() }); }}>
+          <input className="cl-settings__input" type="url" aria-label={S.relayCustomLabel} placeholder="https://relay.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
+          {kept ? null : <button type="submit" className="cl-settings__button" disabled={!valid}>{S.save}</button>}
+          {!valid && url.trim() !== "" ? <span className="cl-settings__reason" role="alert">{S.relayInvalid}</span> : null}
+        </form>
+      ) : null}
+    </>
+  );
+}
+
+/** A device's name, changed in its place: Enter or Save keeps it. */
+export function RenameField({ name, onKeep, onCancel }: { name: string; onKeep: (name: string) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState(name);
+  const ready = draft.trim() !== "";
+  return (
+    <form className="cl-settings__control" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (draft.trim() !== name) onKeep(draft.trim()); else onCancel(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+      <input className="cl-settings__input" autoFocus aria-label={S.renameFor(name)} maxLength={63} value={draft} spellCheck={false} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
+      <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
+      <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>
+    </form>
+  );
+}
+
+function DevicesPage({ props }: { props: SettingsModalProps }) {
+  const { values, door } = props;
+  const app = props.app ?? "code";
+  const [opened, setOpened] = useState<string | undefined>(undefined);
+  const [renaming, setRenaming] = useState<string | undefined>(undefined);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const env = door?.environments.find((e) => e.computer === opened && !e.self);
+  if (env !== undefined && door !== undefined) return <EnvironmentPage env={env} door={door} app={app} onBack={() => setOpened(undefined)} />;
+  const rename = (d: SettingsDevice, name: string): void => {
+    setRenaming(undefined);
+    void door?.renameDevice(d.id, name).then((note) => setNotes((n) => ({ ...n, [d.id]: note ?? "" })), () => setNotes((n) => ({ ...n, [d.id]: S.choiceFailed(S.rename) })));
+  };
+  return (
+    <>
+      <Subhead title={S.devices} help={S.devicesDetail} />
+      {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
+      {values.devices.map((d) => {
+        const other = door?.environments.find((e) => e.computer === d.name && !e.self);
+        return (
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : (
+              <>
+                {other !== undefined && environmentEntries(other, app).length > 0 && (
+                  <button type="button" className="cl-settings__button" aria-label={S.environmentSettingsFor(d.name)} onClick={() => setOpened(d.name)}>
+                    {S.environmentSettings}
+                  </button>
+                )}
+                {door !== undefined && (
+                  <button type="button" className="cl-settings__button" aria-label={S.renameFor(d.name)} onClick={() => setRenaming(d.id)}>
+                    {S.rename}
+                  </button>
+                )}
+                {d.kind === "computer" && !d.main && props.onMakeMain && (
+                  <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
+                    {S.makeMainLabel}
+                  </button>
+                )}
+                {!d.here && props.onRemoveDevice && (
+                  <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>
+                    {S.removeLabel}
+                  </button>
+                )}
+              </>
+            )}
+          </Row>
+        );
+      })}
+      {props.pairSlot ?? ((props.onPairBegin || props.onPairJoin) && <Pairing props={props} />)}
+      <Subhead title={S.connections} />
+      {props.onSetRelay && <Relay held={props.relay} onSet={props.onSetRelay} />}
+      {props.attach ? <AttachRow entry={props.attach} {...(props.onSetAttach ? { onPick: props.onSetAttach } : {})} path="computers.mode" /> : null}
+      {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
+      {props.devicesSlot}
+    </>
   );
 }
 
@@ -560,6 +537,105 @@ function KeysPage({ props }: { props: SettingsModalProps }) {
   );
 }
 
+/** The phone's switches: the kinds first, then one per bot or session, folded (there are many). */
+function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModalProps["values"]["phoneAlerts"]>; /** Phones still need a step of their own: said behind the first switch's question mark. */ setUp: ReturnType<typeof ownEntry>; onChange: SettingsModalProps["onChange"] }) {
+  const [open, setOpen] = useState(false);
+  if (rows.length === 0) return null;
+  const each = (id: string): boolean => id.startsWith("push.session.") || id.startsWith("push.bot.");
+  const row = (e: (typeof rows)[number]) => {
+    const label = e.title.replace(/^Phone alerts for /, "").replace(/ on your phone$/, "");
+    const help = e.id === "push.enabled" && setUp !== undefined ? `${setUp.title}. ${String(setUp.value ?? "")}`.trim() : e.help;
+    return (
+      <Row key={e.id} label={label} {...(help ? { help } : {})} mark={marks(undefined, e.id)}>
+        <Toggle label={e.title} on={e.value} path={e.id} onChange={(v) => onChange(e.id, v)} />
+      </Row>
+    );
+  };
+  const many = rows.filter((e) => each(e.id));
+  const title = many.some((e) => e.id.startsWith("push.bot.")) ? S.notifyPerBot : S.notifyPerSession;
+  return (
+    <>
+      <Subhead title={S.notifyPhone} />
+      {rows.filter((e) => !each(e.id)).map(row)}
+      {many.length > 0 ? <Fold title={title} count={many.length} open={open} onOpen={setOpen}>{many.map(row)}</Fold> : null}
+    </>
+  );
+}
+
+/** Many rows of one kind behind one: its name and how many, opening in place. */
+function Fold({ title, count, open, onOpen, children }: { title: string; count: number; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <>
+      <button type="button" className="cl-settings__row cl-settings__fold-row" aria-expanded={open} onClick={() => onOpen(!open)}>
+        <span className="cl-settings__text"><span className="cl-settings__label">{title}</span></span>
+        <span className="cl-settings__value">{count}</span>
+        <IconChevron />
+      </button>
+      {open ? <div className="cl-settings__folded">{children}</div> : null}
+    </>
+  );
+}
+
+function PluginsPage({ props }: { props: SettingsModalProps }) {
+  const { values, onChange, door } = props;
+  const app = props.app ?? "code";
+  // A place that names a plugin marks its row; one of its fields opens its page.
+  const field = props.item !== undefined && props.item.startsWith("plugin:") ? /^plugin:(.+?)\./.exec(props.item)?.[1] : undefined;
+  const [opened, setOpened] = useState<string | undefined>(field);
+  useEffect(() => { if (field !== undefined) setOpened(field); }, [field]);
+  const [providers, setProviders] = useState(false);
+  const page = values.plugins.find((p) => p.id === opened);
+  if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} onBack={() => setOpened(undefined)} />;
+  const row = (p: SettingsPlugin) => (
+    <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
+      <div className="cl-settings__text">
+        <span className="cl-settings__label">
+          {p.name}
+          <span className="cl-settings__state" data-state={p.state}>
+            {S.pluginState[p.state]}
+          </span>
+        </span>
+        <span className="cl-settings__detail">{p.source}</span>
+        {p.reason && <span className="cl-settings__detail cl-settings__reason">{p.reason}</span>}
+        {p.oks && <span className="cl-settings__detail cl-settings__oks">{S.pluginOks(p.oks)}</span>}
+      </div>
+      {/* Not available in this build yet: the reason is its one line, nothing to open, read or switch. */}
+      {!p.notYet && <div className="cl-settings__control">
+        {hasPluginPage(door, app, p) && (
+          <button type="button" className="cl-settings__button" aria-label={S.pluginSettingsFor(p.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>
+            {S.pluginSettings}
+          </button>
+        )}
+        {props.onOpenPlugin && (
+          <button type="button" className="cl-settings__button" aria-label={S.pluginOpenFor(p.name)} onClick={() => props.onOpenPlugin?.(p.id)}>
+            {S.pluginOpen}
+          </button>
+        )}
+        {props.onOpenPluginLogs && (
+          <button type="button" className="cl-settings__button" aria-label={S.pluginLogsFor(p.name)} onClick={() => props.onOpenPluginLogs?.(p.id)}>
+            {S.pluginLogs}
+          </button>
+        )}
+        <Toggle label={p.name} on={p.enabled} onChange={(v) => onChange(`plugins.${p.id}.enabled`, v)} path={`plugins.${p.id}.enabled`} />
+      </div>}
+    </div>
+  );
+  const many = values.plugins.filter((p) => p.provider);
+  return (
+    <>
+      <Subhead title={S.plugins} help={S.pluginsDetail} />
+      <ActivePickers points={props.oneAtATime} onPick={props.onPickActive} />
+      {values.plugins.filter((p) => !p.provider).map(row)}
+      {many.length > 0 ? <Fold title={S.pluginProviders} count={many.length} open={providers || many.some((p) => p.id === props.item)} onOpen={setProviders}>{many.map(row)}</Fold> : null}
+      {props.onOpenPluginManager && (
+        <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={props.onOpenPluginManager}>
+          {S.pluginManager}
+        </button>
+      )}
+    </>
+  );
+}
+
 function Page({ props }: { props: SettingsModalProps }) {
   const { section, values, onChange } = props;
   const extra = props.extraSections?.find((x) => x.id === section);
@@ -567,13 +643,7 @@ function Page({ props }: { props: SettingsModalProps }) {
   if (section === "plugins" && props.logs) {
     const { name, lines, onBack } = props.logs;
     return (
-      <>
-        <div className="cl-settings__logs-head">
-          <button type="button" className="cl-settings__button" onClick={onBack}>
-            {S.back}
-          </button>
-          <h3 className="cl-settings__subhead">{S.pluginLogsFor(name)}</h3>
-        </div>
+      <SubPage title={S.pluginLogsFor(name)} onBack={onBack}>
         {lines.length === 0 ? (
           <p className="cl-settings__note">{S.noLogs}</p>
         ) : (
@@ -581,7 +651,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             {lines.join("\n")}
           </pre>
         )}
-      </>
+      </SubPage>
     );
   }
   switch (section) {
@@ -631,12 +701,12 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
           {props.hideRows?.includes("themePlugin") ? null : (
-            <Row stacked label={S.themePlugin} help={S.themePluginDetail}>
-              <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
+            <Row {...(values.themes.length > 4 ? { stacked: true } : { wraps: true })} label={S.themePlugin} help={S.themePluginDetail}>
+              <Choice list={values.themes.length > 4} label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
             </Row>
           )}
           {props.hideRows?.includes("appIcon") ? null : (
-            <Row label={S.appIcon} help={S.appIconDetail}>
+            <Row label={S.appIcon} help={S.appIconDetail} wraps>
               <Choice
                 label={S.appIcon}
                 value={values.appearance.appIcon ?? "auto"}
@@ -677,58 +747,23 @@ function Page({ props }: { props: SettingsModalProps }) {
           <Row label={S.notifySounds}>
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />
           </Row>
-          {/* These arrive with settings.list. Append them so a switch already
-              under the pointer stays there while the environment answers. */}
-          {values.phoneAlerts?.map(e => (
-            <Row key={e.id} label={e.title} help={e.help}>
-              <Toggle label={e.title} on={e.value} path={e.id} onChange={v => onChange(e.id, v)} />
-            </Row>
-          ))}
+          {/* These arrive with settings.list. They come after, so a switch already under the pointer stays there. */}
+          <PhoneAlerts rows={values.phoneAlerts ?? []} setUp={ownEntry(props.door, "push.setup")} onChange={onChange} />
         </>
       );
     case "plugins":
+      return <PluginsPage props={props} />;
+    case "keys":
       return (
         <>
-          <Subhead title={S.plugins} help={S.pluginsDetail} />
-          <ActivePickers points={props.oneAtATime} onPick={props.onPickActive} />
-          {values.plugins.map((p) => (
-            <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
-              <div className="cl-settings__text">
-                <span className="cl-settings__label">
-                  {p.name}
-                  <span className="cl-settings__state" data-state={p.state}>
-                    {S.pluginState[p.state]}
-                  </span>
-                </span>
-                <span className="cl-settings__detail">{p.source}</span>
-                {p.reason && <span className="cl-settings__detail cl-settings__reason">{p.reason}</span>}
-                {p.oks && <span className="cl-settings__detail cl-settings__oks">{S.pluginOks(p.oks)}</span>}
-              </div>
-              {/* Not available in this build yet: the reason is its one line, nothing to open, read or switch. */}
-              {!p.notYet && <div className="cl-settings__control">
-                {props.onOpenPlugin && (
-                  <button type="button" className="cl-settings__button" aria-label={S.pluginOpenFor(p.name)} onClick={() => props.onOpenPlugin?.(p.id)}>
-                    {S.pluginOpen}
-                  </button>
-                )}
-                {props.onOpenPluginLogs && (
-                  <button type="button" className="cl-settings__button" aria-label={S.pluginLogsFor(p.name)} onClick={() => props.onOpenPluginLogs?.(p.id)}>
-                    {S.pluginLogs}
-                  </button>
-                )}
-                <Toggle label={p.name} on={p.enabled} onChange={(v) => onChange(`plugins.${p.id}.enabled`, v)} path={`plugins.${p.id}.enabled`} />
-              </div>}
-            </div>
-          ))}
-          {props.onOpenPluginManager && (
-            <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={props.onOpenPluginManager}>
-              {S.pluginManager}
-            </button>
-          )}
+          <KeysPage props={props} />
+          <SavedSecrets door={props.door} />
         </>
       );
-    case "keys":
-      return <KeysPage props={props} />;
+    case "models":
+      return <EntryRows door={props.door} app={props.app ?? "code"} page="models" item={props.item} />;
+    case "privacy":
+      return <PrivateFilesPage door={props.door} />;
     case "tools":
       return <ToolsPage tools={props.tools} onSet={props.onSetTool} onSetAvailability={props.onSetAvailability} onTakeBack={props.onTakeBackRule} item={props.item} />;
     case "levels":
@@ -738,10 +773,10 @@ function Page({ props }: { props: SettingsModalProps }) {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
             return (
-              <Row stacked={props.onRequestLevel !== undefined} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
-                {/* A pick only asks: the level that holds stays marked until the card is answered. Where a level can't be
-                    changed (MOSS Code's window: the core takes a level only from MOSS), it is said, not drawn as a choice. */}
-                {props.onRequestLevel ? (
+              <Row stacked={props.onRequestLevel !== undefined && !l.fixed} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+                {/* A pick only asks: the level that holds stays marked until the engine has it (in MOSS, once its card is answered).
+                    Where a level can't be changed (an environment that is off), it is said, not drawn as a choice. */}
+                {props.onRequestLevel && !l.fixed ? (
                   <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
                 ) : (
                   <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
@@ -757,31 +792,7 @@ function Page({ props }: { props: SettingsModalProps }) {
         </>
       );
     case "devices":
-      return (
-        <>
-          <h3 className="cl-settings__subhead">{S.devices}</h3>
-          <p className="cl-settings__note">{S.devicesDetail}</p>
-          {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
-          {values.devices.map((d) => (
-            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((app) => app === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
-              {d.kind === "computer" && !d.main && props.onMakeMain && (
-                <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
-                  {S.makeMainLabel}
-                </button>
-              )}
-              {!d.here && props.onRemoveDevice && (
-                <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>
-                  {S.removeLabel}
-                </button>
-              )}
-            </Row>
-          ))}
-          {(props.onPairBegin || props.onPairJoin) && <Pairing props={props} />}
-          {props.onSetRelay && <Relay props={props} />}
-          {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
-          {props.attach ? <AttachRow entry={props.attach} {...(props.onSetAttach ? { onPick: props.onSetAttach } : {})} path="computers.mode" /> : null}
-        </>
-      );
+      return <DevicesPage props={props} />;
     default:
       return (
         <div className="cl-settings__later">
@@ -815,7 +826,7 @@ export function SettingsModal(input: SettingsModalProps) {
     render: () => <AttachRow entry={toolType} onPick={input.onSetToolType} path="coding.toolType" />,
   }] } : input;
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
-  const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
+  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy") || props.door !== undefined).filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
   const [editing, setEditing] = useState(false);
@@ -847,6 +858,12 @@ export function SettingsModal(input: SettingsModalProps) {
   });
   const q = query.trim().toLowerCase();
   const extras = new Map(props.extraSections?.map(x => [x.id, x]));
+  // Every listed setting is found by its own words, on the page that shows it.
+  const listed = new Map<string, string[]>();
+  for (const e of ownEnvironment(props.door)?.entries ?? []) {
+    const p = placeOf(e.id, props.app ?? "code");
+    if (p !== undefined && "page" in p) listed.set(p.page, [...(listed.get(p.page) ?? []), e.title, ...(e.choices ?? []).map((c) => c.title)]);
+  }
   const all: SettingsTab[] = [];
   const add = (tab: SettingsTab, group: string, index: string[]) => {
     if (!q || [group, tab.title, ...index].some(word => word.toLowerCase().includes(q))) all.push({ ...tab, group });
@@ -854,13 +871,13 @@ export function SettingsModal(input: SettingsModalProps) {
   for (const id of among) {
     const Icon = SECTION_ICONS[id];
     const replacement = extras.get(id);
-    add({ id, title: S.section[id], icon: <Icon /> }, id === "levels" && props.app === "moss" ? groups.privacy : sectionGroup[id],
-      replacement ? replacement.index ?? [] : INDEX[id]);
+    add({ id, title: S.section[id], icon: <Icon /> }, props.app === "moss" && id === "levels" ? groups.privacy : props.app === "moss" && id === "tools" ? groups.integrations : sectionGroup[id],
+      [...(replacement ? replacement.index ?? [] : INDEX[id]), ...(listed.get(id) ?? [])]);
     extras.delete(id);
   }
   for (const { id, title, icon, index } of extras.values()) {
-    const group = id === "menu-bar" ? groups.app : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
-    add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : <IconPlugin />) }, group, index ?? []);
+    const group = id === "menu-bar" || id === "voice" ? groups.app : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
+    add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : id === "voice" ? <IconVoice /> : <IconPlugin section={id} />) }, group, [...(index ?? []), ...(listed.get(id) ?? [])]);
   }
   const tabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));
   const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (extras.get(section)?.title ?? "");
@@ -922,7 +939,7 @@ export function SettingsModal(input: SettingsModalProps) {
         <>
           {title}
           {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
-          {section === "levels" ? <HelpMark text={props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : null}
+          {section === "levels" ? <HelpMark text={props.app === "moss" ? S.levelsDetail : S.levelsDetailCode} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : section === "privacy" ? <HelpMark text={S.privacyHelp} /> : extras.get(section)?.help !== undefined ? <HelpMark text={extras.get(section)!.help!} /> : null}
         </>
       }
     >

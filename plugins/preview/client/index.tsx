@@ -1,7 +1,7 @@
 // The device preview panel: a booted iOS Simulator's screen beside a code session, in a device frame. `PreviewPanel` fills the `panel` spot keyed
 // `preview`, in coding sessions. It asks the host half for the tool's state and the simulators, accepts the `frames` stream the host half opens,
 // and shows a plain state for each thing that can be missing: the tool, a running device, a stream this MOSS can't run yet, a run that ended.
-import { usePluginApi, useT } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, usePluginApi, useT } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, type Device, type EndedEvent, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
 import { Screen } from "./screen";
@@ -241,10 +241,10 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
         <select id="pv-device" className="pv__select" value={udid} disabled={busy} onChange={(e) => void selectDevice(e.target.value)}>
           {status.devices.map((d) => <option key={d.udid} value={d.udid}>{`${d.name} (${d.runtime})`}{d.state === "Booted" ? t("preview.running") : ""}</option>)}
         </select>
-        {on && <button type="button" className="pv__button" disabled={busy} data-preview="shutdown" onClick={() => void shutdown()}>{t("preview.shutdown")}</button>}
-        {on && (note?.problem || waiting) && <button type="button" className="pv__button" disabled={busy} onClick={() => void show()}>{t("preview.show")}</button>}
-        {device !== undefined && !on && <button type="button" className="pv__button" disabled={busy} data-preview="boot" onClick={() => void boot()}>{t("preview.boot")}</button>}
-        <button type="button" className="pv__button" disabled={busy} onClick={() => void refresh(udid)}>{t("preview.refresh")}</button>
+        {on && <button type="button" className="pv__button" disabled={busy} data-preview="shutdown" onClick={() => void shutdown()}><MossIcon name="power" size={16} />{t("preview.shutdown")}</button>}
+        {on && (note?.problem || waiting) && <button type="button" className="pv__button" disabled={busy} onClick={() => void show()}><MossIcon name="preview" size={16} />{t("preview.show")}</button>}
+        {device !== undefined && !on && <button type="button" className="pv__button" disabled={busy} data-preview="boot" onClick={() => void boot()}><MossIcon name="play" size={16} />{t("preview.boot")}</button>}
+        <button type="button" className="pv__button" disabled={busy} onClick={() => void refresh(udid)}><MossIcon name="refresh" size={16} />{t("preview.refresh")}</button>
       </div>
       {stream !== null && note === null ? (
         <>

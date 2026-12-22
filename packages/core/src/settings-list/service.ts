@@ -305,10 +305,11 @@ export class SettingsList {
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
-    const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown }[] };
+    const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
     for (const m of r?.models ?? []) {
-      if (typeof m.id !== "string" || m.id.length > 256) continue;
+      // A model whose provider has no key or sign-in can't run: never offered as a choice.
+      if (typeof m.id !== "string" || m.id.length > 256 || m.signedIn === false) continue;
       const name = plainText(m.name) || m.id;
       const provider = plainText(m.providerName);
       out.push({ value: m.id, title: (provider ? `${name} · ${provider}` : name).slice(0, 200) });

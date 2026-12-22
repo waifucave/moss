@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
-import { SessionShard, sessionShardState, useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, sessionShardState, useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { endOfSession, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { useLiveList, useLoad } from "./data";
 
@@ -78,5 +78,5 @@ export function ProjectHeader({ session, open }: { session: SessionView; open: O
   const project = session.project;
   if (!project) return null;
   if (project.id === session.id) return <Members id={project.id} open={open} />;
-  return <div className="cl-project"><button type="button" className="cl-window__title-text" onClick={() => open(project.id)}>← {project.name}</button></div>;
+  return <div className="cl-project"><button type="button" className="cl-window__title-text" aria-label={`Back to ${project.name}`} onClick={() => open(project.id)}><MossIcon name="arrow-left" size={14} /> {project.name}</button></div>;
 }

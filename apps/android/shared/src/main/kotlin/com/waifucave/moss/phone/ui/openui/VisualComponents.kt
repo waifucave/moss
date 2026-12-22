@@ -27,9 +27,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -82,6 +79,7 @@ import com.openui.compose.OpenUIForm
 import com.openui.compose.rememberOpenUIField
 import com.openui.lang.OpenUIValue
 import com.waifucave.moss.phone.ui.CardPalette
+import com.waifucave.moss.phone.ui.MossIcon
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.MossType
 import kotlin.math.roundToInt
@@ -279,7 +277,7 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f)) { words() }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary)
+            Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
         }
     }
 }
@@ -509,12 +507,13 @@ fun VaSelect(name: String, options: List<VaOption>, placeholder: String? = null,
                 chosen?.shown ?: placeholder?.takeIf { it.isNotEmpty() } ?: VisualStrings.SELECT_PLACEHOLDER,
                 style = MossType.body, color = if (chosen == null) c.secondary else accentText(), modifier = Modifier.weight(1f),
             )
-            Icon(Icons.Filled.UnfoldMore, null, tint = c.secondary)
+            Icon(MossIcon.ChevronsVertical.vector, null, tint = c.secondary)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { o ->
                 DropdownMenuItem(
-                    text = { Text(if (o.value == current) o.shown + " ✓" else o.shown, style = MossType.body, color = if (o.value == current) accentText() else c.text) },
+                    text = { Text(o.shown, style = MossType.body, color = if (o.value == current) accentText() else c.text) },
+                    trailingIcon = if (o.value == current) ({ Icon(MossIcon.Check.vector, "Selected", tint = accentText()) }) else null,
                     onClick = { field.value = o.value; field.validate(); open = false },
                 )
             }

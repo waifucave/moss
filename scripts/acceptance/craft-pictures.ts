@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { dirname, join, resolve } from "node:path";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, smallSvg, solidPng } from "./creative-step";
 import { smallPng } from "./media-step";
@@ -129,12 +130,17 @@ async function closeAllEditors(ctx: ExampleCtx): Promise<void> {
 }
 
 async function filesPanelOpen(ctx: ExampleCtx): Promise<void> {
-  // The Files tab in front of the side panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab,
-  // the panel button closes it first, and the Files shortcut then shows the panel with Files in front (as office-step.ts does).
+  // Use the visible controls. Hiding an editor after importing media asks whether to discard the
+  // current work. The panel's + opens Files alongside it and keeps that work in place.
   await until("the Files panel open", 30_000, async () => {
     if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
-    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
+    const tab = "[data-panel-tab=files] button[role=tab]";
+    const shortcut = "button.cl-panel-toggle[aria-label=Files]";
+    const option = "button[data-panel-option=files]";
+    if (await inTreeHas(ctx, shortcut)) await pressInTree(ctx, "the Files toggle", shortcut, undefined, 5_000);
+    else if (await inTreeHas(ctx, tab)) await pressInTree(ctx, "the Files tab", tab, undefined, 5_000);
+    else if (await inTreeHas(ctx, option)) await pressInTree(ctx, "Files in the tab picker", option, undefined, 5_000);
+    else if (await inTreeHas(ctx, "button.cl-panel-tabs__new")) await pressInTree(ctx, "the panel's new tab button", "button.cl-panel-tabs__new", undefined, 5_000);
     return undefined;
   });
 }
@@ -426,7 +432,46 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       await tool(ctx, run, "MediaExecute", { app: "video", command: "file.newSequenceFromClip", params: { items: [item] } });
       return "a clip imported and a sequence made of it";
     }
-    case "none": return "no document of the job's: the panel as it opens";
+    case "none": {
+      if (e.key === "mochi") {
+        // The Home sheet covers the toolbar in this new, disposable workspace.
+        // Press its standard Close button and wait for the real controls underneath.
+        const home = await until("Mochi Maker's Home sheet", 30_000, async () => {
+          for (const d of await layerDocs(ctx.cdp, e.plugin)) {
+            const at = await ctx.cdp.evaluate(d.session, `(() => {
+              const frame = document.querySelector("iframe");
+              const close = frame?.contentDocument?.querySelector('[data-testid="home"] .float-close[title="Close"]');
+              if (!close) return;
+              const r = close.getBoundingClientRect(), f = frame.getBoundingClientRect();
+              if (r.width && r.height) return [f.left + r.left + r.width / 2, f.top + r.top + r.height / 2];
+            })()`);
+            if (Array.isArray(at)) return { session: d.session, x: Number(at[0]), y: Number(at[1]) };
+          }
+          return undefined;
+        });
+        await ctx.cdp.click(home.session, home.x, home.y);
+        await until("Mochi Maker's controls in the workspace", 30_000, () => inLayer<boolean>(ctx, e.plugin, `(() => {
+          const doc = document.querySelector("iframe")?.contentDocument;
+          return doc && !doc.querySelector('[data-testid="home"]') && !!doc.querySelector('[data-testid="toolbar"]');
+        })()`));
+        return "the modeling tools and the empty model";
+      }
+      if (e.key !== "scene") return "no document of the job's: the panel as it opens";
+      // Draw the object-specific marks as well as the viewport tools. This is the picture job's
+      // disposable scene. The panel loads the primitives from its own model as it does in a session.
+      for (const [kind, x, height] of [["cylinder", -1.35, 0.5], ["sphere", 0, 0.5], ["torus", 1.35, 0.65]] as const) {
+        await tool(ctx, run, "scene_add", { kind, position: [x, height, 0] });
+      }
+      await until("the 3D panel's three objects and visibility buttons", 30_000, () => inLayer<boolean>(ctx, e.plugin, `(() => {
+        const rows = [...document.querySelectorAll('.moss-scene__tree [role="treeitem"]')];
+        return ["cylinder", "sphere", "torus"].every(name => rows.some(row =>
+          row.querySelector('[data-moss-icon="' + name + '"]') && row.querySelector('[data-moss-icon="eye"]')));
+      })()`));
+      await until("the 3D call in the transcript", 30_000, () => inTree<boolean>(ctx,
+        `!!document.querySelector('.cl-conv-tools__summary .cl-conv-tools__icon[data-icon="cube"]')`));
+      await pressInLayer(ctx, e.plugin, "Fit to view", ".moss-scene__bar button", "Fit to view");
+      return "a cylinder, a sphere and a torus, framed in the 3D panel";
+    }
     case "motion": {
       await tool(ctx, run, "MediaExecute", { app: "motion", command: "comp.new", params: { name: "Picture", width: 960, height: 540, frameRate: 24, duration: 2 } });
       await tool(ctx, run, "MediaExecute", { app: "motion", command: "layer.newSolid", params: { color: "#ff8800" } }, true);
@@ -650,6 +695,39 @@ async function codeTextOf(ctx: ExampleCtx, e: EditorSpec, rect: Rect): Promise<R
   return [];
 }
 
+/** Check the pseudo-elements in the running workbench. A selected theme alone won't
+ * catch an invalid font or a file type that silently fell back to the editor default. */
+async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme, opening = false) {
+  let why = "the workbench has no visible controls";
+  const found = await until("MOSS Editor icon fonts on screen", 20_000, async () => {
+    for (const d of await ctx.cdp.documents()) {
+      if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(d.url)) continue;
+      const result = await ctx.cdp.evaluate(d.session, `(() => {
+        const workbench = document.querySelector('.monaco-workbench');
+        if (!workbench) return '';
+        const theme = workbench.classList.contains('vs-dark') ? 'dark' : workbench.classList.contains('vs') ? 'light' : 'loading';
+        const shown = selector => [...document.querySelectorAll(selector)].filter(n => n.getBoundingClientRect().width > 0);
+        const themed = (n, family) => {
+          const s = getComputedStyle(n, '::before');
+          const value = s.content.replace(/^["']|["']$/g, '').codePointAt(0);
+          return s.fontFamily.includes(family) && value >= 0xe000 && value <= 0xf8ff;
+        };
+        const fonts = [...document.fonts].filter(f => f.family.includes('moss-controls') && f.status === 'loaded');
+        const controls = shown('.codicon').filter(n => themed(n, 'pi-moss-controls')).length;
+        const files = shown('.show-file-icons .file-icon');
+        return JSON.stringify({ theme, fonts: fonts.length, controls, files: files.length, themedFiles: files.filter(n => themed(n, 'moss-controls')).length });
+      })()`).catch(() => undefined);
+      if (typeof result !== "string" || !result) continue;
+      const facts = JSON.parse(result);
+      why = result;
+      if (facts.theme === scheme && facts.fonts > 0 && facts.controls > 0 && facts.files === facts.themedFiles &&
+          (!opening || (facts.files > 0 && facts.fonts >= 2))) return d.session;
+    }
+    return undefined;
+  }).catch(() => undefined);
+  return { found, why };
+}
+
 /** One layout of one panel (an editor's or the Files panel alone), both appearances: the pictures saved, each checked, and read for lightness and accent. */
 async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec | undefined, name0: string, width: Width, version: string, into: Taken): Promise<Looks> {
   const shas: string[] = [];
@@ -659,6 +737,52 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
     try {
       await setScheme(ctx, scheme, panel?.plugin);
       const plugin = panel?.plugin;
+      if (panel?.ready === "mochi" && plugin !== undefined) {
+        const icons = await until("Mochi Maker's " + scheme + " controls", 20_000, async () => {
+          const result = await inLayer<string>(ctx, plugin, `(() => {
+            const doc = document.querySelector("iframe")?.contentDocument;
+            if (doc?.documentElement.dataset.mossAppearance !== "${scheme}") return "";
+            const bar = doc.querySelector('[data-testid="toolbar"]');
+            if (!bar) return "";
+            const marks = [...bar.querySelectorAll("button svg[data-moss-icon]")];
+            const valid = marks.every(icon => {
+              const r = icon.getBoundingClientRect(), path = icon.querySelector("path");
+              return r.width > 0 && r.width === r.height && path && parseFloat(doc.defaultView.getComputedStyle(path).strokeWidth) === ${art.stroke};
+            });
+            const filters = [...doc.querySelectorAll('.kind-filter [data-moss-icon]')].map(icon => icon.dataset.mossIcon);
+            const selected = [...doc.querySelectorAll('.dock-tab.on')].filter(tab => tab.getBoundingClientRect().width);
+            const ink = doc.defaultView.getComputedStyle(doc.documentElement).color;
+            const readable = selected.length > 0 && selected.every(tab => doc.defaultView.getComputedStyle(tab).color === ink);
+            return JSON.stringify({ valid, readable, filters, names: marks.map(icon => icon.dataset.mossIcon) });
+          })()`);
+          return result || undefined;
+        });
+        say(`${name} Mochi Maker controls ${icons}`);
+        const bar = JSON.parse(icons) as { valid: boolean; readable: boolean; filters: string[]; names: string[] };
+        if (!bar.readable) into.problems.push(`${name}: the active Mochi Maker tabs lack the panel's text colour`);
+        if (!["layers", "mesh", "warp", "rotate"].every(key => bar.filters.includes(key))) {
+          into.problems.push(`${name}: missing Mochi Maker object filters`);
+        }
+        if (!bar.valid || !["texture", "mesh", "vertex-select", "warp", "rotate", "pointer", "brush", "lasso", "undo", "redo"].every(key => bar.names.includes(key))) {
+          into.problems.push(`${name}: Mochi Maker's modeling icons are missing or squeezed`);
+        }
+      }
+      if (panel?.ready === "vscode") {
+        const icons = await workbenchIcons(ctx, scheme);
+        say(`${name} MOSS editor icons ${icons.why}`);
+        if (!icons.found) into.problems.push(`${name}: MOSS Editor didn't show the ${scheme} icons, ${icons.why}`);
+        else if (width === "column" && scheme === "light") {
+          const { editorInkCheck } = await import("./editor-icon-ink");
+          const ink = await ctx.cdp.evaluate(icons.found, editorInkCheck())
+            .then(r => r as { count: number; worst: number; changed: [string, number][] })
+            .catch(() => undefined);
+          if (!ink?.count) into.problems.push(`${name}: could not compare the workbench font with the kit`);
+          else {
+            say(`${name} measured ${ink.count} editor drawings, largest difference in ink ${(100 * ink.worst).toFixed(2)}%`);
+            if (ink.changed.length) into.problems.push(`${name}: ${ink.changed.length} changed drawings ${JSON.stringify(ink.changed.slice(0, 12))}`);
+          }
+        }
+      }
       if (panel?.key === "design" && plugin !== undefined) {
         const bar = await until("Design commands and canvas in " + scheme, 20_000, async () => {
           const result = await inLayer<string>(ctx, plugin, `(() => {
@@ -705,6 +829,14 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       const rect = panel === undefined ? undefined : await viewRect(ctx, panel);
       const png = await capture(ctx);
       writeFileSync(join(o.out, name), png);
+      // The named fixtures only, as in the other desktop picture jobs. Keep both appearances with
+      // their original pixels even if a different panel fails after this one has been photographed.
+      if (process.env.GITHUB_ACTIONS === "true" && width === "column" && /^[a-z0-9-]+-column-(light|dark)\.png$/.test(name)) {
+        const data = Buffer.from(png).toString("base64");
+        console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+        console.log(`@@END craft ${name}`);
+      }
       const size = pngSize(png);
       const blank = size === undefined ? { blank: true, reason: "not a PNG" } : blankPicture(png);
       shas.push(sha(png));
@@ -728,6 +860,9 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const whole = regionStats(png, bodyOf(rect), scale, code);
         const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
+        if ((panel?.ready === "vscode" || panel?.ready === "mochi") && appearanceProblem(name, scheme, whole.lightness)) {
+          into.problems.push(`${name}: the editor behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
+        }
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
         // Photo library's own surfaces (panels, canvas surround, filmstrip) are light in the light appearance, as MOSS's are.
         if (panel?.key === "photos" && scheme === "light" && whole.lightness < 0.6) into.problems.push(`${name}: Photo library's body is dark in the light theme (lightness ${whole.lightness.toFixed(3)})`);
@@ -937,6 +1072,18 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       const doc = await openDocument(ctx, run, e, m.facts);
       row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
+      if (e.ready === "vscode") {
+        // On a warm open, the panel's "ready" means only that it has requested a page.
+        // Require the real workbench and file tree in the current appearance before
+        // switching it. Each later switch has its own check and the original budget.
+        const opening = await inLayer<Scheme>(ctx, e.plugin, `matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'`);
+        if (!opening) taken.problems.push("MOSS Editor's initial appearance was missing");
+        else {
+          const first = await workbenchIcons(ctx, opening, true);
+          say(`MOSS Editor on open, expected ${opening}, drew ${first.why}`);
+          if (!first.found) taken.problems.push(`MOSS Editor didn't open in ${opening}: ${first.why}`);
+        }
+      }
       await sleep(2_500);
       // A file opened and not touched: no unsaved dot, no Save as… offered, and the editor's view where the file left it.
       if (e.key === "sheets") for (const p of await untouched(ctx, run, e.plugin)) taken.problems.push(`sheets: ${p}`);

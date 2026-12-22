@@ -1,7 +1,7 @@
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
@@ -137,10 +137,10 @@ function FileActions({ app, view, ctl, about, setAbout }: { app: OfficeApp; view
   const ready = view.editor === "ready" && view.busy === undefined;
   return (
     <div className="office__actions">
-      <button type="button" disabled={!ready} onClick={() => void ctl.open()}>Open…</button>
-      <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-office-save="">Save</button>
-      <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()}>Save as…</button>
-      {app.bundled !== undefined ? <button type="button" className="office__quiet" aria-expanded={about} onClick={() => setAbout(!about)}>About</button> : null}
+      <button type="button" disabled={!ready} onClick={() => void ctl.open()} title="Open…" aria-label="Open…"><MossIcon name="folder-open" size={18} /></button>
+      <button type="button" disabled={!ready} onClick={() => void ctl.save()} data-office-save="" title="Save" aria-label="Save"><MossIcon name="save" size={18} /></button>
+      <button type="button" disabled={!ready} onClick={() => void ctl.saveAs()} title="Save as…" aria-label="Save as…"><MossIcon name="save-as" size={18} /></button>
+      {app.bundled !== undefined ? <button type="button" className="office__quiet" aria-expanded={about} onClick={() => setAbout(!about)} title="About" aria-label="About"><MossIcon name="info" size={18} /></button> : null}
     </div>
   );
 }

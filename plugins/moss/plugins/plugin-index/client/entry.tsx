@@ -9,6 +9,7 @@ import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@wa
 import { plain } from "./local";
 import { useCallback, useEffect, useState } from "react";
 import { Add } from "./Add";
+import { IconBack } from "./icons";
 import { Detail, Installed } from "./Installed";
 import { Indexes, Updates } from "./Manage";
 import { PluginIndex } from "./PluginIndex";
@@ -617,7 +618,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           // The plugin the user pressed Open on: the page shows that the press took (it is opening, or why it could not),
           // never the list as if nothing was pressed.
           <div className="cl-plugin-index__opening" role="status" aria-live="polite">
-            <button type="button" className="cl-plugin-index__back" onClick={() => { setOpen(null); setStatus(undefined); }}>{S.back}</button>
+            <button type="button" className="cl-plugin-index__back" onClick={() => { setOpen(null); setStatus(undefined); }}><IconBack />{S.back}</button>
             <p className="cl-plugin-index__opening-text">{openFailed === undefined ? S.opening : S.openFailed(openFailed)}</p>
             {openFailed !== undefined ? <button type="button" className="cl-plugin-index__retry" onClick={() => { setOpenFailed(undefined); setRevision((n) => n + 1); }}>{S.tryAgain}</button> : null}
           </div>

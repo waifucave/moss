@@ -2,7 +2,7 @@
 // (shared/doc.ts); the panel asks it for the document, sends every change as an operation (shared/ops.ts) and draws what
 // comes back, so the person's edits and the bot's land the same way. The picture is three.js in a canvas (view.ts);
 // the list and the fields beside it work without it, so a machine with no GPU can still edit the scene.
-import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
@@ -308,14 +308,16 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           <option value="group">{S.group}</option>
         </select>
         <span role="group" aria-label="Handles" className="moss-scene__modes">
-          {MODES.map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{S.modes[m]}</button>)}
+          {MODES.map((m) => <button key={m} type="button" className="moss-scene__tool" aria-label={S.modes[m]} title={S.modes[m]} aria-pressed={mode === m} onClick={() => setMode(m)}>
+            <MossIcon name={m === "translate" ? "move" : m} size={18} />
+          </button>)}
         </span>
-        {gpu ? <button type="button" aria-pressed={editOpen} onClick={() => { setEditOpen((v) => !v); setPoseOpen(false); }}>{E.edit}</button> : null}
-        {gpu ? <button type="button" title={P.poseTitle} aria-pressed={poseOpen} onClick={() => { setPoseOpen((v) => !v); setEditOpen(false); }}>{P.pose}</button> : null}
-        <button type="button" onClick={() => {
+        {gpu ? <button type="button" className="moss-scene__tool" aria-label={E.edit} title={E.edit} aria-pressed={editOpen} onClick={() => { setEditOpen((v) => !v); setPoseOpen(false); }}><MossIcon name="mesh" size={18} /></button> : null}
+        {gpu ? <button type="button" className="moss-scene__tool" title={P.poseTitle} aria-label={P.pose} aria-pressed={poseOpen} onClick={() => { setPoseOpen((v) => !v); setEditOpen(false); }}><MossIcon name="pose" size={18} /></button> : null}
+        <button type="button" className="moss-scene__tool" title={S.fit} aria-label={S.fit} onClick={() => {
           // A click handler's throw reaches no boundary and would vanish: it is said in the console (the cause is fixed where it is made).
           try { viewRef.current?.fit(selected === null ? undefined : graphRef.current?.objectOf(selected)); } catch (e) { console.error("the 3D panel's Fit to view failed", e); }
-        }}>{S.fit}</button>
+        }}><MossIcon name="fit" size={18} /></button>
         <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
       {editOpen && gpu ? (

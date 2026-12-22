@@ -98,7 +98,7 @@ struct BasicReplyView: View {
                                     Text(verbatim: url.host ?? "").font(.footnote).foregroundStyle(BasicReplyView.detailColor).environment(\.layoutDirection, .leftToRight)
                                 }
                                 Spacer()
-                                Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                                MossGlyph(.open, size: 16).accessibilityHidden(true)
                             }.frame(minHeight: 44).contentShape(Rectangle())
                         }.multilineTextAlignment(.leading).accessibilityHint("Opens the website")
                     }
@@ -118,7 +118,7 @@ struct BasicReplyView: View {
                             Text("Open session · \(id)").font(.footnote).foregroundStyle(BasicReplyView.detailColor)
                         }
                         Spacer()
-                        Image(systemName: "chevron.forward").accessibilityHidden(true)
+                        MossGlyph(.chevronRight, size: 16).accessibilityHidden(true)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.disabled(waiting || context.openSession == nil).multilineTextAlignment(.leading)
             case .photos(let rows):
@@ -153,9 +153,9 @@ struct BasicReplyView: View {
                     }
                     Spacer()
                     if rows.count > 1 {
-                        Button { page = (selected + rows.count - 1) % rows.count } label: { Image(systemName: "chevron.backward") }.accessibilityLabel("Previous photo")
+                        Button { page = (selected + rows.count - 1) % rows.count } label: { MossGlyph(.chevronLeft, size: 20) }.accessibilityLabel("Previous photo")
                         Text("\(selected + 1) / \(rows.count)").font(.caption.monospacedDigit())
-                        Button { page = (selected + 1) % rows.count } label: { Image(systemName: "chevron.forward") }.accessibilityLabel("Next photo")
+                        Button { page = (selected + 1) % rows.count } label: { MossGlyph(.chevronRight, size: 20) }.accessibilityLabel("Next photo")
                     }
                 }.buttonStyle(.bordered)
             case .map(let rows):

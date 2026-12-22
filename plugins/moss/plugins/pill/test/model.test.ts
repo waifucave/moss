@@ -146,16 +146,19 @@ describe("the shape's spring (the Swift reference's morphStep)", () => {
 describe("the plume (the Swift reference's PropulsionPlume and WorkingAnimationModel)", () => {
   test("each tool its glyph", () => {
     expect(toolGlyph("Bash")).toBe("terminal");
-    expect(toolGlyph("Read")).toBe("doc");
-    expect(toolGlyph("Edit")).toBe("pencil");
-    expect(toolGlyph("Grep")).toBe("search");
-    expect(toolGlyph("WebFetch")).toBe("globe");
-    expect(toolGlyph("Agent")).toBe("people");
+    expect(toolGlyph("Read")).toBe("terminal");
+    expect(toolGlyph("Edit")).toBe("terminal");
+    expect(toolGlyph("Grep")).toBe("terminal");
+    expect(toolGlyph("WebFetch")).toBe("web-search");
+    expect(toolGlyph("Agent")).toBe("agent");
     expect(toolGlyph("TodoWrite")).toBe("checklist");
-    expect(toolGlyph("mcp__github__webfetch")).toBe("globe");
-    expect(toolGlyph("mcp__github__websearch")).toBe("search");
-    expect(toolGlyph("mcp__github__issues")).toBe("box");
-    expect(toolGlyph("Somethingnew")).toBe("sparkle");
+    expect(toolGlyph("mcp__github__webfetch")).toBe("plugin");
+    expect(toolGlyph("mcp__github__websearch")).toBe("plugin");
+    expect(toolGlyph("mcp__github__issues")).toBe("plugin");
+    expect(toolGlyph("mcp__moss__Browser")).toBe("computer-use");
+    expect(toolGlyph("mcp__moss__computer_v2__script")).toBe("computer-use");
+    expect(toolGlyph("attach_environment")).toBe("attach");
+    expect(toolGlyph("Somethingnew")).toBe("tools");
   });
 
   test("a seed makes the same plume every time", () => {

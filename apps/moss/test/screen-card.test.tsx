@@ -47,7 +47,7 @@ describe("MOSS's Screen card", () => {
   test("opening it only reads; Allow… asks once, and the line then says what macOS has given", async () => {
     const c = await card({ available: true, screenRecording: false, accessibility: false }, { available: true, screenRecording: true, accessibility: false });
     expect(c.calls).toEqual(["read"]);
-    expect(c.r.container.querySelector("h2")?.textContent).toBe("Screen viewing");
+    expect(c.r.container.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
     expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
     await act(async () => { (c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(c.calls.filter((x) => x === "ask")).toEqual(["ask"]);
@@ -61,7 +61,7 @@ describe("MOSS's Screen card", () => {
     const c = await card(g);
     expect(c.r.container.querySelector(".ma2-note")).toBeNull();
     expect(c.r.container.textContent).not.toContain("watch and control");
-    const mark = c.r.container.querySelector("h2 [data-help-mark]")!;
+    const mark = c.r.container.querySelector(".cl-settings__label [data-help-mark]")!;
     fireEvent.mouseEnter(mark);
     expect(c.r.container.querySelector("[data-help-text]")?.textContent).toBe(screenDetailLine(g));
     c.r.unmount();
@@ -88,7 +88,7 @@ describe("MOSS's Screen card", () => {
     ];
     for (const [row, line] of cases) {
       const c = await card(row);
-      expect(c.r.container.querySelector("h2")?.textContent).toBe("Screen viewing");
+      expect(c.r.container.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
       expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe(line);
       expect(c.r.container.textContent).not.toContain("macOS");
       expect(c.r.container.querySelector("[data-screen-button]")).toBeNull();

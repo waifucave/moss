@@ -3,7 +3,7 @@
 // (`agent.start` from the part, the person's press) and opens its tab.
 import { useEffect, useRef, useState } from "react";
 import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
-import { AgentMark } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, AgentMark } from "@waifucave/moss-plugin-sdk/ui";
 import { agentChoices, effortsFor, modelName, pickAgent, pickFolder, pickModel, startParams, type AgentChoice, type AgentOptions, type BackendRow, type FolderToken, type ModelPick, type RecentStart } from "./preselect";
 import { byPerson } from "./Block";
 import { S } from "./strings";
@@ -139,7 +139,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
             setPick(undefined);
           }
         }}>{project ? S.newSession : "New project"}</button>
-        <button type="button" className="cv-icon" aria-label={S.close} onClick={p.onClose}>×</button>
+        <button type="button" className="cv-icon" aria-label={S.close} onClick={p.onClose}><MossIcon name="close" size={14} /></button>
       </div>
 
       {p.projects.length > 0 && <section className="cv-project-list" aria-label="Projects">

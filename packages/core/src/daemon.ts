@@ -278,6 +278,7 @@ import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
 import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
+import { readRuleMethods } from "./settings-list/reads";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -4073,11 +4074,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const secretPrompts = new SecretPrompts(contractSecrets, () => {
     void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
   });
-  Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)))));
+  // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
+  const listChanged = (what: "reads" | "secrets" | "mutes") => {
+    const computer = daemonParts?.node?.registry.self().name;
+    if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
+  };
+  Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
-  Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome })));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome, changed: () => listChanged("mutes") })));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));
@@ -5687,7 +5694,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (!granted(ctx) || !broker) return [];
           const deps: SettingsTools = {
             bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, granted: () => granted(ctx),
-            list: settingsListWire.list, routines: () => side()?.routines,
+            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {

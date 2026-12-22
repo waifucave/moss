@@ -1,9 +1,9 @@
 import SwiftUI
 
 extension CodeTab {
-    static let icons: [(CodeTab, String, String)] = [
-        (.home, "Home", "house"), (.canvas, "Canvas", "square.grid.2x2"),
-        (.environments, "Environments", "desktopcomputer")
+    static let icons: [(CodeTab, String, MossIcon)] = [
+        (.home, "Home", .home), (.canvas, "Canvas", .canvas),
+        (.environments, "Environments", .monitor)
     ]
 }
 
@@ -103,7 +103,7 @@ struct ShardCreator: View {
 
     private var shuffleRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button("Shuffle", systemImage: "shuffle") {
+            Button("Shuffle", moss: .shuffle) {
                 choose(ShardDesign(seed: UUID().uuidString.lowercased()))
             }
             .buttonStyle(.bordered).controlSize(.large)
@@ -237,8 +237,8 @@ private struct ShardPlacements: View {
                 Spacer()
                 HStack(spacing: 20) {
                     ShardFrame(size: 23, time: nil)
-                    Image(systemName: "square.grid.2x2")
-                    Image(systemName: "desktopcomputer")
+                    MossGlyph(.grid, size: 20)
+                    MossGlyph(.monitor, size: 20)
                 }
                 .padding(.horizontal, 16).frame(height: 44)
             }

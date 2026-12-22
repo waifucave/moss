@@ -1,7 +1,7 @@
 // The panel: the frame on the page the host half answers, the line for a session on another computer, a Reload bar when
 // the engine started the server again, the beat while it is open and the release when it closes. A fake plugin API; no
 // server, no editor, no network.
-import { bridgeCalls, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, emitLayerMessage, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EditorPanel } from "../client";
@@ -11,7 +11,7 @@ afterEach(cleanup);
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
 
 const dirtyNow = { value: false };
-function fakes(answer: OpenAnswer | (() => OpenAnswer), session: { computer: string; root: string } = { computer: "Mac", root: "home/Mac/proj" }) {
+function fakes(answer: OpenAnswer | (() => OpenAnswer | Promise<OpenAnswer>), session: { computer: string; root: string } = { computer: "Mac", root: "home/Mac/proj" }) {
   const calls: { name: string; args: any }[] = [];
   const listeners = new Map<string, (d: unknown) => void>();
   const api = {
@@ -224,6 +224,49 @@ describe("the MOSS Editor panel", () => {
     } finally {
       (globalThis as { setInterval: unknown }).setInterval = realSet;
     }
+  });
+
+  test("an appearance change during startup reaches the editor with both icon themes", async () => {
+    let ready!: (answer: OpenAnswer) => void;
+    const opening = new Promise<OpenAnswer>(resolve => { ready = resolve; });
+    const f = fakes(() => opening);
+    const runtime = runtimeWith({ api: () => f.api as never, tokens: () => ({ appearance: "dark" }) });
+    render(<TestLayer runtime={runtime}><EditorPanel props={{ session: "s1" }} /></TestLayer>);
+    await flush();
+    expect(f.calls.find(c => c.name === "open")?.args.look["workbench.colorTheme"]).toBe("Default Dark Modern");
+    const part = document.documentElement.getAttribute("data-moss-part")!;
+    await act(async () => { emitLayerMessage({ type: "tokens", tokens: { [part]: { appearance: "light" } } }); });
+    expect(f.calls.some(c => c.name === "look")).toBe(false);
+    await act(async () => { ready(READY); await opening; });
+    await flush();
+    const updates = f.calls.filter(c => c.name === "look");
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.args.settings).toMatchObject({
+      "workbench.colorTheme": "Default Light Modern",
+      "workbench.productIconTheme": "moss-controls",
+      "workbench.iconTheme": "moss-files",
+    });
+  });
+
+  test("the visible editor receives the latest icon palette when its own page loads", async () => {
+    const f = fakes(READY);
+    mount(f);
+    await flush();
+    await primed();
+    const page = document.querySelector('iframe[data-vscode="frame"]')!;
+    const part = document.documentElement.getAttribute("data-moss-part")!;
+    const change = (appearance: string) => act(async () => {
+      emitLayerMessage({ type: "tokens", tokens: { [part]: { appearance } } });
+    });
+    await change("dark");
+    expect(f.calls.filter(c => c.name === "look")).toHaveLength(0);
+    await act(async () => { fireEvent.load(page); });
+    expect(f.calls.filter(c => c.name === "look").map(c => c.args.settings["workbench.colorTheme"]))
+      .toEqual(["Default Dark Modern"]);
+    await change("light");
+    expect(f.calls.filter(c => c.name === "look").map(c => c.args.settings["workbench.colorTheme"]))
+      .toEqual(["Default Dark Modern", "Default Light Modern"]);
+    expect(document.querySelector('iframe[data-vscode="frame"]')).toBe(page);
   });
 
   test("in a narrow panel the look it opens with folds the editor's bars whole; measured wide, it keeps them", async () => {

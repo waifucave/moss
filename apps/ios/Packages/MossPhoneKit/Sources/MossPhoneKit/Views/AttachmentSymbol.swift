@@ -3,23 +3,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum AttachmentSymbol {
-    static func forName(_ name: String) -> String {
+    static func forName(_ name: String) -> MossIcon {
         let ext = (name as NSString).pathExtension.lowercased()
         switch ext {
-        case "xls", "xlsx", "numbers", "csv", "tsv": return "tablecells"
-        case "ppt", "pptx", "key": return "rectangle.on.rectangle"
-        case "md", "txt", "doc", "docx", "rtf": return "doc.text"
+        case "xls", "xlsx", "numbers", "csv", "tsv": return .sheet
+        case "ppt", "pptx", "key": return .slides
+        case "md", "txt", "doc", "docx", "rtf": return .fileText
         default: break
         }
-        guard let type = UTType(filenameExtension: ext) else { return "doc" }
-        if type.conforms(to: .pdf) { return "doc.richtext" }
-        if type.conforms(to: .archive) { return "doc.zipper" }
-        if type.conforms(to: .image) { return "photo" }
-        if type.conforms(to: .movie) { return "film" }
-        if type.conforms(to: .audio) { return "waveform" }
-        if type.conforms(to: .sourceCode) || type.conforms(to: .json) { return "chevron.left.forwardslash.chevron.right" }
-        if type.conforms(to: .text) { return "doc.text" }
-        return "doc"
+        guard let type = UTType(filenameExtension: ext) else { return .file }
+        if type.conforms(to: .pdf) { return .pdf }
+        if type.conforms(to: .archive) { return .zip }
+        if type.conforms(to: .image) { return .image }
+        if type.conforms(to: .movie) { return .film }
+        if type.conforms(to: .audio) { return .waveform }
+        if type.conforms(to: .sourceCode) || type.conforms(to: .json) { return .code }
+        if type.conforms(to: .text) { return .fileText }
+        return .file
     }
 }
 
@@ -43,7 +43,7 @@ struct SiteMark: View {
             if let image = Self.thumbnail(icon) {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
             } else {
-                Image(systemName: "globe")
+                MossGlyph(.browser, size: 20).dynamicTypeSize(...DynamicTypeSize.large)
             }
         }
         .frame(width: 20, height: 20)

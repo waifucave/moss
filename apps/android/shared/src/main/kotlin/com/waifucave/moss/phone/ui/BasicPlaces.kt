@@ -150,8 +150,8 @@ internal fun BasicPlaces(rows: List<BasicItem>) {
                     .zIndex(if (index == selected) 1f else 0f).clearAndSetSemantics {}) { Text("${index+1}") }
         }
         Column(Modifier.align(Alignment.TopEnd).zIndex(2f)) {
-            FilledTonalIconButton(onClick = { zoom++ }, enabled = zoom < 18, modifier = Modifier.semantics { contentDescription = "Zoom in" }) { Text("+") }
-            FilledTonalIconButton(onClick = { zoom-- }, enabled = zoom > 1, modifier = Modifier.semantics { contentDescription = "Zoom out" }) { Text("−") }
+            FilledTonalIconButton(onClick = { zoom++ }, enabled = zoom < 18, modifier = Modifier.semantics { contentDescription = "Zoom in" }) { Icon(MossIcon.Plus.vector, null, Modifier.size(18.dp)) }
+            FilledTonalIconButton(onClick = { zoom-- }, enabled = zoom > 1, modifier = Modifier.semantics { contentDescription = "Zoom out" }) { Icon(MossIcon.Minus.vector, null, Modifier.size(18.dp)) }
         }
     }
     if (native) {
@@ -173,7 +173,7 @@ internal fun BasicPlaces(rows: List<BasicItem>) {
             runCatching { context.startActivity(intent) }.isFailure) {
             runCatching { uri.openUri("https://www.google.com/maps/search/?api=1&query=$coords") }
         }
-    }) { Text("Open in Maps ↗") }
+    }) { Text("Open in Maps"); Spacer(Modifier.width(4.dp)); Icon(MossIcon.Open.vector, null, Modifier.size(16.dp)) }
     rows.forEachIndexed { i, item ->
         TextButton(onClick = { selected = i }, modifier = Modifier.fillMaxWidth().semantics { this.selected = selected == i }) {
             Text("${i+1}", color = accentText())

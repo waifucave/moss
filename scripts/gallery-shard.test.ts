@@ -13,7 +13,7 @@ describe("the shell gallery's shards (MOSS_GALLERY_SHARD=i/n)", () => {
   });
 
   test("every (theme, story) pair lands in exactly one shard, for n = 1..4 and any number of stories", () => {
-    for (const stories of [0, 1, 2, 3, 7, 10, 143]) {
+    for (const stories of [0, 1, 2, 3, 7, 10, 143, 383, 384, 385]) {
       const pairs = ["light", "dark"].flatMap((theme, t) => Array.from({ length: stories }, (_, k) => ({ theme, story: k, position: t * stories + k })));
       for (let n = 1; n <= 4; n++) {
         const owners = pairs.map((p) => Array.from({ length: n }, (_, i) => i + 1).filter((i) => ownsPosition({ index: i, count: n }, p.position)));

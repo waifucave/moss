@@ -41,7 +41,7 @@ struct BasicPlaces: View {
                             if let text = rows[i].caption { Text(verbatim: text).foregroundStyle(BasicReplyView.detailColor).font(.footnote) }
                         }
                         Spacer()
-                        if i == picked { Image(systemName: "checkmark") }
+                        if i == picked { MossGlyph(.check, size: 16) }
                     }.frame(minHeight: 54).contentShape(Rectangle())
                 }.multilineTextAlignment(.leading).accessibilityAddTraits(i == picked ? .isSelected : [])
                 if i < rows.count - 1 { Divider().padding(.leading, 42) }

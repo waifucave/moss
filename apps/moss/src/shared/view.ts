@@ -89,6 +89,8 @@ export interface MossView {
   /** Last chat pairing outcome, with no pairing credentials. */
   chatPairResult?: Pick<PairingRow, "bot" | "startedAt" | "ended">;
   devicesRev?: number;
+  /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
+  settingsRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
@@ -347,17 +349,16 @@ export interface PluginRow {
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */
 export interface SettingsView {
-  phoneAlerts?: { id: string; title: string; help?: string; value: boolean }[];
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
-  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
-  /** How agents reach other environments (`computers.mode`), as the one settings list describes it: its title, choices
-   *  and help, and the choice in force. Absent while the engine hasn't answered the list. */
-  attach?: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | "waiting";
+  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
 }
+
+/** A choice as the one settings list describes it: its title, choices and help, and the one in force. */
+export interface ListedChoice { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string }
 
 /** One of a plugin's declared bot-scoped settings (a voice plugin's voice for this bot), drawn generically from its schema. */
 export interface BotSetting {
@@ -377,7 +378,7 @@ export interface BotSetting {
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
  *  its own (`botInstructions`). */
 export interface BotRecordRow {
-  toolType?: Exclude<SettingsView["attach"], "waiting" | undefined>;
+  toolType?: ListedChoice;
   id: string;
   name: string;
   model?: string;
@@ -515,6 +516,9 @@ export interface MossBridge {
   setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
+  /** One of Settings' own engine calls (main/settings-calls.ts names them all): a change only right after the person's press.
+   *  Absent on an older main process. */
+  settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false }>;
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;

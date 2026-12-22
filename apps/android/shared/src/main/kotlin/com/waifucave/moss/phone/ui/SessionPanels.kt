@@ -9,10 +9,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -86,7 +82,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
         BackHandler(path.isNotEmpty() || patch != null) { back() }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                if (path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, "Back") }
                 NameText(patch?.path ?: path.ifEmpty { action.name }, MossType.title, c.text, Modifier.weight(1f))
                 TextButton(onClick = close) { Text("Done") }
             }
@@ -166,7 +162,7 @@ private fun FolderBrowser(id: String, path: String, sessions: SessionsListModel,
     LazyColumn {
         items(entries, key = { it.name }) { entry ->
             ListItem(headlineContent = { FadingText(entry.name, MossType.body, MossTheme.colors.text, maxLines = 2) },
-                leadingContent = { Icon(if (entry.folder) Icons.Outlined.Folder else Icons.Outlined.Description, null) },
+                leadingContent = { Icon(if (entry.folder) MossIcon.Folder.vector else MossIcon.File.vector, null) },
                 modifier = Modifier.clickable { open(childPath(path, entry.name), !entry.folder) })
         }
         item {

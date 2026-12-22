@@ -6,6 +6,7 @@
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
 import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/PanelHost";
@@ -178,11 +179,11 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
           full={full} fullBlocked={props.blocked} onFull={() => setModel(m => T.setFull(m))} />
         {props.onSettings !== undefined ? (
           <button type="button" className="icon-button" aria-label={`${name}'s settings`} title={`${name}'s settings`} onClick={props.onSettings}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" /></svg>
+            <MossIcon name="controls" size={17} />
           </button>
         ) : null}
         <button type="button" className="icon-button" aria-label="Close the side panel" title="Close" onClick={props.onClose}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          <MossIcon name="close" size={17} />
         </button>
       </UltraThinMaterial>
       <PanelHost kind="bot" views={views} front={model.front} row={null}

@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,7 +40,7 @@ internal fun ProjectMembers(row: SessionRow, sessions: SessionsListModel, cards:
         val lead = rows.firstOrNull { it.isProjectLead }
         Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
             TextButton(onClick = { if (lead != null) open(lead) }, enabled = lead != null, modifier = Modifier.testTag("project-back")) {
-                Icon(Icons.Outlined.Groups, null)
+                Icon(MossIcon.People.vector, null)
                 Spacer(Modifier.width(8.dp))
                 NameText(project.name, MossType.line, c.text)
             }

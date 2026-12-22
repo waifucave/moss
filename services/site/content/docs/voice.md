@@ -19,7 +19,7 @@ Without a voice set up, the button stays dimmed and says why.
 
 ## Hearing it
 
-With **Speak replies** on, each bot says its replies aloud. It is on by default; turn it off in Settings, among the plugins' settings, under MOSS Voice.
+With **Speak replies** on, each bot says its replies aloud. It is on by default; turn it off in Settings, under **Voice**.
 
 - **One at a time.** Only one voice talks at once on an environment: a bot's new reply takes over from its last one, and replies from different bots wait their turn. Holding the talk button stops whatever is playing.
 - **Where.** A reply is spoken on the environment that runs the bot.

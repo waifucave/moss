@@ -44,10 +44,10 @@ struct HostMark: View {
             .background(host.isActive ? Color.primary : Color.primary.opacity(0.08), in: Circle())
             .overlay(alignment: .bottomTrailing) {
                 if host.reachable == false {
-                    Image(systemName: "bolt.horizontal.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color(uiColor: .systemBackground), Theme.subtle)
-                        .font(.system(size: size * 0.36))
+                    MossGlyph(.bolt, size: size * 0.3)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: size * 0.36, height: size * 0.36)
+                        .background(Theme.subtle, in: Circle())
                         .offset(x: 3, y: 3)
                 }
             }
@@ -59,7 +59,7 @@ struct HostMark: View {
 struct ProfileMark: View {
     var size: CGFloat = 40
     var body: some View {
-        Image(systemName: "person").font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(.primary)
+        MossGlyph(.account, size: size * 0.55).foregroundStyle(.primary)
             .frame(width: size, height: size).background(Color.primary.opacity(0.1), in: Circle())
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
@@ -171,8 +171,8 @@ struct HostRail: View {
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            Button("Bot settings", systemImage: "gearshape") { onBotSettings(row.bot) }
-            Button(model.isPinned(row.id) ? "Unpin" : "Pin", systemImage: model.isPinned(row.id) ? "pin.slash" : "pin") { model.togglePin(row.id) }
+            Button("Bot settings", moss: .gear) { onBotSettings(row.bot) }
+            Button(model.isPinned(row.id) ? "Unpin" : "Pin", moss: model.isPinned(row.id) ? .unpin : .pin) { model.togglePin(row.id) }
                 .accessibilityIdentifier("rail-pin-" + row.id)
         }
     }
@@ -200,7 +200,7 @@ struct HostRail: View {
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
                             .safeAreaInset(edge: .bottom, spacing: 0) {
                                 VStack(spacing: 4) {
-                                    Button(action: onSearch) { Image(systemName: "magnifyingglass") }
+                                    Button(action: onSearch) { MossGlyph(.search) }
                                         .buttonStyle(.plain)
                                         .railButton("Search bots and messages", id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }
@@ -217,7 +217,7 @@ struct HostRail: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .principal) {
-                                Button("New bot", systemImage: "plus", action: onNew)
+                                Button("New bot", moss: .plus, action: onNew)
                                     .labelStyle(.iconOnly)
                                     .accessibilityIdentifier("new")
                             }
@@ -279,21 +279,21 @@ struct FirstScreenBar: ViewModifier {
             .toolbar {
                 if let onDrawer {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onDrawer) { Image(systemName: "chevron.backward.2") }
+                        Button(action: onDrawer) { MossGlyph(.sidebar, size: 22) }
                             .accessibilityLabel("Open the side panel")
                             .accessibilityIdentifier("drawer-open")
                     }
                 }
                 if waiting > 0 {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: onBell) { Image(systemName: "bell") }
+                        Button(action: onBell) { MossGlyph(.bell, size: 22) }
                             .badge(waiting)
                             .accessibilityLabel(waiting == 1 ? "1 thing needs you" : "\(waiting) things need you")
                             .accessibilityIdentifier("bell")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: onPlus) { Image(systemName: "plus") }
+                    Button(action: onPlus) { MossGlyph(.plus, size: 23) }
                         .accessibilityLabel(plusLabel)
                         .accessibilityIdentifier("new")
                 }

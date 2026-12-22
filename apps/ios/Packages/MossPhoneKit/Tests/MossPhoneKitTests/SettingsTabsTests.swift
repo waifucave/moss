@@ -18,7 +18,7 @@ final class SettingsTabsTests: XCTestCase {
         let (_, code) = await make(app: .code)
         XCTAssertEqual(code.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level"])
         XCTAssertEqual(code.sections.map { SettingsModel.tabSymbol(for: $0.id) },
-                       ["person", "key", "laptopcomputer.and.iphone", "paintpalette", "bell", "checkmark.shield"])
+                       [.account, .key, .devices, .palette, .bell, .shield])
     }
 
     func testEachSettingIsUnderExactlyOneTabTheSectionItNames() async {

@@ -3,8 +3,8 @@
 // macOS for them only when the person presses Allow… (`screen.ask`, right after their own click). Opening Settings asks nothing. An engine
 // without the calls draws nothing.
 import { useCallback, useEffect, useState } from "react";
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import type { ScreenGrantsRow } from "../../shared/view";
+import { Row } from "../../../../../plugins/moss/plugins/settings/client/rows";
 import { bridge } from "../bridge";
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -83,11 +83,11 @@ export function ScreenCard() {
     } catch { setNote("The engine didn't answer. Try again in a moment."); }
   };
   return (
-    <section className="settings-section" data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <h2>Screen viewing<HelpMark text={screenDetailLine(grants)} /></h2>
-      <p data-screen-state>{checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)}</p>
-      {!checking && screenOffersAllow(grants) ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}
-      {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
+    <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
+      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
+        {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
+      </Row>
+      {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
     </section>
   );
 }

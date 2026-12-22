@@ -3,7 +3,7 @@ import { bridge } from "../bridge";
 import type { PairingRow } from "../../shared/view";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
+import { HelpMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 
 /** The picture of a pairing's text a phone can scan, drawn here from the text. */
 function QrPicture(props: { text: string }) {
@@ -43,13 +43,13 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
   }
   return (
     <div className="ma2-pair" data-pairing data-active={p ? "" : undefined}>
-      <h3 className="small">Pair a device<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
+      <h3 className={p === undefined ? "cl-settings__subhead" : "small"}>Pair a device<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
       {p === undefined ? (
         <>
           <div className="ma2-pair__row">
             <button type="button" className="cl-settings__button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
             <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") { run(bridge().pairJoin(code.trim())); setCode(""); } }}>
-              <input className="field" autoComplete="off" type="password" maxLength={4096} aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
+              <input className="cl-settings__input" autoComplete="off" type="password" maxLength={4096} aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
               <button type="submit" className="cl-settings__button" data-pair-join disabled={code.trim() === ""}>Join</button>
             </form>
           </div>
@@ -83,7 +83,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
               </>}
               <p className="muted small">{p.qr ? p.code ? "Scan with your phone’s camera or enter the code." : "Scan with your phone’s camera." : "Enter the code on the other device."}</p>
               {p.qr && <details className="ma2-pair__text">
-                <summary className="muted small"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" /></svg>Pairing text</summary>
+                <summary className="muted small"><MossIcon name="chevron-right" size={12} />Pairing text</summary>
                 <p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p>
               </details>}
               {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{`Works until ${new Date(p.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`}</p> : null}

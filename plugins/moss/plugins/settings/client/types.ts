@@ -8,9 +8,10 @@
 import type { ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import type { AccountControls } from "./account";
+import type { SettingsDoor } from "./door";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "keys" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "levels";
+export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "privacy" | "levels";
 
 /** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
 export interface KeyRow {
@@ -53,7 +54,10 @@ export interface SettingsPlugin {
   reason?: string;
   /** MOSS's own plugin this build can't run yet: its reason is the one line, with no switch, Open or Logs. */
   notYet?: true;
-  /** What it may do, each an OK the user gave it, in plain words. */
+  /** Comes with MOSS: it can be turned off, never removed. */
+  bundled?: true;
+  /** Brings a provider's models and nothing else: these rows fold together. */
+  provider?: true;
   /** What its OK lets it do, in plain words: shown when known (the Plugins page shows it for one plugin opened). */
   oks?: string[];
 }
@@ -93,6 +97,8 @@ export interface SettingsComputerLevel {
   /** This device. */
   here?: boolean;
   level: string;
+  /** Its level can't be changed from here now (it is off, or its MOSS is older): it is said, not offered. */
+  fixed?: true;
   /** A change asked for, its card still waiting (one drawn on another device). */
   requested?: string;
 }
@@ -125,6 +131,8 @@ export interface ExtraSection {
   icon?: ReactNode;
   /** The words of its settings, for the search box. */
   index?: string[];
+  /** What is useful but not needed: behind the question mark beside the page's title. */
+  help?: string;
 }
 
 /** A point that takes one filler at a time (spec §5.4 "One at a time"), as `point.active.list` gives it: Settings
@@ -140,6 +148,8 @@ export interface OneAtATimeView {
 export interface SettingsModalProps {
   /** MOSS uses the shared window without the coding group. */
   app?: "moss" | "code";
+  /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
+  door?: SettingsDoor;
   shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
   onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */
@@ -216,12 +226,14 @@ export interface SettingsModalProps {
   onSetToolType?: (value: string) => void;
   /** The person's pick of how agents reach other environments, through the one settings list. */
   onSetAttach?: (value: string) => void;
-  /** The relay plugins installed: listed, not offered (the links take no relay plugin yet). */
-  relayPlugins?: { id: string; name: string; why?: string }[];
   /** The person's own choice of relay, applied at once by the engine. */
   onSetRelay?: (choice: RelayChoice) => void;
   /** The core's call, for the Screen row (MOSS Screen's two macOS grants). Given by the entry; the row is drawn only where it is (the gallery's stand-alone page has no core to ask). */
   screenCall?: (method: string) => Promise<unknown>;
+  /** The host's own pairing, drawn on Devices in place of this window's (MOSS: its conversation shows the same one). */
+  pairSlot?: ReactNode;
+  /** What the host adds at the end of Devices (MOSS: the screens it can watch). */
+  devicesSlot?: ReactNode;
   /** Show a code here for another device to enter. */
   onPairBegin?: () => void;
   /** Enter the code another device shows. */

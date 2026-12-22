@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,7 +78,7 @@ fun ThinkingRow(block: ThinkingBlock, turnRunning: Boolean, modifier: Modifier =
             if (canOpen) {
                 // The arrow grows with the text.
                 val arrow = with(LocalDensity.current) { (MossType.footnote.fontSize * 1.25f).toDp() }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary,
+                Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary,
                     modifier = Modifier.size(arrow).rotate(if (open) 90f else 0f))
             }
         }

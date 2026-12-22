@@ -2,13 +2,13 @@ import { z } from "zod";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { pinnedFetch, type PlatformFetch } from "../plugin-host/pinned-fetch";
 import { publicUrlRefusal } from "../runtime-sdk/model-plugins/public-fetch";
-import { isConversationKey } from "../sync/key-items";
-import { ref, used, type SecretPrompts } from "./secret-prompts";
+import { ref, SavedSecretValue as saved, used, type SecretPrompts } from "./secret-prompts";
+import { SecretName } from "@waifucave/moss-protocol";
 import { confirmChange, type SettingsTools } from "./bot-tools";
 import { changePolicy } from "./change-policy";
 import type { FencedRunResult } from "../fence/spawn";
 
-const name = z.string().regex(/^[A-Za-z0-9._-]{1,96}$/);
+const name = SecretName;
 const fields = z.strictObject({
   action: z.enum(["request", "list", "remove", "provider", "setting", "command", "web"]),
   name: name.optional(), purpose: z.string().trim().min(1).max(500).optional(),
@@ -20,7 +20,6 @@ const fields = z.strictObject({
   body: z.string().max(64000).optional(),
 });
 const schema = z.toJSONSchema(fields, { io: "input" });
-const saved = z.object({ value: z.string().min(1).max(8192), purpose: z.string().max(500) });
 const failed = { isError: true, text: "Secret operation cancelled or unavailable. Check the name and destination. Never paste a value in chat." };
 const ok = (text: string) => ({ text, isError: false });
 
@@ -77,14 +76,7 @@ export function secretsTool(d: SettingsTools, use: SecretUse): CoreToolDef {
         const signal = extra?.signal ?? new AbortController().signal;
         if (!d.granted() || signal.aborted) return failed;
         if (p.action === "list") {
-          const rows = [];
-          for (const m of await store.list({ kind: "core" })) {
-            if (!isConversationKey(m.ref.name)) continue;
-            const n = m.ref.name.slice("chat-secret:".length);
-            const last = await store.get(used(n));
-            rows.push({ name: n, purpose: (await read(n)).purpose, lastUsedHere: last ? Number(last.value.reveal()) : null });
-          }
-          return ok(JSON.stringify(rows));
+          return ok(JSON.stringify(await use.prompts.saved()));
         }
         const n = name.parse(p.name);
         if (p.action === "request") {
@@ -93,8 +85,8 @@ export function secretsTool(d: SettingsTools, use: SecretUse): CoreToolDef {
         }
         if (p.action === "remove") {
           if (changePolicy["secret.remove"] === "ask" && !await confirmChange(d, "Delete this saved secret?", { Name: n }, signal)) return failed;
-          await store.delete(ref(n));
-          await store.delete(used(n));
+          await use.prompts.remove(n);
+          d.changed?.("secrets");
           return ok("Removed. Request again to restore. Separately configured services keep their own credentials.");
         }
         if (p.action === "command" || p.action === "web") {

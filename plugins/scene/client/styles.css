@@ -27,8 +27,14 @@
   color: inherit;
   font: inherit;
 }
+.moss-scene__bar button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; cursor: pointer; }
+.moss-scene__bar button.moss-scene__tool { flex: none; width: 30px; height: 30px; padding: 0; border-color: transparent; background: transparent; }
+.moss-scene__bar button.moss-scene__tool:hover { background: var(--moss-color-hover); }
+.moss-scene__row > svg { flex: none; color: var(--moss-color-text-muted); }
 .moss-scene__bar button[aria-pressed="true"] { background: var(--moss-color-selected); }
-.moss-scene__modes { display: inline-flex; gap: 2px; }
+.moss-scene__modes { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.moss-scene__modes button svg, .moss-scene__bar button svg { flex: none; }
+.moss-scene__bar button.moss-scene__tool[aria-pressed="true"] { background: var(--moss-color-selected); }
 .moss-scene__note { margin: 0; padding: 0 8px 4px; color: var(--moss-color-text-muted); }
 .moss-scene__hint { margin: 0; padding: 12px; color: var(--moss-color-text-muted); }
 .moss-scene__view {
@@ -60,10 +66,17 @@
 .moss-scene__tree, .moss-scene__tree ul { margin: 0; padding: 0; list-style: none; }
 .moss-scene__row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
 .moss-scene__row--on { background: var(--moss-color-selected); }
-.moss-scene__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.moss-scene__name {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: start; white-space: nowrap;
+  animation: moss-scene-fade linear both;
+  animation-timeline: scroll(self inline);
+}
+@keyframes moss-scene-fade {
+  from, to { mask-image: linear-gradient(to right, currentColor calc(100% - 24px), transparent); }
+}
 .moss-scene__name[data-hidden] { opacity: 0.55; }
 .moss-scene__name, .moss-scene__icon, .moss-scene__link { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.moss-scene__icon { width: 24px; height: 24px; }
+.moss-scene__icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; }
 .moss-scene__link { align-self: flex-start; padding: 0; color: var(--moss-color-text-muted); text-decoration: underline; }
 .moss-scene__props, .moss-scene__material { display: flex; flex-direction: column; gap: 6px; }
 .moss-scene__line, .moss-scene__vec { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

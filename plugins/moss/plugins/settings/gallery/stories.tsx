@@ -44,7 +44,7 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       onOpenPluginManager={noop}
       onOpenPluginLogs={noop}
       {...(fixedLevels ? {} : { onRequestLevel })}
-      {...(tools ? { tools, onSetTool: noop, onSetAvailability: noop } : {})}
+      {...(tools ? { tools, item: "reel", onSetTool: noop, onSetAvailability: noop } : {})}
       onRemoveDevice={onRemoveDevice}
       onEditBot={noop}
       onMakeMain={onRequestLevel}

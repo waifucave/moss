@@ -71,6 +71,7 @@ const engine = readme
   // Two more working faces, reading a file and a site.
   running: basic || visual ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
+    ...(process.env.MOSS_RENDER_SCENES === "tool-icons" ? { fern: { name: "attach_environment", argsJson: "{}" } } : {}),
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
@@ -86,6 +87,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet = "default";
 let turnMarker = "";
+let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
   if (process.env.MOSS_RENDER_SCENES === "pair-one") {
     const file = join(resolve(out), PAIR_SCAN_FILE);
@@ -96,6 +98,10 @@ const cardSetWatch = setInterval(() => {
       engine.previewPair(stage);
     }
   }
+  // Who runs the bots moved: the window hears it from the engine, as it does for a person.
+  let leaseNow = "";
+  try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
+  if (leaseNow !== leaseMarker) { leaseMarker = leaseNow; engine.leaseFileChanged(); }
   let marker = "";
   try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
   if (marker && marker !== turnMarker) {
@@ -113,6 +119,10 @@ if (readme) {
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
 } else {
   engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
+  if (process.env.MOSS_RENDER_SCENES === "tool-icons") {
+    engine.say("fern", { type: "user_message", text: "Copy the notes to the Studio environment.", clientName: "MOSS" });
+    engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "working", name: "Fern", tool: "attach_environment", since: Date.now() });
+  }
   if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
   // Kite's conversation ends with a reply in Markdown and a question she is waiting on (the question scene).
   engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });
