@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetProblems, cargoPatchSection, craftFontsFor, craftFontsProblems, embeddedFaces, gitBlobSha, libsPatchesFor, manifestRows, orderedPatches, pinProblems, readPins, ROOT, webFaces, withoutNames, type Pins } from "./prepare";
+import { assetProblems, cargoPatchSection, craftFontsFor, craftFontsProblems, embeddedFaces, gitBlobSha, libsPatchesFor, manifestRows, orderedPatches, pinProblems, readPins, ROOT, rustRowsWithoutNames, webFaces, withoutNames, type Pins } from "./prepare";
 import { assetNotice, fontLicences, fontNotice } from "./stage-web";
 
 const tmp = mkdtempSync(join(tmpdir(), "craft-pins-"));
@@ -49,7 +49,7 @@ describe("the pins", () => {
     for (const [id, [tag, libsRev, names]] of Object.entries(want)) {
       const e = pins.editors[id]!;
       expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
-      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch"]);
+      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch"] : [])]);
       expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch"]);
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
@@ -62,6 +62,8 @@ describe("the pins", () => {
 
   test("a translation row goes with the text that named the makers' marks", () => {
     expect(withoutNames("# FilmCraft, ArtCraft\n\tArtCraft Website\tSite\n\tOpen\tOuvrir\n\tJoin us on Discord\tX\n")).toBe("\tOpen\tOuvrir\n");
+    const rust = 'const SWEDISH: &[(&str, &str)] = &[\n    ("Open", "Öppna"),\n    ("Discord", "Discord"),\n    (\n        "Part of the ArtCraft family.",\n        "Del av ArtCraft.",\n    ),\n    (\n        "A \\"long\\" text",\n        "En lång text",\n    ),\n];\n';
+    expect(rustRowsWithoutNames(rust)).toBe('const SWEDISH: &[(&str, &str)] = &[\n    ("Open", "Öppna"),\n    (\n        "A \\"long\\" text",\n        "En lång text",\n    ),\n];\n');
   });
 
   test("batch 2's editors are pinned at their tags and revs, each with craft-fonts, and opt in to the shared patches it uses", () => {

@@ -189,12 +189,18 @@ export function withoutNames(table: string): string {
   return table.split("\n").filter((line) => !FORBIDDEN.some((f) => new RegExp(f.re.source, f.re.flags.replace("g", "")).test(line))).join("\n");
 }
 
-/** `withoutNames` on every `.tsv` under `dir`. */
+/** The same for a table held as Rust tuples (Effects' `("English", "translation"),` rows, on one line or broken over several). */
+export function rustRowsWithoutNames(source: string): string {
+  const named = (row: string): boolean => FORBIDDEN.some((f) => new RegExp(f.re.source, f.re.flags.replace("g", "")).test(row));
+  return source.replace(/^[ \t]*\((?:"(?:[^"\\]|\\.)*"(?:, )?)+\),\n|^([ \t]*)\(\n(?:[ \t]*"(?:[^"\\]|\\.)*",\n)+\1\),\n/gm, (row) => (named(row) ? "" : row));
+}
+
+/** Every translation table under `dir` without the rows that name the marks. */
 function translationsWithoutNames(dir: string): void {
   let rows = 0;
-  for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsv"))) {
+  for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsv") || /(^|\/)i18n(\/\w+)?\.rs$/.test(f))) {
     const text = readFileSync(join(dir, file), "utf8");
-    const kept = withoutNames(text);
+    const kept = file.endsWith(".rs") ? rustRowsWithoutNames(text) : withoutNames(text);
     rows += text.split("\n").length - kept.split("\n").length;
     if (kept !== text) writeFileSync(join(dir, file), kept);
   }
@@ -423,7 +429,7 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
   }
-  if (existsSync(join(src, "i18n"))) translationsWithoutNames(join(src, "i18n"));
+  translationsWithoutNames(src);
   // A control written as a character (▲, ✓) shows the kit's drawing too: the web shell installs this once.
   writeFileSync(join(dir, `apps/${id}-web/src/moss_symbols.rs`), symbolModule());
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);

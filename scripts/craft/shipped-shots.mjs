@@ -36,11 +36,13 @@ const server = createServer((req, res) => {
 }).listen(0, "127.0.0.1");
 await once(server, "listening");
 const origin = "http://127.0.0.1:" + server.address().port;
-const browser = await chromium.launch();
 const settle = page => page.evaluate(() => new Promise(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 700)));
 
+// Two pixels to a point has to be the browser's own (an emulated density leaves the canvas's device pixel box at one, and the
+// editor then draws half the width and is stretched), so the window has the size and the page no emulated viewport.
 async function open(theme, size) {
-  const context = await browser.newContext({ colorScheme: theme, viewport: size, deviceScaleFactor: 2, locale: "en-US" });
+  const browser = await chromium.launch({ args: ["--force-device-scale-factor=2", `--window-size=${size.width},${size.height}`] });
+  const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US" });
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const page = await context.newPage();
   const errors = [];
@@ -49,11 +51,14 @@ async function open(theme, size) {
   await page.evaluate(async ({ id, files, name }) => (await import("/page.js")).show(id, files, name), { id, files, name });
   await page.mouse.move(size.width / 2, size.height / 2);
   await settle(page);
-  return { context, page, errors };
+  const seen = await page.evaluate(() => { const c = document.querySelector("canvas"); return { width: innerWidth, height: innerHeight, canvas: [c.width, c.height] }; });
+  console.log(`${id} ${label} window ${JSON.stringify(seen)}`);
+  if (Math.abs(seen.canvas[0] - seen.width * 2) > 2 || seen.width !== size.width) throw new Error(`${id} isn't drawn at two pixels to a point: ${JSON.stringify(seen)}`);
+  return { browser, page, errors };
 }
 
 async function picture(page, file) {
-  const png = await page.screenshot({ scale: "device" });
+  const png = await page.screenshot();
   const colours = await page.evaluate(async data => {
     const img = new Image();
     img.src = "data:image/png;base64," + data;
@@ -70,8 +75,8 @@ async function picture(page, file) {
 
 try {
   for (const theme of ["light", "dark"]) {
-    for (const [width, size] of [["wide", { width: 1240, height: 800 }], ["panel", { width: 460, height: 800 }]]) {
-      const { context, page, errors } = await open(theme, size);
+    for (const [width, size] of [["wide", ["vectorcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft"].includes(id) ? { width: 1720, height: 1000 } : { width: 1240, height: 800 }], ["panel", { width: 460, height: 800 }]]) {
+      const { browser, page, errors } = await open(theme, size);
       await picture(page, `${id}-${width}-${theme}-${label}.png`);
       if (width === "wide") for (const scene of scenes) {
         for (const step of scene.steps) {
@@ -84,10 +89,9 @@ try {
         await settle(page);
       }
       if (errors.length) throw new Error(`${id} ${label} ${theme}: ${errors.join("; ")}`);
-      await context.close();
+      await browser.close();
     }
   }
 } finally {
   server.close();
-  await browser.close();
 }

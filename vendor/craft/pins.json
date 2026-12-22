@@ -10,7 +10,8 @@
       "0004-moss-control-names.patch": "ecf58c67c3127719028c2b480c2b59b80ba7ea2f1c1f5dd5dbcf0d5544b03a3e",
       "0004-lightcraft-names.patch": "7129118b5406ce5c3eed3f18f63894b515799d6115f984dcdfae980f7994d384",
       "0005-vector-control-names.patch": "657696300a621cbf4ef458636ddec224c7fffe78f051c4731c7d14cce7e668dd",
-      "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120"
+      "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120",
+      "0007-latex-source-link.patch": "fe7650f52c1e54ed9b2112cdc76b36a4421559b9851b4cc11c9b9f4fd300d387"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -178,11 +179,12 @@
       "libsPatches": [
         "0002-theme-name.patch",
         "0005-vector-control-names.patch",
-        "0006-moss-disclosures.patch"
+        "0006-moss-disclosures.patch",
+        "0007-latex-source-link.patch"
       ],
       "libsLocked": true,
       "patches": {
-        "0001-names-out.patch": "d366e6be193ec554a4fa7abb2f43f95dc26dc507cf20f0962846b14660d9dabe",
+        "0001-names-out.patch": "5811e1a19b8655107313d9f4b7e590bdc2a9ef13a5123b4e0db1176428d30c3b",
         "0002-moss-icons.patch": "fbcb0dc7b63bdcd504b6605156d9d2c4bc1152ca57e9a5970e46bc785cb653d0",
         "0003-moss-symbols.patch": "ebd46147acc5cd90f4a89f7e19d95002f3cfbe379cb810335bc0741d7330c51e"
       },

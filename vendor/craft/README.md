@@ -56,6 +56,9 @@ It handles both single-ink and layered commands at their common paint entry poin
 to a MOSS chevron for menus, split buttons, pickers and expanding rows. It follows the open state and
 the reading direction. Photo library has its own icon enum and does not use this widget.
 
+`libs/patches/0007-latex-source-link.patch` (Documents only), in `crates/latex/src/export.rs`: the comment at the top of an
+exported `.tex` file links to the editor's source, not the makers' site.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,

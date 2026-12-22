@@ -191,6 +191,19 @@ index e96cbf1..e0f7432 100644
      assert!((about.min.x - options.min.x).abs() < 1.0 && about.width() > 80.0, "About spans the menu: {about:?}");
      assert!((about.min.x - options.min.x).abs() < 1.0, "in the same column: {about:?} {options:?}");
  }
+diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+index 262eb37..a42dc1e 100644
+--- a/crates/ui-egui/src/chrome.rs
++++ b/crates/ui-egui/src/chrome.rs
+@@ -326,7 +326,7 @@ impl WordApp {
+         std::sync::Arc::as_ptr(&self.session.registry).hash(&mut h);
+         self.ui.language.hash(&mut h);
+         self.ui.quick_access_toolbar.hash(&mut h);
+-        self.ui.show_discord.hash(&mut h);
++        self.ui.show_community.hash(&mut h);
+         self.ui.backstage.hash(&mut h);
+         self.chrome.title_fit.step().hash(&mut h);
+         self.chrome.focus_tick.hash(&mut h);
 diff --git a/crates/ui-egui/src/chrome/tests.rs b/crates/ui-egui/src/chrome/tests.rs
 index c597095..44eee0a 100644
 --- a/crates/ui-egui/src/chrome/tests.rs
@@ -568,6 +581,28 @@ index c10bfc4..d9af327 100644
              ("general.fontDownloadNotice", Bool(v)) => self.app.ui.font_download_notice = v,
              ("general.darkPage", Bool(v)) => self.run("view.darkMode", json!({"value": v})),
              ("general.startScreen", Bool(v)) => self.run("ui.startScreen", json!({"value": v})),
+diff --git a/crates/ui-egui/src/prefs.rs b/crates/ui-egui/src/prefs.rs
+index 1a384a5..13b47c5 100644
+--- a/crates/ui-egui/src/prefs.rs
++++ b/crates/ui-egui/src/prefs.rs
+@@ -93,7 +93,7 @@ pub struct Prefs {
+     /// Headings whose sub-headings the Navigation pane hides (#1997); per session, not saved.
+     #[serde(skip)]
+     pub nav_collapsed: std::collections::HashSet<wordcraft_doc::Path>,
+-    pub show_discord: bool,
++    pub show_community: bool,
+     /// User name (File › Options) for comments and tracked changes. `None` (no saved name) keeps
+     /// the default; a saved empty name stays empty (#4368).
+     #[serde(skip_serializing_if = "Option::is_none")]
+@@ -208,7 +208,7 @@ impl Default for Prefs {
+             pane_places: Default::default(),
+             pane_order: Vec::new(),
+             nav_collapsed: Default::default(),
+-            show_discord: true,
++            show_community: true,
+             author: None,
+             language: i18n::AUTO.into(),
+             editing: wordcraft_engine::Prefs::default(),
 diff --git a/crates/ui-egui/src/ribbon/review.rs b/crates/ui-egui/src/ribbon/review.rs
 index 7402e25..7fe4161 100644
 --- a/crates/ui-egui/src/ribbon/review.rs
@@ -667,3 +702,16 @@ index 6c4f844..5283d2f 100644
 +        assert!(error.to_string().contains("launcher"), "{error}");
      }
  }
+diff --git a/crates/ui-egui/src/window_ui.rs b/crates/ui-egui/src/window_ui.rs
+index 8cd1b7b..de2fbcb 100644
+--- a/crates/ui-egui/src/window_ui.rs
++++ b/crates/ui-egui/src/window_ui.rs
+@@ -265,7 +265,7 @@ impl WordApp {
+             touchpad_scroll_speed: _,
+             integrations: _,
+             nav_pane: _,
+-            show_discord: _,
++            show_community: _,
+             author: _,
+             language: _,
+             editing: _,
