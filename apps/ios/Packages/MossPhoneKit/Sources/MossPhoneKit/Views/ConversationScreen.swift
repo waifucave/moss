@@ -189,19 +189,21 @@ public struct ConversationScreen: View {
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
-                                    // The row says it, with the bot's name.
-                                    .accessibilityHidden(true)
+                                    // The words are the one element there is: they are read with the bot's name.
+                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? "Thinking")")
+                                    .accessibilityAddTraits(.updatesFrequently)
+                                    .accessibilityIdentifier("bot-turn-dots")
                             } else {
                                 TurnBubble(tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
+                                    .accessibilityAddTraits(.updatesFrequently)
+                                    .accessibilityIdentifier("session-turn-dots")
                             }
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
                         .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(topBot != nil ? "\(speaker): \(model.stepLine ?? "Thinking")" : model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
-                        .accessibilityAddTraits(.updatesFrequently)
-                        .accessibilityIdentifier(topBot == nil ? "session-turn-dots" : "bot-turn-dots")
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
