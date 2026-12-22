@@ -31,6 +31,9 @@ stops the build.
   the editor draws in the app's colours.
 - `0002-theme-name.patch`: the theme a host sends has a name of its own.
 - `0003-embedded-chrome.patch` reads the embedding page's command modifier and ownership of the editor bar.
+- `0004-moss-control-names.patch` uses MOSS drawings for shared editor controls in Design, Sheets and PDF.
+- `0005-vector-control-names.patch` connects Vector's version of the control registry to the same drawings.
+- `0006-moss-disclosures.patch` uses the MOSS chevron in menu buttons, pickers and expanding rows.
 
 `vendor/craft/figcraft/patches/` (FigCraft) adapts the Design canvas and its controls to the host theme, leaves the document bar to MOSS and removes the standalone branding. See the file-by-file record in `vendor/craft/README.md`.
 
@@ -46,6 +49,8 @@ stops the build.
   [google/fonts](https://github.com/google/fonts/tree/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl/carlito) and checked
   by its git blob hash); the freeze handles show only near the pointer.
 
+Design and Sheets use the UI kit through their respective `0005-moss-icons.patch` files.
+Photo library's `0014-moss-icons.patch` connects its drawing commands and preserves rotation.
 `vendor/craft/README.md` describes each change in full.
 
 Design uses jpeg-encoder 0.7.1. This software is based in part on the work of the Independent JPEG Group.

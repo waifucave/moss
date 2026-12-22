@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconCheck, IconChevronDown, IconCloud, IconCross, IconFile, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -335,10 +336,13 @@ export function Composer(props: ComposerProps) {
     const row = footerRow.current;
     if (!row) return;
     const fit = () => {
-      const cut = () => [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")].some((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1);
+      const labels = [...row.querySelectorAll<HTMLElement>(".cl-composer__pill-label, .cl-composer__pill-detail")];
+      const clipped = (el: HTMLElement) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1;
       let drop = 0;
       row.dataset.drop = "0";
-      while (drop < FOOTER_DROPS && cut()) row.dataset.drop = String(++drop);
+      while (drop < FOOTER_DROPS && labels.some(clipped)) row.dataset.drop = String(++drop);
+      // Measure again after all whole-word drops. The remaining label needs its fade even when animations are off.
+      for (const label of labels) label.toggleAttribute("data-overflowing", clipped(label));
     };
     fit();
     // Again whenever a face finishes loading (a word's width changes with it, the row's does not), and whenever the row or one of its
@@ -691,7 +695,7 @@ export function Composer(props: ComposerProps) {
       {openMenu}
       {slashList}
       {slashResult}
-      <div className="cl-composer__box">
+      <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">
             {attachments.map((a) => (
@@ -766,7 +770,7 @@ export function Composer(props: ComposerProps) {
           </div>
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
-      </div>
+      </UltraThinMaterial>
       {!controlsInside && (levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {levelButton}

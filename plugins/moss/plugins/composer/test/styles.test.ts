@@ -48,6 +48,7 @@ describe("the footer row stays on one line", () => {
     for (const part of [".cl-composer__pill-label", ".cl-composer__pill-detail"]) {
       expect([part, decl(part, "flex"), decl(part, "min-width"), decl(part, "white-space"), decl(part, "max-width")]).toEqual([part, "0 1 auto", "0", "nowrap", undefined]);
       expect([part, decl(part, "animation")]).toEqual([part, "cl-fade-end linear both"]);
+      expect(decl(`${part}[data-overflowing]`, "mask-image")).toContain("linear-gradient(to right");
     }
     expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
     expect(decl(".cl-composer__spacer", "flex")).toBe("1 1 auto");

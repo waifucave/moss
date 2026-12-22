@@ -5,7 +5,7 @@ data class SessionIconDef(val id: String, val paths: List<String>, val circles: 
 data class SessionIconCircle(val cx: Double, val cy: Double, val r: Double)
 
 /**
- * Our own line icons for a session on the tab bar (24x24 grid, 1.75 stroke, round caps and joins). The one canonical file is
+ * Our own line icons for a session on the tab bar, using the same grid and stroke as the controls. The ordered file is
  * `packages/plugin-sdk/src/ui/session-icons/session-icons.json`; [SessionIconData] is its generated copy
  * (`apps/android/scripts/gen_session_icons.py`) and `SessionIconsParityTest` fails when they differ. The iPhone app and the
  * desktop draw from the same file, and a session's default pick is the same on all of them.

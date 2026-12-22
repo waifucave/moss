@@ -6,11 +6,17 @@ import { useLayoutEffect, type RefObject } from "react";
 export function useDropWhole(row: RefObject<HTMLElement | null>, cut: string, key: string): void {
   useLayoutEffect(() => {
     const el = row.current;
-    if (!el || el.querySelector("[data-drop-order]") === null) return;
+    if (!el) return;
+    const canDrop = el.querySelector("[data-drop-order]") !== null;
+    const sentence = el.querySelector<HTMLElement>(".cl-conv-tools__sentence");
+    if (!canDrop && !sentence) return;
     const fit = () => {
-      el.dataset.drop = "0";
-      const isCut = [...el.querySelectorAll<HTMLElement>(cut)].some((t) => t.getClientRects().length > 0 && t.scrollWidth > t.clientWidth + 1);
-      if (isCut) el.dataset.drop = "1";
+      if (canDrop) {
+        el.dataset.drop = "0";
+        const isCut = [...el.querySelectorAll<HTMLElement>(cut)].some((t) => t.getClientRects().length > 0 && t.scrollWidth > t.clientWidth + 1);
+        if (isCut) el.dataset.drop = "1";
+      }
+      if (sentence) sentence.toggleAttribute("data-overflowing", sentence.scrollWidth > sentence.clientWidth + 1);
     };
     fit();
     // Again whenever a face finishes loading (a word's width changes with it), and whenever the row, its parent (an inline row keeps

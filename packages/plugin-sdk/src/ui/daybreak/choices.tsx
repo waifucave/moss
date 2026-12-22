@@ -1,3 +1,4 @@
+import { MossIcon } from "../icons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { orderProviders, providerIdOf, type Orderable } from "@waifucave/moss-protocol/provider-order";
 
@@ -69,6 +70,7 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
       data-setup-model-picker data-moss-model-picker data-setup-default={model?.id} data-moss-default={model?.id}
       onClick={() => { open(!opened); reveal(false); }}>
       {model ? <span><strong>{model.title}{shown && " · " + shown}</strong><span className="muted"> · {model.provider}</span></span> : "Choose a model"}
+      <MossIcon name={opened ? "chevron-up" : "chevron-down"} size={14} />
     </button>
     {opened && <div className="day-options" ref={list} aria-label="Models" role="group">
       {[...groups].map(([provider, group]) => <section key={provider}>
@@ -77,7 +79,7 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
           onClick={() => {
             if (id !== row.id) { choose(row.id); setEffort(undefined); onPick(row.id); }
             close();
-          }}>{row.title}</button>)}
+          }}>{row.title}{id === row.id && <MossIcon name="check" size={16} />}</button>)}
       </section>)}
     </div>}
     {!opened && !!model?.efforts?.length && <>
@@ -85,7 +87,7 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
       {advanced && <div className="day-options" role="group" aria-label={scope + " effort"}>
         <h3>{scope} effort</h3>
         {model.efforts.map(level => <button type="button" key={level} data-guide-effort={level} aria-pressed={shown === level}
-          onClick={() => { setEffort(level); onPick(id, level); }}>{level}</button>)}
+          onClick={() => { setEffort(level); onPick(id, level); }}>{level}{shown === level && <MossIcon name="check" size={16} />}</button>)}
       </div>}
     </>}
   </div>;

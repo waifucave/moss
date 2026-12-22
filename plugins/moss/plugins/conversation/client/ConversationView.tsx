@@ -506,7 +506,7 @@ export function ConversationView(props: ConversationViewProps) {
         if (files.length > 0) props.onDropFiles?.(files);
       }}
     >
-      <div className="cl-conv__viewport" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
+      <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
         {/* Every waiting card, in order, in one stack pinned under the title bar: each card is drawn once, here, and the transcript keeps
             its own line about the wait ("Waiting to run a command"). The stack is as tall as its cards, up to the room; past that each
             card gives up its share by scrolling its words (title and buttons stay). */}

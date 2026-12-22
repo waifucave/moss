@@ -14,7 +14,7 @@ final class PhoneTabScrub {
 
 struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
-    let items: [(Choice, String, String)]
+    let items: [(Choice, String, MossIcon)]
     var shardChoice: Choice? = nil
     let scrub: PhoneTabScrub
     @Environment(\.colorScheme) private var scheme
@@ -30,18 +30,17 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         strip.choose = { selection = items[$0].0 }
         strip.reduceMotion = reduceMotion || Motion.stillForTests
         if strip.renderedScheme != scheme || strip.renderedScale != scale || strip.renderedDesign != design {
-            let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)
             for (index, item) in items.enumerated() {
                 if item.0 == shardChoice {
                     let renderer = ImageRenderer(content: ShardFrame(size: 23, time: nil)
                         .environment(\.personalShard, design).environment(\.colorScheme, scheme))
                     renderer.scale = scale
-                    let image = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? UIImage(systemName: item.2)
+                    let image = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? item.2.template(side: 22, scale: scale)
                     strip.setIcon(index, outline: image, filled: image)
                 } else {
-                    let icon = UIImage(systemName: item.2, withConfiguration: config)
-                    let filled = UIImage(systemName: item.2 + ".fill", withConfiguration: config)
-                    strip.setIcon(index, outline: icon, filled: filled ?? icon)
+                    let icon = item.2.template(side: 22, scale: scale)
+                    let filled = item.2.template(side: 22, scale: scale, selectedTab: true)
+                    strip.setIcon(index, outline: icon, filled: filled)
                 }
             }
             strip.renderedScheme = scheme
@@ -265,7 +264,7 @@ final class PhoneTabStrip: UIView {
 /// Returning to the starting tab reveals the still-live page underneath.
 private struct PhoneTabPreview<Choice: Hashable>: View {
     let scrub: PhoneTabScrub
-    let items: [(Choice, String, String)]
+    let items: [(Choice, String, MossIcon)]
     let selected: Choice
     let shardChoice: Choice?
     let bottom: CGFloat
@@ -285,8 +284,7 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
                         if item.0 == shardChoice {
                             ShardFrame(size: 48, time: nil).saturation(0)
                         } else {
-                            Image(systemName: item.2).symbolVariant(.fill)
-                                .font(.system(size: 44, weight: .medium))
+                            Image(uiImage: item.2.template(side: 44, selectedTab: true)).renderingMode(.template)
                         }
                     }
                     .foregroundStyle(.primary)
@@ -306,7 +304,7 @@ private struct PhoneTabPreview<Choice: Hashable>: View {
 
 private struct PhoneTabName<Choice: Hashable>: View {
     let scrub: PhoneTabScrub
-    let items: [(Choice, String, String)]
+    let items: [(Choice, String, MossIcon)]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -357,7 +355,7 @@ struct PhoneBar<Accessory: View>: View {
 }
 
 extension View {
-    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, String)], shardChoice: T? = nil) -> some View {
+    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }
 }
@@ -366,7 +364,7 @@ extension View {
 /// the window, never on a tab's navigation stack, list or composer.
 private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     @Binding var selection: Choice
-    let items: [(Choice, String, String)]
+    let items: [(Choice, String, MossIcon)]
     let shardChoice: Choice?
     @Environment(\.pageBounds) private var bounds
     @State private var keyboard = false

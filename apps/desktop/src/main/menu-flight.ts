@@ -1,5 +1,6 @@
 import { BrowserWindow, nativeImage, nativeTheme, type Rectangle } from "electron";
-import { chevronPixels, markFrame } from "../../../../packages/app-release/src/menu-motion";
+import { chevronPixels } from "./icons";
+import { markFrame } from "../../../../packages/app-release/src/menu-motion";
 
 export function menuImage(draw: (white: boolean, scale: 1 | 2) => Uint8Array) {
   const white = process.platform === "win32" ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI : process.platform !== "darwin" && nativeTheme.shouldUseDarkColors;

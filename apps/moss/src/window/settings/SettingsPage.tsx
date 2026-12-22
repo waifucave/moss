@@ -5,6 +5,7 @@
 // No bot is in Settings: a bot's own settings are its panel (../bots/BotPanel.tsx).
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
@@ -49,11 +50,7 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
-const ArchiveIcon = () => (
-  <svg className="cl-settings-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="2" y="3" width="12" height="3" rx="0.8" /><path d="M3 6v6.2c0 .5.4.8.8.8h8.4c.4 0 .8-.3.8-.8V6M6.5 8.5h3" />
-  </svg>
-);
+const ArchiveIcon = iconComponent("archive", 16, "cl-settings-icon");
 
 export interface SettingsPageProps {
   bots: BotRow[];

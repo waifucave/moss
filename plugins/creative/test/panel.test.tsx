@@ -67,8 +67,8 @@ describe("each bundled panel starts its editor with no download and no press", (
         // The starting state is shown while the editor starts (Vector: its API takes a while to appear).
         expect(document.querySelector("[data-creative-starting]")?.textContent).toContain(`Starting ${app.title}`);
         await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
-        expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Open…" }).querySelector('[data-moss-icon="folder-open"]')).not.toBeNull();
+        expect(screen.getByRole("button", { name: "Save as…" }).querySelector('[data-moss-icon="save-as"]')).not.toBeNull();
         // Vector never saves in place: it has no plain Save; PDF has one.
         expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(app.inPlace.length > 0);
         expect(document.querySelector(`[data-creative-panel=${app.id}]`)?.getAttribute("data-creative-state")).toBe("ready");

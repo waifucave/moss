@@ -111,11 +111,12 @@ struct CWEntity: View {
     var url: String?
     var icon: String?
     var body: some View {
-        let symbol = ["place":"mappin", "person":"person", "event":"calendar", "package":"shippingbox", "code":"chevron.left.forwardslash.chevron.right"][icon ?? ""] ?? "book"
+        let drawings: [String: MossIcon] = ["place": .location, "person": .account, "event": .calendar, "package": .parcel, "code": .code]
+        let symbol = drawings[icon ?? ""] ?? .book
         DisclosureGroup {
             VStack(alignment: .leading) { VisualInlineText(text: detail); CodeLink(url: url) }
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } label: { Label(title, systemImage: symbol) }
+        } label: { Label { Text(title) } icon: { MossGlyph(symbol, size: 20) } }
     }
 }
 
@@ -143,7 +144,7 @@ struct CWPronounce: View {
                 let line = AVSpeechUtterance(string: phrase)
                 line.voice = voice
                 speaker.speak(line)
-            } label: { Label("Listen", systemImage: "speaker.wave.2") }.buttonStyle(.bordered).disabled(block.live)
+            } label: { Label { Text("Listen") } icon: { MossGlyph(.volume, size: 20) } }.buttonStyle(.bordered).disabled(block.live)
             if unavailable { Text("Local voice unavailable").font(.footnote) }
         }.onDisappear { speaker.stopSpeaking(at: .immediate) }
     }

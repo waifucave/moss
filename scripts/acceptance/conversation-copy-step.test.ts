@@ -29,6 +29,11 @@ describe("the copy the conversation clause installs", () => {
     const js = readFileSync(join(dir, "client", "index.js"), "utf8");
     expect(js).toContain("ConversationEntry");
     expect(existsSync(join(dir, "client", "styles.css"))).toBe(true);
+    // Every file the copied manifest names is in the folder, its host half included: the install refuses one that isn't.
+    const manifest = JSON.parse(readFileSync(join(dir, "moss.json"), "utf8")) as { host: { entry: string } };
+    expect(existsSync(join(dir, manifest.host.entry))).toBe(true);
+    const host = await Bun.build({ entrypoints: [join(dir, manifest.host.entry)], target: "bun", external: ["@waifucave/moss-plugin-sdk"], throw: false, ...{ macros: false } });
+    expect(host.logs.map(String)).toEqual([]);
     const bare = [...js.matchAll(/^(?:import|export)\b[^;\n]*?\bfrom\s*"([^"./][^"]*)"/gm)].map((m) => m[1]!);
     for (const spec of bare) expect(["react", "react/jsx-runtime", "@waifucave/moss-plugin-sdk/ui"].some((a) => spec === a || spec.startsWith(`${a}/`))).toBe(true);
   }, 60_000);

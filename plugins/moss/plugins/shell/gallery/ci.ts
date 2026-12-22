@@ -27,6 +27,8 @@ function run(cmd: string[]): void {
 
 run(["bun", "gallery/build.ts", join(out, "site")]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
+// Encode only the gallery's synthetic conversations, on the hosted runner.
+run(["bash", "../../../../scripts/ci/apt-retry.sh", "install", "-y", "-qq", "--no-install-recommends", "ffmpeg"]);
 // Keep the runner's evidence even if one of the checked stories fails. The
 // original exit status still fails the gallery after the pictures are printed.
 const shot = spawnSync("node", ["gallery/shoot.mjs", join(out, "site"), join(out, "png")],
@@ -59,6 +61,7 @@ for (const theme of ["light", "dark"]) {
 for (const theme of ["light", "dark"]) {
   const folder = join(out, "png", theme);
   if (!existsSync(folder)) continue;
+  // shoot.mjs prints the icon proofs at capture time.
   for (const name of readdirSync(folder).filter(n => (n.startsWith("daybreak--") || n.startsWith("conversation--reply-")) && n.endsWith(".png"))) {
     shown.push({ name: theme + "_" + name, path: join(folder, name) });
   }

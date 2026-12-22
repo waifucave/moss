@@ -12,8 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -66,7 +64,7 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onDone) }
+            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onDone) }
             Text("Browser", style = MossType.title, color = c.text, modifier = Modifier.align(Alignment.Center).semantics { heading() })
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

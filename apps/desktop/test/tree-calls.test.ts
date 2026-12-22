@@ -1009,6 +1009,30 @@ describe("the account's sign-in and sign-out", () => {
   });
 });
 
+describe("a part's own sign-ins", () => {
+  const ask = (id: unknown, method = "plugin.auth.list") => {
+    const sent: unknown[] = [];
+    const { r } = route({
+      tree: { windowId: 1, pluginId: "acme-widgets" }, method, params: { id, extra: true }, gesture: true,
+      request: async (m, p) => { sent.push([m, p]); return { auth: [] }; },
+    });
+    return { r, sent };
+  };
+
+  test("a part reads whether its own keys are saved, with no capability", async () => {
+    const own = ask("acme-widgets");
+    expect(await routeCall(own.r)).toEqual({ auth: [] });
+    expect(own.sent).toEqual([["plugin.auth.list", { id: "acme-widgets" }]]);
+  });
+
+  test("another plugin's sign-ins, and changing its own, are refused as before", async () => {
+    for (const c of [ask("luna-models"), ask(undefined), ask("acme-widgets", "plugin.auth.signIn"), ask("acme-widgets", "plugin.auth.signOut"), ask("acme-widgets", "plugin.get")]) {
+      await expect(routeCall(c.r)).rejects.toThrow("capability");
+      expect(c.sent).toEqual([]);
+    }
+  });
+});
+
 describe("the Plugins page's calls as main sends them", () => {
   const page = (method: string, params: unknown, extra: Partial<TreeRoute> = {}) => {
     const sent: unknown[] = [];

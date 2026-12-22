@@ -134,13 +134,14 @@ describe("the row, the options page and the host", () => {
     const button = screen.getByRole("button", { name: "Fill the window with the panel" });
     expect(tabs.lastElementChild).toBe(button);
     expect(button.getAttribute("aria-pressed")).toBe("false");
-    const fillIcon = button.querySelector("svg")?.getAttribute("class");
+    const fillIcon = button.querySelector("svg")?.getAttribute("data-moss-icon");
+    expect(fillIcon).toBe("expand");
     fireEvent.click(button);
     expect(onFull).toHaveBeenCalledTimes(1);
     rerender(row({ onFull, full: true }));
     const back = screen.getByRole("button", { name: "Back to the conversation and the panel" });
     expect(back.getAttribute("aria-pressed")).toBe("true");
-    expect(back.querySelector("svg")?.getAttribute("class")).not.toBe(fillIcon);
+    expect(back.querySelector("svg")?.getAttribute("data-moss-icon")).toBe("collapse");
   });
 
   test("a waiting question turns the button off, and the way back stays open", () => {

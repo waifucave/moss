@@ -269,6 +269,9 @@
 }
 
 .cl-plugin-index__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
   margin: 0 0 var(--moss-space-s);
   padding: 0;
   border: none;

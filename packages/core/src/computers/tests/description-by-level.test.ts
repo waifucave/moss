@@ -3,7 +3,8 @@
 // `_meta["moss/descriptionByLevel"]` is served the text for the session's level, else `*`, else its own description; a
 // tool without it is served exactly as before; an unknown level key or a text over a description's size refuses the field
 // for that tool (said once in the plugin's log); the server's tools are listed once however many levels ask; and each
-// `tools/call` carries the session's level as `_meta["moss/level"]` and nothing else in `_meta`.
+// `tools/call` carries the session's level as `_meta["moss/level"]` and the calling session as
+// `_meta["moss/session"]`, nothing else in `_meta`.
 // Temp homes, the fake approval broker and an in-memory secret store; nothing opens a window.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -199,19 +200,19 @@ describe("a plugin tool's description by level", () => {
 describe("the session's level in a plugin tool call", () => {
   const callParams = (w: Awaited<ReturnType<typeof world>>) => w.seen.filter((m) => m.method === "tools/call").map((m) => m.params);
 
-  test("each call carries `moss/level` and nothing else in `_meta`", async () => {
+  test("each call carries `moss/level` and the calling session in `_meta`, nothing else", async () => {
     const w = await world();
     try {
       for (const level of LEVELS) await w.mcp.call({ server: SERVER, tool: "plain", input: { a: 1 }, as: BOT, session: "b_alpha", sessionLevel: level });
-      expect(callParams(w)).toEqual(LEVELS.map((level) => ({ name: "plain", arguments: { a: 1 }, _meta: { "moss/level": level } })));
+      expect(callParams(w)).toEqual(LEVELS.map((level) => ({ name: "plain", arguments: { a: 1 }, _meta: { "moss/level": level, "moss/session": "b_alpha" } })));
     } finally { w.close(); }
   });
 
-  test("a call with no level is sent exactly as before", async () => {
+  test("a call with no level still carries the calling session", async () => {
     const w = await world();
     try {
       await w.mcp.call({ server: SERVER, tool: "plain", input: { a: 1 }, as: BOT, session: "b_alpha" });
-      expect(callParams(w)).toEqual([{ name: "plain", arguments: { a: 1 }}]);
+      expect(callParams(w)).toEqual([{ name: "plain", arguments: { a: 1 }, _meta: { "moss/session": "b_alpha" } }]);
     } finally { w.close(); }
   });
 
@@ -228,9 +229,9 @@ describe("the session's level in a plugin tool call", () => {
       now = undefined;
       await call();
       expect(callParams(w)).toEqual([
-        { name: "plain", arguments: {}, _meta: { "moss/level": "automatic" } },
-        { name: "plain", arguments: {}, _meta: { "moss/level": "ask" } },
-        { name: "plain", arguments: {} },
+        { name: "plain", arguments: {}, _meta: { "moss/level": "automatic", "moss/session": "b_alpha" } },
+        { name: "plain", arguments: {}, _meta: { "moss/level": "ask", "moss/session": "b_alpha" } },
+        { name: "plain", arguments: {}, _meta: { "moss/session": "b_alpha" } },
       ]);
     } finally { w.close(); }
   });

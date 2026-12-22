@@ -680,7 +680,9 @@ describe("the Plugins page: updates and indexes", () => {
     await act(() => settle());
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Tarot panel");
     // Back to the list, then a plugin that went between the press and the read.
-    fireEvent.click(screen.getByRole("button", { name: "‹ All plugins" }));
+    const back = screen.getByRole("button", { name: "All plugins" });
+    expect(back.querySelector('svg[data-moss-icon="chevron-left"][aria-hidden="true"]')).not.toBeNull();
+    fireEvent.click(back);
     await act(() => settle());
     fail = true;
     fireEvent.click(screen.getByRole("button", { name: "Open Tarot panel" }));

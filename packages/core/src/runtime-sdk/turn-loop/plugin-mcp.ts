@@ -46,7 +46,7 @@ import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
 import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
-import { LEVEL_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
+import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
@@ -1505,7 +1505,7 @@ export class PluginMcp {
   }
 
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
-  readonly call: McpCaller = async ({ server: named, tool, input, as, signal, sessionLevel }) => {
+  readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel }) => {
     const server = this.#resolve(named, tool);
     if (server === undefined && named === this.#o.bundledServer) throw new ContractError("not_found", `no tool ${mcpToolName(named, tool)}`);
     const l = server === undefined ? undefined : this.#listed.get(server);
@@ -1521,7 +1521,8 @@ export class PluginMcp {
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
-    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(sessionLevel === undefined ? {} : { _meta: { [LEVEL_META]: sessionLevel } }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+    const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
+    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
     const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp

@@ -17,7 +17,7 @@ public struct TabWatchScreen: View {
         VStack(spacing: 12) {
             HStack {
                 if URL(string: model.tab.url)?.isFileURL == true {
-                    Image(systemName: AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
+                    MossGlyph(AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
                 } else {
                     SiteMark(icon: model.tab.icon)
                 }
@@ -122,7 +122,7 @@ public struct TabWatchScreen: View {
     @ViewBuilder private var status: some View {
         switch model.state {
         case .starting: Text("Connecting to your computer…").font(.footnote).foregroundStyle(Theme.subtle)
-        case .live: Label("Live", systemImage: "circle.fill").font(.footnote).foregroundStyle(Theme.subtle)
+        case .live: Label("Live", moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
         case .unsupported: EmptyView()
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {

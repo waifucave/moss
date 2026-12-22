@@ -3,20 +3,19 @@
 // keyed `diff`; `DiffTitle` and `DiffLayoutSwitch` go in the panel's header. Hidden characters (bidi
 // controls, zero-width ones, tags, variation selectors) show as visible marks in names and lines, and a
 // file holding any says so.
-import { ArrowUpRight, ChevronDown, ChevronRight, File, FileCode } from "lucide-react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { hasHidden, ShowHidden } from "./hidden";
 import { splitRows } from "./split";
 import { S } from "./strings";
 import type { DiffFile, DiffHunk, DiffLayout, DiffPanelProps, DiffTitleProps } from "./types";
 
-// Lucide's icons (ISC, `LICENSES/lucide-react.txt`), at Lucide's 2 stroke. Decorative.
 const Chevron = ({ open }: { open: boolean }) =>
-  open ? <ChevronDown className="cl-diff-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" /> : <ChevronRight className="cl-diff-icon" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />;
-const OpenIcon = () => <ArrowUpRight className="cl-diff-icon" size={16} strokeWidth={2} aria-hidden="true" focusable="false" />;
+  <MossIcon name={open ? "chevron-down" : "chevron-right"} className="cl-diff-icon" size={14} />;
+const OpenIcon = () => <MossIcon name="open" className="cl-diff-icon" size={16} />;
 const CODE = /\.(c|cc|cpp|cs|css|go|h|html|java|js|json|jsx|kt|m|mjs|php|py|rb|rs|sh|sql|swift|toml|ts|tsx|yaml|yml)$/i;
 const KindIcon = ({ path }: { path: string }) =>
-  CODE.test(path) ? <FileCode className="cl-diff-icon cl-diff-file__kind" size={14} strokeWidth={2} aria-hidden="true" focusable="false" /> : <File className="cl-diff-icon cl-diff-file__kind" size={14} strokeWidth={2} aria-hidden="true" focusable="false" />;
+  <MossIcon name={CODE.test(path) ? "file-code" : "file"} className="cl-diff-icon cl-diff-file__kind" size={14} />;
 
 /** Whether any of a file's lines, or its names, hold a hidden character. */
 export function fileHasHidden(file: DiffFile): boolean {
@@ -28,7 +27,7 @@ export function DiffTitle({ base, target, targets, onTarget }: DiffTitleProps) {
     <div className="cl-diff-title" aria-label={S.compare(base, target)}>
       <span className="cl-diff-title__base">{base}</span>
       <span className="cl-diff-title__arrow" aria-hidden="true">
-        →
+        <MossIcon name="arrow-right" size={14} />
       </span>
       {targets && targets.length > 0 && onTarget ? (
         <select className="cl-diff-title__select" aria-label={S.target} value={target} onChange={(e) => onTarget(e.target.value)}>

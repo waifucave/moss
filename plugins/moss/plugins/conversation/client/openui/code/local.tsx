@@ -1,4 +1,5 @@
 import { useStateField } from "@openuidev/react-lang";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useContext, useId, useState } from "react";
 import { BlockContext, FieldLabel } from "../block-context";
 import { useField, useNaming, words, type RenderProps } from "../components";
@@ -125,7 +126,7 @@ function DataTable({ props }: RenderProps) {
     <div className="cl-conv-ui__table"><table>
       <thead><tr>{headers.map((h, i) => <th key={i} aria-sort={order.column !== i ? "none" : order.sign > 0 ? "ascending" : "descending"}>
         <button type="button" className={button} disabled={live} onClick={() => sort({ column: i, sign: order.column === i ? -order.sign : 1 })}>
-          {h}{order.column === i && (order.sign > 0 ? " ↑" : " ↓")}
+          {h}{order.column === i && <> <MossIcon className="cl-code-direction" name={order.sign > 0 ? "arrow-up" : "arrow-down"} size={14} /></>}
         </button>
       </th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{words(r[j]) || "Unavailable"}</td>)}</tr>)}</tbody>

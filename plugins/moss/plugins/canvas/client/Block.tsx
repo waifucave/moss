@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { fitOpenCard, OPEN_GROW, type OpenRoom, type Rect } from "./layout";
 import type { BackendLook } from "./look";
 import type { Reaction } from "./message";
-import { SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
 import type { Block } from "./model";
 import { S } from "./strings";
 
@@ -205,7 +205,7 @@ function More(p: BlockViewProps) {
               void p.onOpenInMoss(b.bot).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
             }}
           >
-            {S.openInMoss} <span aria-hidden="true">↗</span>
+            {S.openInMoss} <MossIcon name="open" size={12} />
           </button>
         </div>
         {error !== undefined && <p className="cv-error" role="alert">{error}</p>}
@@ -218,7 +218,7 @@ function More(p: BlockViewProps) {
       {b.messageable && b.session !== undefined && <Composer session={b.session} title={b.title} onSend={p.onSend} />}
       <div className="cv-actions">
         <button type="button" className="cv-button" onClick={() => b.session !== undefined && p.onOpenTab(b.session)}>
-          {b.type === "sub" ? S.openParent : S.openTab} <span aria-hidden="true">↗</span>
+          {b.type === "sub" ? S.openParent : S.openTab} <MossIcon name="open" size={12} />
         </button>
       </div>
     </div>

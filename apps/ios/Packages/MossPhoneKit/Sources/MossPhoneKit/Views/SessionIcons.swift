@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Our own line icons for a session on the tab bar: 24x24 grid, 1.75 stroke, round caps and joins. The one canonical file is
+// Our own line icons for a session on the tab bar, using the same grid and stroke as the controls. The ordered file is
 // `packages/plugin-sdk/src/ui/session-icons/session-icons.json`; the kit holds a byte-for-byte copy (a test checks it), and
 // every client draws from it.
 
@@ -63,20 +63,21 @@ public struct SessionIconShape: Shape {
     public let id: String
     public init(id: String) { self.id = id }
     public func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        let t = CGAffineTransform(translationX: rect.midX - 12 * s, y: rect.midY - 12 * s).scaledBy(x: s, y: s)
+        let s = min(rect.width, rect.height) / MossIcon.gridSize
+        let half = MossIcon.gridSize * s / 2
+        let t = CGAffineTransform(translationX: rect.midX - half, y: rect.midY - half).scaledBy(x: s, y: s)
         return SessionIcons.path(for: id).applying(t)
     }
 }
 
-/// A session's icon, stroked like the bar's reference: 1.75 on the 24 grid, round caps and joins.
+/// A session's icon, drawn with the kit's stroke and round caps and joins.
 public struct SessionIconView: View {
     let id: String
     let size: CGFloat
     public init(id: String, size: CGFloat = 26) { self.id = id; self.size = size }
     public var body: some View {
         SessionIconShape(id: id)
-            .stroke(style: StrokeStyle(lineWidth: 1.75 * size / 24, lineCap: .round, lineJoin: .round))
+            .stroke(style: StrokeStyle(lineWidth: MossIcon.stroke * size / MossIcon.gridSize, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

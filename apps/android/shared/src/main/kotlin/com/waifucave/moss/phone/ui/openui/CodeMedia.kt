@@ -18,8 +18,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,6 +26,7 @@ import com.waifucave.moss.phone.model.ChatReplyFile
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.waifucave.moss.phone.ui.MossIcon
 
 internal val LocalOpenCodeFile = staticCompositionLocalOf<((ChatReplyFile) -> Unit)?> { null }
 internal val LocalGalleryFiles = staticCompositionLocalOf<((Any, Set<Int>) -> Unit)?> { null }
@@ -122,12 +121,12 @@ private fun CodePhoto(p: CwPicture, preview: String?, original: (() -> Unit)?, l
 fun CwEntity(title: String, detail: String, url: String? = null, icon: String? = null) {
     var open by remember { mutableStateOf(false) }
     val symbol = when (icon) {
-        "place" -> Icons.Filled.Place
-        "person" -> Icons.Filled.Person
-        "event" -> Icons.Filled.Event
-        "package" -> Icons.Filled.Inventory2
-        "code" -> Icons.Filled.Code
-        else -> Icons.Filled.MenuBook
+        "place" -> MossIcon.Location.vector
+        "person" -> MossIcon.Account.vector
+        "event" -> MossIcon.Calendar.vector
+        "package" -> MossIcon.Parcel.vector
+        "code" -> MossIcon.Code.vector
+        else -> MossIcon.Book.vector
     }
     CodeGroup {
         TextButton(onClick = { open = !open }, enabled = !LocalVisualBlock.current.live) {

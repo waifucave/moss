@@ -116,7 +116,7 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                             Text(item.url?.let { VisualLinks.targetOf(it) } ?: "Open session · ${part.session}",
                                 style = MossType.footnote, color = c.secondary)
                         }
-                        Text(if (item.url != null) "↗" else "›", color = tint)
+                        Icon(if (item.url != null) MossIcon.Open.vector else MossIcon.ChevronRight.vector, null, Modifier.size(16.dp), tint = tint)
                     }
                 }
                 "photos" -> Photos(part.rows, message.files, openFile)

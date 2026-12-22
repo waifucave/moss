@@ -15,6 +15,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.AlertDestination
+import com.waifucave.moss.phone.ui.ReplyNotification
 import com.waifucave.moss.phonecore.Connection
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -105,8 +106,8 @@ internal object PhonePush {
         for (name in listOf("kid", "nonce", "ciphertext")) intent.putExtra(name, data.getValue(name))
         val id = data.getValue("nonce").hashCode()
         val tap = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = Notification.Builder(ctx, channel)
-            .setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle(alert.text.getString("title"))
+        val notification = ReplyNotification.builder(ctx, channel)
+            .setContentTitle(alert.text.getString("title"))
             .setContentText(alert.text.getString("body")).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
         manager.notify(id, notification)

@@ -12,17 +12,43 @@ The look has one source: `plugins/moss/plugins/base-theme/theme.json` (light val
 | 2 | No blue anywhere a person sees: no hex, `rgb()`, `hsl()` or 0-1 float colour with a hue from 190 to 250 degrees. The allowed list in that test names each exception and why (a character's artwork, a third party's brand). | `no-blue.test.ts`, over `apps/moss`, `apps/desktop`, every plugin under `plugins/` and the SDK. |
 | 3 | Neutral accent: the accent, the focus ring and the selected row are ink on paper, never a hue. | `base-theme/test/theme.test.ts` (contrast floors, neutral defaults), `packages/plugin-sdk/test/catalogs.test.ts`. |
 | 4 | Radii come from the radius scale (`radius.small` 6, `medium` 8, `large` 12, `huge` 24, `round`), or a `control.*` radius. | The layers over a scrolling list (the bar's backing, a pinned card's edge): `base-theme/test/layers.test.ts`. The rest: not checked yet. |
-| 5 | Type is the theme's font stack and sizes (`font.*`). MOSS ships no font files: the faces are each system's own. | Not checked yet. |
-| 6 | Icons sit on a 24 px grid at stroke 2 (`icon.size`, `icon.stroke`), drawn in `currentColor`, with no fill colours. The bar draws them at 18 px and stroke 1.75 (`icon.size.bar`, `icon.stroke.bar`). Bar glyphs are drawn as ink masks. | Not checked yet. |
+| 5 | The app's text uses the theme's system font stack and sizes (`font.*`). MOSS Editor has an icon font made from the kit. Document fonts belong to the editors. | The workbench picture checks its icon font. |
+| 6 | Icons use a square 24-unit grid and one [shared stroke](moss-brand.md#control-icons) (`icon.size`, `icon.stroke`, `icon.stroke.bar`). Draw in `currentColor` with round ends and joins. The bar uses 18 px (`icon.size.bar`). Plugin panel images take the bar's ink as masks. | The kit tests both defaults. The shell gallery measures the controls and draws every size in both appearances. |
 | 7 | Controls: a button, an input, a tab and a toolbar use `control.*` for height, padding and corner, `state.*` for hover, pressed and selected, and `focus.ring.*` for the keyboard ring (the base theme draws it once for every part, so a plugin writes no focus rule of its own). Once the SDK components land they are the way to draw them. | Values and contrast: `base-theme/test/theme.test.ts`, `catalogs.test.ts`. Use: not checked yet. |
 | 8 | Panels draw no title bar or window chrome of their own, carry no other product's marks, follow the theme live in light and dark (`appearance` is told to every part), use MOSS's focus ring, and draw empty, loading and error states the MOSS way. | `appearance`: `apps/desktop/test/runtime.test.ts`. The rest: not checked yet. |
 | 9 | Bundled plugins must be indistinguishable from MOSS's own panels. A third-party plugin is asked to use the tokens and components, and must pass the no-blue row only. | No-blue row only. |
-| 10 | Phones use the same tokens, each platform's own shapes. | Not checked yet. |
+| 10 | Phones use native controls and the same icon paths as the desktop. | `scripts/ui-icons.test.ts` compares the generated Swift and Kotlin sources with the kit. |
 | 11 | Editors and any part that draws its own UI follow the live tokens the app sends (the layer `tokens` message, `appearance` included), never values copied by hand. `tokens.resolved.json` is the plain copy for a build that cannot resolve a theme. | The file stays current: `base-theme/test/resolved.test.ts`. The live path: `apps/desktop/test/runtime.test.ts`. |
 | 12 | Text reads: body text 7:1, secondary and muted text 4.5:1 on their planes; a state's text reads on its fill. | `base-theme/test/theme.test.ts`. |
 | 13 | The line: every separator (the sidebar's edge, the bar's rule, the panel's edge, the panel row's rule, the line between two tabs) is one line, `color.hairline` at `line.width` (1 px). | `shell/test/styles.test.ts` ("the line and the handle"); the gallery's every story (`shell/gallery/polish-checks.mjs`: every separator has the same computed colour and width), pictured in `screen/polish-panel-open-*`. |
 | 14 | The fade: a name that does not fit (a tab's, a sidebar row's, a project's) fades out over its last 24 px (`--cl-fade`, a mask on `color.text`), never an "…"; a name that fits never fades. A shared start ("Terminal 1", "Terminal 2") keeps the part that tells the tabs apart. A hovered cut tab floats wider, up to 320 px (`--cl-tab-hover-max`), over its neighbours, which do not move. | `shell/test/styles.test.ts`, `sidebar/test/styles.test.ts`; the gallery (no ellipsis drawn or styled, fade only where cut, unique visible text per tab row, neighbours unchanged under a hover) in `screen/polish-tab-hover-*`, `screen/polish-tab-too-long-*`, `screen/polish-names-*`. |
 | 15 | The handle: every divider between two areas (sidebar and conversation, conversation and panel) is resizable. Hovered or dragged, the whole line is highlighted from the window's top to its bottom in `state.selected.background`, and a round handle of the same colour with two chevrons follows the pointer's height. Arrow keys move it (Shift for more), the keyboard focus shows a `color.focus` line, a double click goes back to the default. A tab's separator is a line only. | `shell/test/panel-resize.test.tsx`, `shell/test/sidebar-resize.test.tsx`, `shell/test/styles.test.ts`; the gallery (circle within 2 px of the pointer, highlight from the window's top to its bottom) in `screen/polish-divider-*` and `screen/polish-sidebar-drag-*`. |
+
+## Icons in controls
+
+The drawings live in [the UI kit](../packages/plugin-sdk/src/ui/icons/icons.json).
+Use `MossIcon` from `@waifucave/moss-plugin-sdk/ui`. The control supplies the accessible name, hit area and ink.
+
+```tsx
+<button type="button" aria-label="Show the sidebar" onClick={openSidebar}>
+  <MossIcon name="sidebar" size={18} />
+</button>
+```
+
+Give each new drawing an original outline. Keep the centre of its visible ink near the centre of the square.
+Most objects span about 17 units before the stroke. Compare the small drawings beside their neighbours.
+Open a gap or shorten an inner line if the centre looks heavy. The pen stays the same throughout.
+Record the drawing in one family in the [gallery](../plugins/moss/plugins/shell/gallery/icon-sheet.tsx).
+The sheets show both appearances and the controls at their actual sizes.
+
+Use `ToolIcon` with `name={toolIcon(call.name)}` and `running={call.status === "running"}` for tool activity.
+The connected circles stand for Attach. Commands, reads and edits use Terminal. Browser calls belong to
+Computer Use. The globe opens the browser itself. Keep new tool names in `tool-icons.json` beside the paths.
+
+`scripts/ui-icons.ts` writes both phones' sources, the plugin images and the existing session choices.
+The order of the session choices determines people's defaults. Preserve it when refreshing the artwork.
+The [editor adapters](../vendor/craft/README.md) and [MOSS Editor](../plugins/vscode/README.md)
+use the same drawings at build time.
 
 ## The control metrics
 

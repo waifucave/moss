@@ -6,7 +6,7 @@
 //
 // The handle only reports: the width it asks for (already held to `min`..`max`), and when a drag or key press ends. Whoever owns the
 // width keeps it (`PanelResize`, `SidebarResize`).
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 /** An arrow key moves the edge this far, and with Shift this far. */
@@ -122,8 +122,8 @@ export function Divider({ which, className, label, now, min, max, grows, from, o
     >
       {y !== undefined && (
         <span className="cl-divider__knob" aria-hidden="true" style={{ top: `${y}px` }}>
-          <ChevronLeft className="cl-divider__chevron" size={12} strokeWidth={2} aria-hidden="true" focusable="false" />
-          <ChevronRight className="cl-divider__chevron" size={12} strokeWidth={2} aria-hidden="true" focusable="false" />
+          <MossIcon name="chevron-left" className="cl-divider__chevron" size={12} />
+          <MossIcon name="chevron-right" className="cl-divider__chevron" size={12} />
         </span>
       )}
     </div>

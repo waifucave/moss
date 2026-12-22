@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { SessionShard, useKept, usePluginApi, useCore, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, useKept, usePluginApi, useCore, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -180,9 +180,7 @@ export function CanvasBar({ props }: { props: CanvasBarProps }) {
       )}
       <button type="button" className="cv-folded" aria-haspopup="dialog" aria-expanded={bar.project} onClick={() => link.plus(true)}>Projects</button>
       <button type="button" className="cv-plus" title={S.newSession} aria-label={S.newSession} aria-expanded={bar.panel && !bar.project} aria-haspopup="dialog" onClick={() => link.plus()}>
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-          <path d="M8 3v10M3 8h10" />
-        </svg>
+        <MossIcon name="plus" size={16} />
       </button>
     </div>
   );

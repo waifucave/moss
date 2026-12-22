@@ -7,6 +7,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildGallery } from "../gallery/build";
+import { families, panelSheets } from "../gallery/icon-sheet";
+import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
+import { toolIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import { CATALOG_SNAPSHOT } from "../gallery/catalog";
 import { M2_SCREENS, screenStories } from "../gallery/screens";
 import { shellStories } from "../gallery/stories";
@@ -113,6 +116,49 @@ describe("the gallery", () => {
     expect(new Set(shown).size).toBe(shown.length);
   });
 
+  test("the overview and size proofs include each kit drawing exactly once", () => {
+    const expected = [...mossIconNames].sort();
+    expect(families.flatMap(family => family.names).sort()).toEqual(expected);
+    for (const sheet of ["all", "sizes"]) {
+      const actual = [...root!.querySelectorAll(`[data-icon-sheet="${sheet}"] [data-icon-masters] svg`)];
+      expect(actual.map(el => el.getAttribute("data-moss-icon")).sort()).toEqual(expected);
+    }
+    const sizes = [...root!.querySelectorAll('[data-icon-sheet="sizes"] svg[data-moss-icon="share"]')];
+    expect(sizes.map(el => Number(el.getAttribute("width")))).toEqual([
+      8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64,
+    ]);
+  });
+
+  test("the tool sheet exercises every family through a tool name", () => {
+    const sheet = root!.querySelector('[data-icon-sheet="tool-motion"]')!;
+    expect(sheet.querySelector('[data-terminal-example] svg[data-moss-icon="terminal"][width="16"]')).not.toBeNull();
+    const shown = [...sheet.querySelectorAll('svg[width="56"], svg[width="24"]')];
+    expect(shown.map(e => e.getAttribute("data-moss-icon")).sort()).toEqual([...toolIconNames].sort());
+  });
+
+  test("the two font rows show every button, including all seven menu arrows", () => {
+    const group = root!.querySelector("[data-font-group]")!;
+    expect([...group.querySelectorAll("svg")].map(node => node.getAttribute("data-moss-icon"))).toEqual([
+      "chevron-down", "chevron-down", "font-increase", "font-decrease", "change-case", "chevron-down", "clear-format",
+      "phonetic-guide", "bold", "italic", "underline", "chevron-down", "strikethrough", "sub-text", "super-text",
+      "character-border", "enclose-character", "type-effects", "chevron-down", "highlighter", "chevron-down", "text-color", "chevron-down",
+    ]);
+  });
+
+  test("the editor, 3D and browser references pair each drawing at button and inline size", () => {
+    expect(panelSheets.map(p => p.title)).toEqual([
+      "Shared editor controls", "Design", "Sheets", "Documents", "Slides", "Vector", "PDF", "Photo library", "Video", "Motion", "3D", "Browser",
+    ]);
+    for (const { id, names } of panelSheets) {
+      expect(new Set(names).size).toBe(names.length);
+      const sheet = root!.querySelector(`[data-panel-icons="${id}"]`)!;
+      for (const width of [24, 16]) {
+        const row = [...sheet.querySelectorAll(`svg[width="${width}"]`)];
+        expect(row.map(e => e.getAttribute("data-moss-icon"))).toEqual(names);
+      }
+    }
+  });
+
   test("no story failed, and nothing logged an error", () => {
     expect([...root!.querySelectorAll("[data-story-error]")].map((e) => e.getAttribute("data-story-error"))).toEqual([]);
     expect(errors).toEqual([]);
@@ -206,6 +252,9 @@ describe("the gallery", () => {
         if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);
       }
     }
+    const closed = frames.get("screen/polish-panel-closed-1440")!;
+    expect(closed.querySelector('button[aria-expanded] svg[data-moss-icon="sidebar"]')?.getAttribute("aria-hidden")).toBe("true");
+    expect(closed.querySelector('button[data-shortcut="browser"] svg[data-moss-icon="browser"]')?.getAttribute("aria-hidden")).toBe("true");
     // The options page lists every plugin's panel with its own picture, and the mixed tabs hold four.
     const options = root!.querySelector('[data-story="screen/panel-options-1440"]')!;
     expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);

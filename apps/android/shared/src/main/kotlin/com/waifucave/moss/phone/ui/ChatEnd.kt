@@ -5,8 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,7 +71,7 @@ internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, jump: () -> Unit) {
                 Text("Answer", style = MossType.name)
                 Spacer(Modifier.width(6.dp))
             }
-            Icon(Icons.Filled.ArrowDownward, null, modifier = Modifier.size(24.dp))
+            Icon(MossIcon.ArrowDown.vector, null, modifier = Modifier.size(24.dp))
         }
     }
 }

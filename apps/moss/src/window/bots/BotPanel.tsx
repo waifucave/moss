@@ -93,7 +93,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       const Icon = BOT_TAB_ICONS[t];
       return { id: t, title: BOT_TAB_TITLES[t], icon: <Icon />, groupEnd: i === BOT_TABS.length - 1 && groups.length > 0 };
     }),
-    ...groups.map((g) => ({ id: pluginTab(g.pluginId), title: g.name, icon: <IconPlugin /> })),
+    ...groups.map((g) => ({ id: pluginTab(g.pluginId), title: g.name, icon: <IconPlugin section={g.pluginId} /> })),
   ];
   // A plugin's tab asked for before the plugins' rows are read stays asked for; one no plugin has is the face.
   const current = tabs.some((t) => t.id === tab) || (rows === undefined && tab.startsWith("plugin:")) ? tab : "face";

@@ -1,4 +1,4 @@
-import { Bookmark } from "lucide-react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { S } from "./strings";
 import type { Unit } from "./timeline";
@@ -146,7 +146,7 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
               else marks.delete(session);
               setSaved(next);
             }}>
-            <Bookmark size={15} aria-hidden="true" fill={saved.has(turn.key) ? "currentColor" : "none"} />
+            <MossIcon name="bookmark" size={15} selected={saved.has(turn.key)} />
           </button>
         </div>
       </div>}

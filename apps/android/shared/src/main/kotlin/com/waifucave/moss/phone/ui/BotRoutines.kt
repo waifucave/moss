@@ -3,8 +3,6 @@ package com.waifucave.moss.phone.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -31,7 +29,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) 
     Scaffold(containerColor = c.grouped, topBar = {
         TopAppBar(title = { NameText("Routines", MossType.title, c.text) },
             navigationIcon = { PanelButton(openPanel) },
-            actions = { IconButton(onClick = { revision++ }) { Icon(Icons.Filled.Refresh, "Refresh") } })
+            actions = { IconButton(onClick = { revision++ }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {

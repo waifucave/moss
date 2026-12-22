@@ -33,6 +33,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
 import { parseJsonc } from "../../packages/plugin-sdk/src/jsonc";
+import { stageEditorIcons } from "./editor-icons";
 import type { ShipTarget, StagedFolder } from "../../packages/core/src/registry/ship";
 
 /** The build file's name, beside a plugin's moss.json. */
@@ -616,9 +617,10 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
     for (const decl of unit.fetches) {
       o.log?.(`fetch ${decl.url} into ${unit.base}${decl.into} (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       await fetchDeclared(unitDir, decl, o.get, { ...(o.sleep !== undefined ? { sleep: o.sleep } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
-      // Stage the editor's built-in title reporter before signing and measuring the server.
+      // Include both built-ins before signing and measuring the server.
       if (decl.into === "server" && unitDir === join(import.meta.dir, "../../plugins/vscode")) {
         cpSync(join(import.meta.dir, "editor-tab-title"), join(unitDir, "server/extensions/moss-tab-title"), { recursive: true });
+        stageEditorIcons(join(unitDir, "server"));
       }
       staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
       for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));

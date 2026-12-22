@@ -90,17 +90,3 @@ export function markFrame(item: Box, target: Box, progress: number) {
     opacity: Math.min(1, (1 - progress) / .24),
   };
 }
-
-export function chevronPixels(white: boolean, scale: 1 | 2) {
-  const width = 18 * scale;
-  const data = new Uint8Array(width * width * 4);
-  for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
-    const dx = Math.abs((x + .5) / scale - 9);
-    const dy = (y + .5) / scale - 11.5;
-    const t = Math.max(0, Math.min(5, (dx - dy) / 2));
-    const a = Math.round(255 * Math.max(0, Math.min(1, .5 + scale * (1.05 - Math.hypot(dx - t, dy + t)))));
-    const ink = white ? a : 0;
-    data.set([ink, ink, ink, a], (y * width + x) * 4);
-  }
-  return data;
-}

@@ -10,6 +10,7 @@
  * identifier another frame could use (the token is the frame's own; the scheme's other requests carry it in the URL,
  * where a parsable page sees only its own). */
 
+import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { SIZE_SCRIPT, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
@@ -370,13 +371,6 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
   return page({ ...input, tokens: input.tokens }, body, input.kind === "approve" ? "seal-approve" : "seal-deny", true, script);
 }
 
-/** A glyph button's mark, drawn by the core: ✓ approves, ✕ denies, ↗ opens a link. */
-const GLYPHS = {
-  check: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.6l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  cross: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
-  open: `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 11l6-6M6 5h5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-} as const;
-
 /** The app's own fallback card (§5.5): the whole card in one page of the app's own, so a card the parts never placed
  *  stands before the user in 2 seconds or none. A tool call says in one line who wants to do what to what, a short
  *  preview of the change, and its buttons; the whole of what the card holds (every sealed field, verbatim) is one
@@ -651,8 +645,6 @@ const textOfField = (v: unknown): string | undefined => {
   const f = v as SealedValue | undefined;
   return f?.type === "text" ? f.text : undefined;
 };
-
-const SHIELD = `<svg class="shield" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M8 1.5l5 1.8v4.2c0 3-2.1 5.2-5 6.5-2.9-1.3-5-3.5-5-6.5V3.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
 
 /** What a card says when its answer didn't go through (the core refused it, or this desktop's answer key isn't
  *  registered yet): the card stays, and its buttons answer again. */

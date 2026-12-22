@@ -20,6 +20,9 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
+    // Calls can overlap or nest. A completed inner call returns to the preceding live one.
+    private var toolMarks: [(id: String, icon: MossIcon)] = []
+    var activeTool: MossIcon? { toolMarks.last?.icon }
     /// The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it.
     @ObservationIgnored public var link: LinkKeeper?
     /// The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top.
@@ -200,6 +203,7 @@ public final class ConversationModel {
                 messages.append(m); messages = AgentReport.named(messages)
             }
         case .eventsMissed:
+            toolMarks.removeAll()
             reread()
         case .connection(.connected) where readAgain || errorText == Self.unreachable:
             // Back after a failed read: read now what was missed.
@@ -210,7 +214,11 @@ public final class ConversationModel {
             if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
                 heardWhileRereading[i].delivery = mark
             }
+        case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
+            toolMarks.removeAll { $0.id == callId }
+            if let icon { toolMarks.append((callId, icon)) }
         case .statusLine(let subject, let line) where subject == sessionID:
+            if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
@@ -281,6 +289,7 @@ public final class ConversationModel {
         gone = true
         question = nil
         turnLine = nil
+        toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your computer." : "This conversation was deleted on your computer."
     }
 

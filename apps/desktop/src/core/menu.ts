@@ -1,3 +1,4 @@
+import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import { sessionButton, watchSessionList } from "./menu-row";
 import { botLiveSVG, botSVG } from "../../../../packages/plugin-sdk/src/ui/shards/shard-bots";
 import { codeShard, shardMood, type CodeMenuBridge, type CodeRow } from "../code-menu";
@@ -36,6 +37,7 @@ async function open(id?: string) {
   } catch { notice.textContent = "Couldn’t open MOSS Code. Try again."; }
   finally { opening = false; }
 }
+get("#new").append(iconElement("plus", 17));
 get("#new").onclick = () => void open();
 
 const list = get("#running");

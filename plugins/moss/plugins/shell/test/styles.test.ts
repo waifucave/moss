@@ -83,7 +83,10 @@ describe("the frame's material and its bar", () => {
 
   test("the sidebar is a tint over the window's material, and a solid colour without one", () => {
     expect(decl(".cl-window__sidebar", "background")).toBe("var(--moss-plugin-moss-sidebar-solid)");
-    expect(decl(".cl-window[data-translucent] .cl-window__sidebar", "background")).toBe("var(--moss-plugin-moss-sidebar-tint)");
+    const side = ".cl-window[data-translucent] .cl-window__sidebar";
+    expect(decl(side, "--cl-tint")).toBe("var(--moss-plugin-moss-sidebar-tint)");
+    expect(decl(side, "--cl-solid")).toBe("var(--moss-plugin-moss-sidebar-solid)");
+    expect(decl(side, "background")).toBe("var(--cl-material-fill)");
   });
 
   test("a page that fills the bar (page.bar) runs up under it, unless it stopped: the shell's own page then starts below the bar", () => {
@@ -93,8 +96,10 @@ describe("the frame's material and its bar", () => {
   });
 
   test("the bar is translucent and blurs what passes under it; the bot tab tells the conversation its height", () => {
-    expect(decl(".cl-window__bar", "background")).toBe("var(--moss-plugin-moss-bar-tint)");
-    expect(decl(".cl-window__bar", "backdrop-filter")).toContain("var(--moss-plugin-moss-bar-blur)");
+    expect(decl(".cl-window__bar", "--cl-tint")).toBe("var(--moss-plugin-moss-bar-tint)");
+    expect(decl(".cl-window__bar", "--cl-radius")).toBe("var(--moss-plugin-moss-bar-blur)");
+    expect(decl(".cl-window__bar", "background")).toBe("var(--cl-material-fill)");
+    expect(decl(".cl-window__bar", "backdrop-filter")).toBe("var(--cl-material-filter)");
     expect(decl(".cl-window__bar", "height")).toBe("var(--moss-plugin-moss-bar-height)");
     // Only in main: a bot tab in the panel (an agent opened from a bot's column) has no bar over it.
     expect(decl(".cl-window__content > .cl-bot-tab > .cl-bot-tab__conversation", "--cl-inset-top")).toBe("var(--moss-plugin-moss-bar-height)");

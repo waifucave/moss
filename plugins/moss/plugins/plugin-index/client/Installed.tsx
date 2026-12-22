@@ -3,7 +3,7 @@
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { MossMark, IconPlugin, IconSearch } from "./icons";
+import { MossMark, IconBack, IconPlugin, IconSearch } from "./icons";
 import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
 import type { DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps } from "./types";
@@ -238,7 +238,7 @@ export function Detail(props: DetailProps) {
   return (
     <div className="cl-plugin-index__detail" data-plugin={p.id}>
       <button type="button" className="cl-plugin-index__back" onClick={props.onBack}>
-        ‹ {S.back}
+        <IconBack />{S.back}
       </button>
       <header className="cl-plugin-index__head">
         <div className="cl-plugin-index__title-row">

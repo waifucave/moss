@@ -77,6 +77,9 @@ describe("the device control", () => {
     expect(pressed("Phone")).toBe("false");
     expect(pressed("Tablet")).toBe("false");
     expect(kind("Rotate").disabled).toBe(true);
+    for (const [label, name] of [["Fit", "fit"], ["Phone", "phone"], ["Tablet", "tablet"], ["Rotate", "rotate-device"]] as const) {
+      expect(kind(label).querySelector("svg")?.getAttribute("data-moss-icon")).toBe(name);
+    }
     expect(document.querySelector(".cl-browser__bezel")).toBeNull();
     expect(document.querySelector(".cl-browser__stage")).toBeNull();
     await act(async () => void fireEvent.click(kind("Device")));

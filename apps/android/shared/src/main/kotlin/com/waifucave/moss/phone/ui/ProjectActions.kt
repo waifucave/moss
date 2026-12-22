@@ -2,9 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -74,13 +71,13 @@ internal fun ProjectFields(model: NewSessionModel) {
                         Text("Main agent", style = MossType.body, color = c.text)
                         AgentMark(chosen.id, 24.dp)
                         NameText(chosen.name, MossType.name, c.text, Modifier.weight(1f))
-                        Icon(Icons.Filled.KeyboardArrowDown, null, tint = c.secondary)
+                        Icon(MossIcon.ChevronDown.vector, null, tint = c.secondary)
                     }
                 }
                 DropdownMenu(expanded, { expanded = false }) {
                     model.backends.forEach { agent ->
                         DropdownMenuItem(text = { Text(agent.name) }, leadingIcon = { AgentMark(agent.id, 24.dp) },
-                            trailingIcon = { if (agent.id == chosen.id) Icon(Icons.Filled.Check, null) },
+                            trailingIcon = { if (agent.id == chosen.id) Icon(MossIcon.Check.vector, null) },
                             onClick = { expanded = false; scope.launch { model.chooseBackend(agent.id) } })
                     }
                 }

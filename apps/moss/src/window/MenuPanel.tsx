@@ -1,3 +1,4 @@
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { FaceCanvas, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import type { MenuPreferences, MossView } from "../shared/view";
@@ -82,18 +83,21 @@ export function MenuPanel({ preview }: { preview?: string }) {
   const tint = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]).color;
   return <div className="menu-bar-panel" ref={box} style={{ "--tint": tint } as CSSProperties}>
     <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>
+      <MossIcon name="sidebar" size={17} />
     </button>
     {bot ? <>
       <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
         <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
       </div>
       <button className="menu-name" aria-label={"Switch bot, " + bot.name} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
-      {list && <div className="menu-bots">{view.bots.map(b => <button key={b.id} aria-pressed={b.id === bot.id}
-        onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{b.unread || view.cards.some(c => c.bot === b.id) ? " •" : ""}</button>)}</div>}
+      {list && <div className="menu-bots">{view.bots.map(b => {
+        const status = view.cards.some(c => c.bot === b.id) ? "needs you" : b.unread ? "unread" : undefined;
+        return <button key={b.id} aria-pressed={b.id === bot.id} aria-label={status ? b.name + ", " + status : b.name}
+          onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{status && <MossIcon name="dot" size={20} />}</button>;
+      })}</div>}
       <div className="menu-field">
         {prefs.tip && !prefs.unavailable && <div className="menu-tip">
-          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}>×</button>
+          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
           <div><strong>Toggle with {keys(prefs.shortcut).map(k => <kbd key={k}>{k}</kbd>)}</strong>
           <div>Change the shortcut in <button onClick={() => api.menuAction?.({ open: "settings" })}>Settings</button></div></div>
         </div>}

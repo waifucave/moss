@@ -377,6 +377,8 @@ public actor CoreEngineClient: EngineClient {
         if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
+        case .toolActivity(let callId, let icon):
+            emit(.toolActivity(subject: session, callId: callId, icon: icon))
         case .message(let m) where m.role == .thinking:
             // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
             guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }

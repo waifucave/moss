@@ -7,6 +7,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 
@@ -25,6 +26,17 @@ if (!present && onCi) {
   });
 }
 const row = present ? test : test.skip;
+
+row("the pinned runtime imports only what ships with it: files of its own and what the runtime has built in", () => {
+  const scan = new Bun.Transpiler({ loader: "js", ...{ macro: false } });
+  const others: string[] = [];
+  for (const file of new Bun.Glob("src/**/*.mjs").scanSync({ cwd: RUNTIME_DIR })) {
+    const text = readFileSync(join(RUNTIME_DIR, file), "utf8").replace(/^#!.*/, "");
+    for (const i of scan.scanImports(text)) if (!i.path.startsWith(".") && !isBuiltin(i.path)) others.push(`${file}: ${i.path}`);
+  }
+  // The plugin's build refuses any other package, for a release and for a development copy.
+  expect(others).toEqual([]);
+});
 // The engine puts its plugin Bun first on the PATH, so the launcher's `bun` is it; here, the Bun running this test.
 const PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(":");
 const fillBase = (data: string) => ({ plugin: root, data, setting: () => undefined, secret: () => undefined });
@@ -163,24 +175,39 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     expect(seen.filter((c) => c !== "ping")).toEqual([]);
   }, 60_000);
 
-  row("with no src/browser in the runtime, MOSS mode starts and a js call answers", async () => {
-    // The plugin as the release ships it: its launcher and the runtime the build file keeps, src/browser left out.
+  row("as shipped (browser files in the runtime), MOSS mode starts and a js call answers; without them it still starts and only the browser attach fails", async () => {
+    // The plugin as the release ships it: its launcher and the runtime the build file keeps, browser files in.
     const plugin = join(temp, "shipped");
     cpSync(join(root, "bin"), join(plugin, "bin"), { recursive: true });
     cpSync(RUNTIME_DIR, join(plugin, "runtime"), { recursive: true });
-    rmSync(join(plugin, "runtime", "src", "browser"), { recursive: true, force: true });
-    expect(existsSync(join(plugin, "runtime", "src", "browser"))).toBe(false);
+    expect(existsSync(join(plugin, "runtime", "src", "browser", "runtime.mjs"))).toBe(true);
     const socket = join(temp, "b.sock");
     const dataDir = join(temp, "data-shipped");
     mkdirSync(dataDir, { recursive: true });
     mkdirSync(join(temp, "tmp"), { recursive: true });
     await fakeHelper(socket);
-    const s = startServer(socket, dataDir, plugin);
-    const init = await s.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "moss-test", version: "0" } }) as { result: { serverInfo: { name: string } } };
-    expect(init.result.serverInfo.name).toBe("opensky");
-    const js = await s.call("tools/call", { name: "js", arguments: { code: "nodeRepl.write(String(1 + 1))" } }, 30_000) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
-    const text = js.result.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
-    expect([js.result.isError === true, text.includes("2")]).toEqual([false, true]);
+    const start = async (dir: string, sock: string) => {
+      mkdirSync(dir, { recursive: true });
+      const s = startServer(sock, dir, plugin);
+      const init = await s.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "moss-test", version: "0" } }) as { result: { serverInfo: { name: string } } };
+      expect(init.result.serverInfo.name).toBe("opensky");
+      return s;
+    };
+    const jsCall = async (s: ReturnType<typeof startServer>, code: string) => {
+      const r = await s.call("tools/call", { name: "js", arguments: { code } }, 30_000) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
+      return { isError: r.result.isError === true, text: r.result.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n") };
+    };
+    const s = await start(dataDir, socket);
+    const js = await jsCall(s, "nodeRepl.write(String(1 + 1))");
+    expect([js.isError, js.text.includes("2")]).toEqual([false, true]);
+    s.child.kill("SIGKILL");
+    // The browser attach is imported lazily, on first use: a runtime shipped without it still serves native apps.
+    rmSync(join(plugin, "runtime", "src", "browser"), { recursive: true, force: true });
+    const bare = await start(join(temp, "data-bare"), join(temp, "b2.sock"));
+    const still = await jsCall(bare, "nodeRepl.write(String(1 + 1))");
+    expect([still.isError, still.text.includes("2")]).toEqual([false, true]);
+    const browser = await jsCall(bare, "const b = await cua.browsers.get(\"extension\"); await b.tabs.new(\"https://example.com/\")");
+    expect(browser.isError).toBe(true);
   }, 60_000);
 
   row("without the helper's socket it refuses to start (exit 2)", async () => {

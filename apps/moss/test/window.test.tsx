@@ -222,6 +222,20 @@ describe("MOSS's window", () => {
     expect(lines.length).toBe(1);
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
     expect(lines[0]?.querySelector('.bubble--bot canvas[data-turn-dots]')).not.toBeNull();
+    const terminal = lines[0]?.querySelector('.bubble--bot svg[data-moss-icon="terminal"]');
+    const strip = terminal?.querySelector('[data-tool-motion="terminal"]');
+    const prompt = strip?.querySelectorAll("[data-first-prompt] path");
+    const incoming = strip?.querySelectorAll("[data-next-prompt] use");
+    expect(prompt).toHaveLength(2);
+    expect(incoming).toHaveLength(2);
+    for (const i of [0, 1]) {
+      expect(prompt?.[i]?.id).toBeTruthy();
+      expect(incoming?.[i]?.getAttribute("href")).toBe("#" + prompt?.[i]?.id);
+    }
+    expect(strip?.querySelectorAll("line")).toHaveLength(3);
+    const screen = terminal?.querySelector("defs rect")?.parentElement;
+    expect(screen?.id).toBeTruthy();
+    expect(strip?.parentElement?.getAttribute("clip-path")).toBe("url(#" + screen?.id + ")");
     expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
     expect(lines[0]?.querySelector("button, a, input, [tabindex], [role=button]")).toBeNull();

@@ -44,9 +44,8 @@ MOSS Code also declares the foreground-service permissions and the notification 
 MOSS Code has an icon-only bar under the composer and under the session list (MOSS has none). Until the person first edits it,
 it shows the running sessions across all his computers, up to four; after that it is his own list, kept per computer on this
 phone (up to 16). Past four it scrolls. A tap switches the shown conversation (no stacking); a long press opens a menu (change
-icon, move, remove, edit bar); "Edit bar" has a search, because there can be hundreds of sessions. The 24 icons are
-`packages/plugin-sdk/src/ui/session-icons/session-icons.json`'s, copied into `SessionIconData.kt` by
-`scripts/gen_session_icons.py`; `SessionIconsParityTest` fails when the two differ. A session's default icon is
+icon, move, remove, edit bar); "Edit bar" has a search, because there can be hundreds of sessions. The [shared icon kit](../../docs/moss-brand.md#control-icons) supplies all 24 drawings. The picker follows the order in
+`packages/plugin-sdk/src/ui/session-icons/session-icons.json`. `SessionIconsTest` compares the Android copy with that file. A session's default icon is
 `ids[fnv1a32(session id) % 24]`, the same on every platform.
 
 Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions, the bar's are pinned

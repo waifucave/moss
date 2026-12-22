@@ -176,7 +176,7 @@ public struct SettingsScreen: View {
         PhoneList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
-                    tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                    tabLink(.phone, symbol: .phone, title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
                 }
                 if model.app == .code { shardRow }
                 if model.app == .moss, model.hosts.count > 1 {
@@ -230,10 +230,10 @@ public struct SettingsScreen: View {
     }
 
     /// A tab's row on the first page: its symbol, its name and one quiet line, read by VoiceOver as the name and that line.
-    private func tabLink(_ page: SettingsPage, symbol: String, title: String, line: String, id: String) -> some View {
+    private func tabLink(_ page: SettingsPage, symbol: MossIcon, title: String, line: String, id: String) -> some View {
         NavigationLink(value: page) {
             HStack(spacing: 14) {
-                Image(systemName: symbol)
+                MossGlyph(symbol, size: 22)
                     .font(.body)
                     .foregroundStyle(Color.primary)
                     .frame(width: 28)
@@ -344,7 +344,7 @@ public struct SettingsScreen: View {
                 HostMark(host: host, size: 32).accessibilityHidden(true)
                 Text(host.name).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
                 Spacer(minLength: 8)
-                if host.isActive { Image(systemName: "checkmark").accessibilityHidden(true) }
+                if host.isActive { MossGlyph(.check, size: 18).accessibilityHidden(true) }
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -661,7 +661,7 @@ struct SettingEntryRow: View {
                 .fixedSize(horizontal: false, vertical: true)
             if entry.help != nil {
                 Button(action: onHelp) {
-                    Image(systemName: "questionmark.circle")
+                    MossGlyph(.help, size: 20)
                         .font(.footnote)
                         .foregroundStyle(Theme.subtle)
                         .frame(minWidth: 44, minHeight: 44)
@@ -715,7 +715,7 @@ private struct SettingsChoicePickerScreen: View {
                                 .fadesWhenLong(wrapLines: 2)
                             Spacer()
                             if choice.value == currentEntry.value {
-                                Image(systemName: "checkmark")
+                                MossGlyph(.check, size: 18)
                                     .foregroundStyle(Color.primary)
                                     .accessibilityHidden(true)
                             }
@@ -808,7 +808,7 @@ private struct FadingMenuPicker: View {
                 .foregroundStyle(Theme.subtle)
                 .fadesWhenLong(wrapLines: 2)
                 .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-            Image(systemName: "chevron.up.chevron.down")
+            MossGlyph(.chevronsVertical, size: 14)
                 .font(.caption2)
                 .foregroundStyle(Theme.subtle)
                 .fixedSize()
@@ -903,7 +903,7 @@ private struct AppIconPickerRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("App icon").font(.body)
             Button { select(nil) } label: {
-                Label("Auto", systemImage: selected == nil ? "checkmark.circle.fill" : "circle")
+                Label("Auto", moss: selected == nil ? .checkCircle : .circle)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -919,7 +919,7 @@ private struct AppIconPickerRow: View {
                                 .resizable().scaledToFit()
                                 .frame(width: 44, height: 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                            Image(systemName: selected == name ? "checkmark.circle.fill" : "circle")
+                            MossGlyph(selected == name ? .checkCircle : .circle)
                                 .font(.caption).foregroundStyle(selected == name ? Theme.accent : Theme.subtle)
                         }
                     }

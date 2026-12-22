@@ -14,6 +14,7 @@ const LEAVES = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
 
+  ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__glyph", ".cl-conv-thinking__label", ".cl-conv-working__glyph",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
@@ -43,8 +44,15 @@ describe("the conversation stylesheet", () => {
     expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
   });
 
-  test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
-    const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
+  test("a measured overflow beside the tool chevron keeps its mask without an animation", () => {
+    const sentence = parseCss(css).find(r => r.prelude.trim() === ".cl-conv-tools__sentence[data-overflowing]");
+    expect(sentence?.declarations.find(d => d.property === "mask-image")?.value).toContain("linear-gradient(to right");
+  });
+
+  test("the one-line summary shows the tool set and leaves the extra hint and result to themes", () => {
+    const mark = parseCss(css).find(r => r.prelude.trim() === ".cl-conv-tools__icon");
+    expect(mark?.declarations.find(d => d.property === "display")?.value).toBe("inline-flex");
+    const rule = /\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);
   });
 

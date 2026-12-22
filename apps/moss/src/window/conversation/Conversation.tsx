@@ -19,7 +19,7 @@ import { BasicReply } from "./BasicReply";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
-import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, MossIcon, ToolIcon, toolIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -272,7 +272,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
-      {!props.compact && <header className="conversation__head">
+      {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
           <div className="conversation__capsule">
@@ -282,16 +282,16 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         <div className="conversation__actions">
           {props.onSettings !== undefined ? (
             <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+              <MossIcon name="controls" size={17} />
             </button>
           ) : null}
           <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
+            <MossIcon name="panel" size={17} />
           </button>
         </div>
-      </header>}
+      </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
@@ -301,7 +301,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         {timeline}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}>•••</div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
+        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
       {!props.compact && <ConversationEdge />}
@@ -375,7 +375,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
           const label = (
             <>
               <span className="attachment__icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z" /><path d="M11.5 2.5V6H15" /></svg>
+                <MossIcon name="file" size={20} />
               </span>
               <span className="attachment__text">
                 <span className="attachment__name">{f.name}</span>
@@ -427,7 +427,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
       {m.from !== "bot" && m.files?.map((f, i) => (
         <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
           <span className="attachment__icon" aria-hidden="true">
-            <svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z" /><path d="M11.5 2.5V6H15" /></svg>
+            <MossIcon name="file" size={20} />
           </span>
           <span className="attachment__text">
             <span className="attachment__name">{f.name}</span>
@@ -524,14 +524,14 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
 
 /** A tiny transparent canvas over the bubble's own fill. No layout reads per frame.
  *  The bubble and the return pill use the same phase even when one scrolls out of sight. */
-function TurnDots() {
+function TurnDots({ still }: { still?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const calm = () => faceMotion.calm ?? reduced.matches;
+    const calm = () => still ?? reduced.matches;
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
     let visible = typeof IntersectionObserver !== "function";
     let frame = 0;
@@ -561,11 +561,13 @@ function TurnDots() {
       last = -1;
       draw(performance.now());
     };
-    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(([entry]) => {
-      visible = entry?.isIntersecting === true;
+    // A tall reply can finish laying out and scroll to its end in one delivery. The most recent
+    // intersection tells us whether the whole status indicator is back on screen.
+    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+      visible = entries.at(-1)?.isIntersecting === true;
       sync();
     }) : undefined;
-    observer?.observe(canvas);
+    observer?.observe(canvas.parentElement ?? canvas);
     document.addEventListener("visibilitychange", sync);
     document.addEventListener("moss:visibilitychange", sync);
     reduced.addEventListener("change", sync);
@@ -579,7 +581,7 @@ function TurnDots() {
       reduced.removeEventListener("change", sync);
       scheme.removeEventListener("change", sync);
     };
-  }, []);
+  }, [still]);
   return <canvas ref={ref} data-turn-dots width={62} height={36} aria-hidden="true" />;
 }
 
@@ -595,7 +597,12 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
     <div className="status-line" data-status-line>
       {props.bot.mood === "asking"
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
-        : <div className="bubble bubble--bot"><TurnDots /></div>}
+        : <div className="bubble bubble--bot">
+            {props.bot.mood === "working" && props.bot.tool
+              ? <ToolIcon name={toolIcon(props.bot.tool)} running size={18} calm={faceMotion.calm} />
+              : null}
+            <TurnDots still={faceMotion.calm} />
+          </div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>
   );
@@ -749,20 +756,20 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           {images.map((i) => (
             <span key={i.id} className="file-chip">
               {i.name}
-              <button type="button" aria-label={`Remove ${i.name}`} onClick={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }}>×</button>
+              <button type="button" aria-label={`Remove ${i.name}`} onClick={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }}><MossIcon name="close" size={12} /></button>
             </span>
           ))}
           {files.map((f) => (
             <span key={f.id} className="file-chip" data-attached-file>
               {f.name}
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }}>×</button>
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }}><MossIcon name="close" size={12} /></button>
             </span>
           ))}
         </div>
       ) : null}
-      <div className="composer__box">
+      <UltraThinMaterial surface="composer" className="composer__box">
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          <MossIcon name="plus" size={17} />
         </button>
         <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
           // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
@@ -775,7 +782,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         }} aria-label={`Message ${props.bot.name}`} />
         {turnLive ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>
+            <MossIcon name="stop" size={17} selected />
           </button>
         ) : null}
         {/* One round black button at the right: the mic while there is nothing to send, Send once there is (a held mic stays). */}
@@ -786,15 +793,15 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} disabled={props.talk?.ready === false} data-talk={props.talk?.ready === false ? "none" : "ready"}
           onPointerDown={() => { setHolding(true); bridge().talk("down"); }} onPointerUp={release} onPointerLeave={release}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5" /><path d="M3.2 7.5a4.8 4.8 0 0 0 9.6 0M8 12.3v2" /></svg>
+          <MossIcon name="microphone" size={17} />
         </button>
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
         <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
+          <MossIcon name="arrow-up" size={16} />
         </button>
         )}
-      </div>
+      </UltraThinMaterial>
     </div>
   );
 }

@@ -137,14 +137,18 @@ body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2em; }
-svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 
 /* Where the window has a material behind its page (the preload sets data-translucent on the root only then), the page lets
    it through: nothing paints under the list, which is the glass tint alone. Everywhere else the list is its solid colour. */
 :root[data-translucent] body { background: transparent; }
-:root[data-translucent] .list { background: var(--glass-tint); }
+:root[data-translucent] .list {
+  --cl-solid: var(--list-bg);
+  --cl-tint: var(--glass-tint);
+  background: var(--cl-material-fill);
+}
 
 .window { position: relative; display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); height: 100%; }
 .window.has-panel { grid-template-columns: var(--list-w) minmax(0, 1fr) var(--panel-w); }
@@ -245,7 +249,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .notices__meta { margin: 3px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .notices__x { position: absolute; top: 6px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .notices__x:hover { background: var(--hover); }
-.notices__x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.notices__x svg { width: 12px; height: 12px; }
 .account__dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; }
 .account__name { flex: 1; }
 .face { display: block; flex: none; }
@@ -266,13 +270,25 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .conversation:has(.card), .page:has(.card) { position: static; }
 .conversation:has(.card) > .conversation__head, .page:has(.card) > .page__head { position: static; z-index: auto; flex: none; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* The top bars float over the top of their column, frosted: the conversation (a page's content) scrolls up under them. */
-.conversation__head, .page__head, .panel__head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--bar-tint); -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(1.6); backdrop-filter: blur(var(--bar-blur)) saturate(1.6); }
+.conversation__head, .page__head, .panel__head { position: absolute; top: 0; left: 0; right: 0; z-index: 2;
+  --cl-solid: var(--bg);
+  --cl-tint: var(--bar-tint);
+  --cl-radius: var(--bar-blur);
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
+}
 .conversation__head, .page__head { display: flex; align-items: center; gap: 12px; height: var(--bar-h); padding: 14px 18px 10px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .conversation__head > *, .page__head > * { -webkit-app-region: no-drag; }
 /* Centre the live portrait on the rule independently of the trailing controls.
    The log starts below the capsule, then scrolls behind the whole header. */
 .conversation[data-floating] { --bar-h: 45px; --portrait-overhang: 50px; }
-.conversation[data-floating]:not(:has(.card)) { --under: calc(var(--bar-h) + var(--portrait-overhang)); }
+.conversation[data-floating]:not(:has(.card)) {
+  --under: calc(var(--bar-h) + var(--portrait-overhang));
+  --cl-title-tone-display: block;
+  --cl-title-height: var(--bar-h);
+  --cl-title-layer: 2;
+}
+.conversation[data-floating]:has(> .messages[data-at-start]) > .cl-title-tone { display: none; }
 .conversation[data-floating]:has(.card) > .conversation__head { margin-bottom: var(--portrait-overhang); }
 .conversation__head {
   display: grid;
@@ -383,7 +399,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .mic.is-on { background: var(--live); color: var(--on-live); opacity: 1; }
 .send { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); flex: none; }
 .send:disabled { opacity: 0.25; cursor: default; }
-.send svg { width: 16px; height: 16px; stroke-width: 2; }
+.send svg { width: 16px; height: 16px; }
 
 /* ---- The side panel ---- */
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; padding-top: var(--bar-h); border-left: 1px solid var(--line); background: var(--panel-bg); }
@@ -458,8 +474,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 
 [data-turn-dots] { display: block; width: 31px; height: 18px; color: var(--bot-text); }
+/* Keep the live tool on its own layer alongside the dots and active faces. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-moss-paused]) .status-line svg:has([data-tool-motion]) { will-change: transform; }
+}
 
 .status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; user-select: none; pointer-events: none; cursor: default; }
+.status-line .bubble--bot:has(> [data-moss-icon]) { display: flex; align-items: center; gap: 6px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [data-pair-checking] { overflow-wrap: break-word; }
 
@@ -490,7 +511,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-full.icon-button { position: absolute; right: 9px; top: 9px; border-radius: 50%; width: 36px; height: 36px; }
 .menu-name { height: 28px; border-radius: 16px; padding: 0 12px; max-width: 210px; position: relative; font-size: 15px; font-weight: 600; }
 .menu-bots { max-height: 116px; overflow: auto; margin: 6px 0; border-radius: 15px; }
-.menu-bots button { display: flex; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
+.menu-bots button { display: flex; align-items: center; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
+.menu-bots [data-moss-icon] { flex: none; }
 .menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: var(--menu-hover); }
 .menu-bots span, .menu-name span { display: block; overflow: hidden; white-space: nowrap; padding-right: 8px; margin-right: -8px; mask-image: linear-gradient(to left, transparent, black 8px); }
 .menu-field { margin-top: 12px; padding: 6px 6px 0; text-align: left; }
@@ -511,7 +533,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-bar-panel .composer .mic { background: transparent; color: var(--text); }
 .menu-bar-panel .send { background: var(--tint); width: 27px; height: 27px; }
 .menu-bar-panel .send:disabled { opacity: .48; }
-.menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 3px 9px; letter-spacing: 3px; align-self: flex-start; }
+.menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 2px 9px; display: flex; align-self: flex-start; }
 .solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }
 @media (prefers-reduced-motion: no-preference) {
   .menu-face { transition: opacity 75ms ease-out; }
@@ -521,14 +543,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* Only the full conversation floats. The scroller keeps its full hit area and
    the final message clears the composer, including attachments and errors. */
 .conversation[data-floating] {
-  --cl-underlap: var(--cl-input-bottom, 0px);
+  --cl-glass-plane: var(--bg);
+  --cl-underlap: var(--cl-dock-height, 0px);
   --cl-edge-display: block;
 }
 .conversation[data-floating] > .messages {
-  padding-inline: max(22px, (100% - var(--cl-reading-width)) / 2);
+  padding-left: calc(var(--cl-edge-left, 18px) + var(--cl-transcript-inset));
+  padding-right: calc(var(--cl-edge-right, 18px) + var(--cl-transcript-inset));
   margin-bottom: calc(0px - var(--cl-underlap));
-  padding-bottom: calc(28px + var(--cl-underlap));
-  scroll-padding-block: var(--under) var(--cl-underlap);
+  padding-bottom: calc(max(28px, var(--cl-scroll-space, 0px)) + var(--cl-underlap));
+  scroll-padding-block: var(--under) calc(var(--cl-underlap) + var(--cl-scroll-space, 0px));
 }
 .conversation[data-floating] > .composer {
   position: relative;
@@ -538,10 +562,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   margin-inline: auto;
 }
 .conversation[data-floating]:not(:has(.card)) > .conversation__head {
-  background: rgb(var(--bar-channels) / var(--cl-bar-cover));
-  backdrop-filter: blur(var(--cl-bar-softness));
+  --cl-title-fill: rgb(var(--bar-channels) / var(--cl-bar-cover));
   will-change: backdrop-filter;
-  box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--bg) 84%, transparent);
+  box-shadow: var(--cl-material-shadow);
 }
 /* Composite the small active canvases separately from the glass behind them.
    Resting faces need no layer of their own. */
@@ -549,15 +572,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   transform: translateZ(0);
 }
 .conversation[data-floating] .composer__box {
-  border-color: transparent;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 9%), inset 0 1px 0 rgb(255 255 255 / 10%);
-  background: color-mix(in srgb, var(--surface) var(--cl-control-weight), transparent);
-  backdrop-filter: blur(var(--cl-bar-softness));
-  will-change: backdrop-filter;
+  --cl-solid: var(--surface);
+  border-color: color-mix(in srgb, var(--text) 8%, var(--bg));
+  box-shadow: none;
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
 }
+.conversation[data-floating]:not(:has(.card)) .composer__box { will-change: backdrop-filter; }
 /* At either limit the log's padding clears that surface. Don't composite
    a blur of solid colour for every face and typing-dot frame. */
-.conversation[data-floating]:has(> .messages[data-at-end]) { --cl-edge-display: none; }
 .conversation[data-floating]:not(:has(.card)):has(> .messages[data-at-start]) > .conversation__head,
 .conversation[data-floating] > .messages[data-at-end] ~ .composer .composer__box {
   backdrop-filter: none;

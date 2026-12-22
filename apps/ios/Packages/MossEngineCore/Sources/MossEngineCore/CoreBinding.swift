@@ -144,6 +144,9 @@ enum Records {
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
+        if let action = i.action {
+            return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) })
+        }
         func m(_ role: MessageRole, _ text: String) -> LinkItem {
             text.isEmpty ? .other : .message(ChatMessage(id: i.id, role: role, text: text, at: i.at))
         }

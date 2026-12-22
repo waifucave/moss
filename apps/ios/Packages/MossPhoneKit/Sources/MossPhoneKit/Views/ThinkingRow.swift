@@ -44,7 +44,7 @@ struct ThinkingRow: View {
                     title
                         .modifier(Breathing(on: running && !still))
                     if canOpen {
-                        Image(systemName: "chevron.right")
+                        MossGlyph(.chevronRight, size: 15)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Theme.subtle)
                             .rotationEffect(.degrees(open ? 90 : 0))

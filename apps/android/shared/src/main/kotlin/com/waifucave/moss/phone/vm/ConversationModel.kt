@@ -39,6 +39,9 @@ class ConversationModel(
         private set
     var turnLine by mutableStateOf<String?>(null)
         private set
+    // History may contain unfinished calls. Only IDs observed live in this turn can animate.
+    internal var runningActions by mutableStateOf<Set<String>>(emptySet())
+        private set
     /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
     var link: LinkKeeper? = null
     /** The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top. */
@@ -266,12 +269,18 @@ class ConversationModel(
                     EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
                     else -> {
                         messages = ChatMessage.named(foldQuestions(messages + m))
+                        if (isRunning) m.action?.let {
+                            runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId
+                        }
                         if (m.role == MessageRole.bot || m.role == MessageRole.agent) answerRevision++
                         if (m.role == MessageRole.user) sentRevision++
                     }
                 }
             }
-            is EngineEvent.EventsMissed -> reread()
+            is EngineEvent.EventsMissed -> {
+                runningActions = emptySet()
+                reread()
+            }
             // Back after a failed read: read now what was missed.
             is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
                 readAgain = false
@@ -279,6 +288,7 @@ class ConversationModel(
             }
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
+                if (event.line == null || turnLine == null) runningActions = emptySet()
                 turnLine = event.line
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
@@ -310,6 +320,7 @@ class ConversationModel(
     private fun markGone(notice: String) {
         gone = true
         turnLine = null
+        runningActions = emptySet()
         question = null
         failedSend = null
         errorText = notice

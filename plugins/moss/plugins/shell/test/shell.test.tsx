@@ -1581,7 +1581,7 @@ test("the project tab shows live member work and opens the member's conversation
   fireEvent.click(members.querySelector("button")!);
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"ui"');
-  fireEvent.click(screen.getByRole("button", { name: "← Store" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
 });
@@ -1604,7 +1604,7 @@ test("failed, stopped and blocked members remain openable and finishing keeps se
   fireEvent.click(row);
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"schema"');
-  fireEvent.click(screen.getByRole("button", { name: "← Store" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
   await act(() => settle(20));
   const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
   finish();

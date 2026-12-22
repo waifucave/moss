@@ -4,10 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,11 +27,11 @@ fun NoticesRow(model: NoticesModel, onOpen: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Info, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+        Icon(MossIcon.Info.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(13.dp))
         Text(NoticeWords.row, style = MossType.name, color = c.text, modifier = Modifier.weight(1f))
         if (unseen > 0) Text(NoticeWords.unseen(unseen), style = MossType.line, color = c.waiting)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary)
+        Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
     }
 }
 
@@ -53,14 +49,14 @@ fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
                 title = { Text(NoticeWords.title, style = MossType.title) },
-                navigationIcon = { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) },
+                navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) },
                 actions = { if (model.notices.isNotEmpty()) TextButton(onClick = { scope.launch { model.dismissAll() } }) { Text(NoticeWords.dismissAll) } },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
-            if (model.notices.isEmpty()) EmptyState(Icons.Outlined.Info, NoticeWords.title, modifier = Modifier.align(Alignment.Center))
+            if (model.notices.isEmpty()) EmptyState(MossIcon.Info.vector, NoticeWords.title, modifier = Modifier.align(Alignment.Center))
             else LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(model.notices, key = { it.id }) { n -> NoticeCard(n) { scope.launch { model.dismiss(n.id) } } }
             }

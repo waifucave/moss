@@ -1,6 +1,8 @@
 // The catalogs (spec §5.3–§5.5): capabilities, hooks, points, spots, tokens, the plugin API's gating, and the names
 // derived from plugins (§5.1 wrappers, §6.7 tool names).
 import { describe, expect, test } from "bun:test";
+import art from "../src/ui/icons/icons.json" with { type: "json" };
+import { ICON_STROKE } from "../src/catalogs/icon-stroke";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -484,7 +486,11 @@ describe("tokens", () => {
       expect(t.dark ?? t.default, `${t.name} dark`).toBe(base.dark.tokens[t.name] ?? base.tokens[t.name]!);
     }
     expect(TOKENS.find((t) => t.name === "icon.size")).toMatchObject({ type: "dimension", default: "24px" });
-    expect(TOKENS.find((t) => t.name === "icon.stroke")).toMatchObject({ type: "number", default: 2 });
+    expect(art.stroke).toBe(ICON_STROKE);
+    expect(ICON_STROKE).toBeGreaterThan(0);
+    for (const name of ["icon.stroke", "icon.stroke.bar"]) {
+      expect(TOKENS.find((t) => t.name === name)).toMatchObject({ type: "number", default: art.stroke });
+    }
   });
 
   test("`keyword` is a type only the app sets: the generic any-token-value checks judge a value as they did before it existed", () => {

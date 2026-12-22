@@ -79,7 +79,7 @@ struct MarkdownBlockView: View {
                 if style == .fullWidth, block.listDepth == 0, let url = block.text.runs.first?.link,
                    ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
                    block.text.runs.allSatisfy({ $0.link == url }) {
-                    Image(systemName: "globe").font(.footnote).accessibilityHidden(true)
+                    MossGlyph(.browser, size: 15, relativeTo: .footnote).accessibilityHidden(true)
                 }
                 Text(block.text).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
             }
