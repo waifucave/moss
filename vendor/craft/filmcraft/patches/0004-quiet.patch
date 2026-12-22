@@ -967,7 +967,7 @@ index 4be3455..5dbb6a1 100644
                  apply = true;
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..abbfe75
+index 0000000..7219569
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,899 @@
@@ -1167,7 +1167,7 @@ index 0000000..abbfe75
 +        1 => (none, column, none),
 +        _ => (column, none, none),
 +    })
-+}}
++}
 +
 +/// One of the editor's panels in `rect`, taking the keyboard's scope when it is pressed as in the dock.
 +fn panel(app: &mut FilmcraftApp, ui: &mut Ui, kind: PanelKind, rect: Rect) {
