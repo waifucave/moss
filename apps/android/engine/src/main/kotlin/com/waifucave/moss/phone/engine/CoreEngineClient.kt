@@ -663,7 +663,7 @@ class CoreEngineClient(
                 val k = item.kind
                 if (k is ItemKind.QuestionAsked) {
                     k.question.questions.firstOrNull()?.let { q ->
-                        noteQuestionText(k.question.callId, com.waifucave.moss.phone.ui.Sealed.visible(q.question))
+                        noteQuestionText(k.question.callId, q.question)
                         want.remove(k.question.callId)
                     }
                 }
