@@ -468,11 +468,11 @@ describe("ios.yml", () => {
     const ui = jobs.ui!;
     expect(ui.needs).toBe("build");
     expect(ui.if).toBe("${{ !inputs.quick && !inputs.tall_card_repeat }}");
-    expect(ui.strategy!.matrix).toEqual({ app: ["MOSS", "MOSSCode"], part: [1, 2, 3, 4] });
+    expect(ui.strategy!.matrix).toEqual({ app: ["MOSS", "MOSSCode"], part: [1, 2, 3, 4, 5, 6] });
     const run = ui.steps.map((s) => s.run ?? "").join("\n");
     // The tests are what the built bundle lists, dealt into as many parts as the matrix has; nothing is skipped by name.
     expect(run).toContain("-enumerate-tests");
-    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 4');
+    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6');
     expect(run).toContain('Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"');
     expect(run).not.toContain("-skip-testing");
     const gate = jobs.ios!;

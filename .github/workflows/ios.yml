@@ -1,7 +1,7 @@
 name: iOS apps
 
 # Builds MOSS and MOSS Code for the simulator once, then side by side: the shared package's tests, the Release check, and every UI test of both apps
-# (the cards' drawn buttons, the accessibility audits, the screens' own tests) in four parts an app. A gate: any of these failing fails the run
+# (the cards' drawn buttons, the accessibility audits, the screens' own tests) in six parts an app. A gate: any of these failing fails the run
 # (`ios`, the last job, is its verdict). A failed UI test runs once more (-retry-tests-on-failure); a test that passed only on its second attempt is
 # named after its step (log, summary, warning).
 # With workflow_dispatch input `quick=true` only the release-door rows, the package tests, both apps' builds, the Release check, and the UI test classes
@@ -49,7 +49,7 @@ concurrency:
 
 jobs:
   # In parts since 2026-12-22 (one job took 147 minutes, 116 of them the two apps' UI tests one after the other): the apps and their UI tests are built
-  # once, `ui` runs them on eight runners (Scripts/ui-parts.py deals out what the built bundles hold), and the package's tests and the Release check
+  # once, `ui` runs them on twelve runners (Scripts/ui-parts.py deals out what the built bundles hold), and the package's tests and the Release check
   # run beside the build. GitHub's "Re-run failed jobs" starts a failed part again alone, on the same build. The last job, `ios`, is the run's one verdict.
   build:
     name: build both apps and their UI tests
@@ -211,21 +211,23 @@ jobs:
           [ "$FOUND" = 0 ] && echo "no launch argument, fake or sample data in either Release build"
           exit $FOUND
 
-  # Every UI test of both apps, a quarter of each app's on each runner: the cards' drawn buttons (a cut card's Allow waits; the provider is drawn), the
+  # Every UI test of both apps, a sixth of each app's on each runner: the cards' drawn buttons (a cut card's Allow waits; the provider is drawn), the
   # accessibility audits of every screen at the default and the largest text size, and the screens' own tests. A gate: missing descriptions, wrong traits,
   # small hit regions and failed contrast fail it (AuditRunner.swift says which issues are only reported, and which failed contrasts are known and owed).
   # A failed test runs once more; one that passed only then is named.
   ui:
-    name: UI tests · ${{ matrix.app }} · ${{ matrix.part }} of 4
+    name: UI tests · ${{ matrix.app }} · ${{ matrix.part }} of 6
     needs: build
     if: ${{ !inputs.quick && !inputs.tall_card_repeat }}
     runs-on: xcode-27
     timeout-minutes: 50
+    # Six an app, measured on 2026-12-22: a part's own tests take 8 to 12 minutes, a new simulator's first start 6 before them. All of this account's Macs
+    # are 50 at once and a full ci.yml run takes 36 of them, so twelve fit beside it and more would only wait.
     strategy:
       fail-fast: false
       matrix:
         app: [MOSS, MOSSCode]
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: apps/ios
@@ -256,7 +258,7 @@ jobs:
           RUN="$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)"
           echo "XCTESTRUN=$RUN" >> "$GITHUB_ENV"
           xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json -test-enumeration-output-path "$RUNNER_TEMP/tests.json" | tail -3
-          python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 4 > "$RUNNER_TEMP/part.txt"
+          python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6 > "$RUNNER_TEMP/part.txt"
           cat "$RUNNER_TEMP/part.txt"
       - name: Runner load
         run: Scripts/runner-load.sh
@@ -274,7 +276,7 @@ jobs:
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
       - name: Tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
-        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }} of 4"
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }} of 6"
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the view hierarchy at each failed test,
       # and at each failed contrast, known or not, the whole screen and the element's crop. Kept for pushes and manual runs, never from a pull request's run.
       - name: Keep the results (the pictures of each failure and each failed contrast)
