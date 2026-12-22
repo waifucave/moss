@@ -238,7 +238,7 @@ class CardFieldsTest {
         assertEquals("Always: Alpha may start OpenCode on Beta", c.alwaysLine())
         val old = SampleData.startAgentOldCard
         assertNull(old.broken)
-        assertEquals("Always: Alpha may start opencode, on Beta", old.alwaysLine())
+        assertEquals("Always: Alpha may start opencode on Beta", old.alwaysLine())
         assertFalse("rule" in old.bodyNames())
         assertTrue("what it asks is on the card, though it came as code", "what" in old.bodyNames())
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}, accent = "coral") } }
