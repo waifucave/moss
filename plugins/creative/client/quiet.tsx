@@ -88,6 +88,9 @@ export function QuietTop(p: QuietTopProps) {
     seen.observe(el);
     return () => seen.disconnect();
   }, [p.name]);
+  // A word on what was done goes by itself; an error, or what is under way, stays.
+  const said = useRef({ note: p.note, n: 0 });
+  if (said.current.note !== p.note) said.current = { note: p.note, n: said.current.n + 1 };
   const button = (icon: MossIconName, text: string, press: () => unknown, o: { on?: boolean; data?: QuietItem["data"]; keys?: string } = {}) => (
     <button type="button" className="moss-quiet__button" aria-label={text} title={o.keys === undefined ? text : `${text} (${o.keys})`} disabled={!p.ready}
       {...(o.on !== undefined ? { "aria-pressed": o.on } : {})} {...o.data} onClick={() => void press()}>
@@ -114,7 +117,7 @@ export function QuietTop(p: QuietTopProps) {
       </div>
       {open ? <NameMenu groups={p.menu} ready={p.ready} opener={opener} close={() => setOpen(false)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
-        <p className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
+        <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
       ) : null}
     </header>
   );
@@ -189,5 +192,7 @@ const CSS = `
 .moss-quiet__note { position: absolute; top: 56px; left: 16px; margin: 0; max-width: calc(100% - 32px); box-sizing: border-box; padding: 7px 11px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); font-size: var(--moss-font-size-caption, 12px); overflow-wrap: anywhere; }
 .moss-quiet__note--error { color: var(--moss-color-danger, #c93c3c); }
 .moss-quiet__note[data-busy] { animation: moss-quiet-wait 0.5s steps(1) both; }
+.moss-quiet__note[data-passing] { animation: moss-quiet-pass 4s ease-in both; }
+@keyframes moss-quiet-pass { 0%, 92% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 @keyframes moss-quiet-wait { from { visibility: hidden; } to { visibility: visible; } }
 `;

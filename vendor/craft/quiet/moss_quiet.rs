@@ -61,6 +61,8 @@ thread_local! {
     /// The height of the card along the bottom (a timeline); 0 without one.
     static DOCK: Cell<f32> = const { Cell::new(0.0) };
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The page behind the parts is dark: a shadow for a dark page is a smudge on a light one.
+    static DARK_PAGE: Cell<bool> = const { Cell::new(false) };
     static TOLD: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -111,6 +113,7 @@ pub fn asked() -> Vec<String> {
 /// What the panel around the canvas shows: the open cards, and the ink that reads on the page behind the strip.
 /// Whether it changed (the page hears of it with the next frame).
 pub fn tell(page: Color32) -> bool {
+    DARK_PAGE.set(reads_light(page));
     let o = OPEN.get();
     let state = format!(r#"{{"left":{},"right":{},"ink":"{}"}}"#, o.left, o.right, if reads_light(page) { "light" } else { "dark" });
     TOLD.with_borrow_mut(|t| {
@@ -223,7 +226,7 @@ impl Places {
 /// The soft surface every part rests on: two shadows, the fill, and a rim that only shows on a like ground.
 pub fn surface(p: &Painter, rect: Rect, radius: u8, look: &Look) {
     let r = CornerRadius::same(radius);
-    let (far, near) = if look.dark { (136, 102) } else { (30, 20) };
+    let (far, near) = if look.dark && DARK_PAGE.get() { (136, 102) } else { (30, 20) };
     for (y, blur, a) in [(10, 30, far), (2, 8, near)] {
         p.add(Shadow { offset: [0, y], blur, spread: 0, color: Color32::from_rgba_unmultiplied(0x0E, 0x0E, 0x11, a) }.as_shape(rect, r));
     }

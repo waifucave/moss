@@ -877,14 +877,13 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           const bar = toolBarFit(png, { x: rect.x * k, y: rect.y * k, w: rect.width * k, h: rect.height * k }, k);
           say(`${name} tool bar: ${bar.why} (its fill ${bar.fill})`);
           if (!bar.fits) into.problems.push(`${name}: Design's tool bar doesn't fit its panel: ${bar.why}`);
+          // The page is the document's own (like the Sheets grid of cells) and nothing is docked beside it: the look is judged on the bar.
+          if (!MOSS_FILLS[scheme].includes(bar.fill)) into.problems.push(`${name}: Design's tool bar isn't in a MOSS ${scheme} fill (${bar.fill})`);
         }
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
         // The fixture is neutral with a red rectangle. It contains no blue artwork.
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of Design is blue`);
-        // The page is the document's own (like the Sheets grid of cells): the look is judged on Design's bars and chrome, the body's
-        // fills are printed in the line above.
-        if (drawn.barsOwn < 0.6) into.problems.push(`${name}: Design's bars lack MOSS ${scheme} fills (bars ${drawn.barsOwn}, body ${drawn.own})`);
         if (scheme === "dark" && designNote !== undefined && !designNote.said) {
           designNote.said = true;
           const page = await drawnPage(ctx, png, size.width, l.inner[0]);

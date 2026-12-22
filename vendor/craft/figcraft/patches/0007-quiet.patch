@@ -211,19 +211,26 @@ index 0b6789e..f0870bd 100644
              .order(egui::Order::Tooltip)
              .show(ctx, |ui| {
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index d012aa6..f8055e9 100644
+index d012aa6..39c0d9c 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
-@@ -486,7 +486,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+@@ -481,12 +481,13 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+         let held = resp.is_pointer_button_down_on() && !first && old_rect.is_finite();
+         let z = ds.view.zoom.max(1e-9);
+         let (dw, dh) = if resized { (f64::from(rect.width()) - ds.view.vw, f64::from(rect.height()) - ds.view.vh) } else { (0.0, 0.0) };
++        let fitted = !held && crate::quiet::is_fitted(ds);
+         if resized {
+             // Otherwise keep the centre.
              ds.view.vw = f64::from(rect.width());
              ds.view.vh = f64::from(rect.height());
-             if first && ds.fit_when_sized {
+-            if first && ds.fit_when_sized {
 -                ds.zoom_to_fit();
++            if (first && ds.fit_when_sized) || fitted {
 +                crate::quiet::fit(ds);
              }
          }
          if held {
-@@ -525,6 +525,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+@@ -525,6 +526,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
              _ => None,
          })
          .unwrap_or(t.canvas);
@@ -231,7 +238,7 @@ index d012aa6..f8055e9 100644
      let dots = crate::board_bar::dots(app, bg, &t);
      // Motion previews the page at the playhead for the renderer alone: what the canvas hit-tests,
      // edits and records in undo is the real document.
-@@ -561,7 +562,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+@@ -561,7 +563,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
          }
      }
      let painter = ui.painter_at(rect);
@@ -241,7 +248,7 @@ index d012aa6..f8055e9 100644
      let image = if let Some((tex, v)) = app.canvas.shown_texture(shown) {
          // Re-project the last render onto the current view.
          let tl = app.to_screen(v.origin.0, v.origin.1);
-@@ -618,7 +620,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+@@ -618,7 +621,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
      crate::live::agent::draw(app, &painter, &ctx);
      crate::live::chat_box(app, &ctx);
      // The other banners float below the strip that says the session is disconnected.
@@ -492,10 +499,10 @@ index cf847cc..ac3c794 100644
  }
 diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
 new file mode 100644
-index 0000000..3c212c5
+index 0000000..23b8ee2
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_quiet_tests.rs
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,181 @@
 +//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
 +//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
 +//! and everything the docked panels had is still somewhere.
@@ -656,6 +663,26 @@ index 0000000..3c212c5
 +            assert!(r.min.x >= 0.0 && r.max.x <= width, "{label} is on the panel at {width}: {r:?}");
 +        }
 +    }
++}
++
++#[test]
++fn a_page_stays_in_view_when_the_panel_changes_its_width_unless_it_was_moved() {
++    let mut u = panel(705.0);
++    u.app.session.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 560, "height": 300})).expect("a frame");
++    u.app.run("view.zoomFit", json!({}));
++    u.frame(vec![]);
++    u.screen.x = 460.0;
++    u.frame(vec![]);
++    u.frame(vec![]);
++    let (left, right) = (u.app.to_screen(0.0, 0.0).x, u.app.to_screen(560.0, 0.0).x);
++    assert!(left > 0.0 && right < 460.0, "the whole frame shows: {left}..{right}");
++    u.app.run("view.zoom200", json!({}));
++    u.frame(vec![]);
++    u.screen.x = 705.0;
++    u.frame(vec![]);
++    u.frame(vec![]);
++    let zoom = u.app.session.ds().expect("a document").view.zoom;
++    assert!((zoom - 2.0).abs() < 0.01, "a page someone zoomed keeps its size: {zoom}");
 +}
 diff --git a/crates/ui-egui/src/motion/timeline.rs b/crates/ui-egui/src/motion/timeline.rs
 index f3254c5..805c771 100644
@@ -1050,10 +1077,10 @@ index 8976076..aba8aa5 100644
  /// Whether the widget with the keyboard is a field drawn inside `panel`.
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..e3931b3
+index 0000000..13f9bcd
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,697 @@
+@@ -0,0 +1,706 @@
 +//! Design in MOSS's Quiet style: the canvas fills the panel, one bar of tools rests at the bottom, what is
 +//! selected has a small bubble beside it, and the layers, the options and the timeline are soft cards that
 +//! show when asked for. The shared measures and surfaces are [`crate::moss_quiet`]'s; this file says what
@@ -1080,6 +1107,8 @@ index 0000000..e3931b3
 +use crate::{FigApp, LeftTab, RightTab};
 +
 +thread_local! {
++    /// The document last fitted, and its view then: the centre and the zoom.
++    static FITTED: Cell<Option<(u64, f64, f64, f64)>> = const { Cell::new(None) };
 +    /// The panel is narrow (`moss_quiet::NARROW`).
 +    static SLIM: Cell<bool> = const { Cell::new(false) };
 +    /// The cards' content heights as last laid out, the left one's and the right one's.
@@ -1315,6 +1344,13 @@ index 0000000..e3931b3
 +    ds.zoom_to_fit();
 +    ds.view.vh = h;
 +    ds.view.cy += f64::from(under - over) / 2.0 / ds.view.zoom.max(1e-9);
++    FITTED.set(Some((ds.uid, ds.view.cx, ds.view.cy, ds.view.zoom)));
++}
++
++/// Whether the page is still where it was fitted: a panel made wider or narrower then fits it again, and a page
++/// someone moved or zoomed stays where they put it.
++pub fn is_fitted(ds: &figcraft_engine::DocState) -> bool {
++    crate::moss::embedded() && FITTED.get() == Some((ds.uid, ds.view.cx, ds.view.cy, ds.view.zoom))
 +}
 +
 +/// Whether the pointer is on what is selected: the marks inside it (corners, ratio, count) show then.
