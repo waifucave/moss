@@ -126,7 +126,10 @@ test("the light rests while the window is away, and with reduced motion", () => 
   expect(css).toContain(":root[data-moss-paused] .start-grey { animation-play-state:paused!important; }");
   const moving = css.slice(css.indexOf("@media (prefers-reduced-motion:no-preference)"));
   expect(css.indexOf("infinite")).toBeGreaterThan(css.length - moving.length);
-  expect(css).toContain("from { opacity:.11 } to { opacity:.17 }");
+  // Between 11 and 17 %, in twenty steps a way: enough to look smooth, far fewer than the screen's own rate.
+  const breathe = /@keyframes start-breathe \{ (.*) \}\n/.exec(css)![1]!;
+  expect([...breathe.matchAll(/opacity:(\.\d+)/g)].map((m) => Number(m[1]))).toEqual([.11, .1177, .14, .1623, .17]);
+  expect(css).toContain("animation:start-breathe 1.4s steps(5) infinite alternate;");
   const host = place();
   startStill(host, "MOSS", "failed", "Studio")();
   expect(host.childElementCount).toBe(0);

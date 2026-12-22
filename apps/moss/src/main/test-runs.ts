@@ -1388,16 +1388,19 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   await sleep(1_000);
   // Where the logo's light stands in its rise and fall, in ms.
   const light = async (): Promise<number> => Number(await win.webContents.executeJavaScript(`document.querySelector("#moss-start-still .start-grey").getAnimations()[0]?.currentTime ?? -1`));
+  const reduced = await win.webContents.executeJavaScript(`matchMedia("(prefers-reduced-motion: reduce)").matches`) as boolean;
+  const shownFrom = await light();
   win.webContents.on("paint", painted);
   const startBefore = snapshotCpu();
   await sleep(5_000);
   const startCpu = diffCpu(startBefore, snapshotCpu());
   const startPaints = paints;
+  const shownLightMs = await light() - shownFrom;
   win.emit("hide");
   await sleep(400);
   const rested = await light();
   await sleep(2_000);
-  const start = { seconds: 5, framesPerSec: startPaints / 5, cpuByType: startCpu.byType, hiddenLightMs: await light() - rested, light: rested };
+  const start = { seconds: 5, framesPerSec: startPaints / 5, cpuByType: startCpu.byType, reduced, shownLightMs, hiddenLightMs: await light() - rested, light: rested };
   win.webContents.removeListener("paint", painted);
   win.emit("show");
   await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: false })`);
