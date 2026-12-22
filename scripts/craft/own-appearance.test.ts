@@ -14,8 +14,9 @@ function stand() {
     call: async (_: "execute", args: unknown[]) => { asked.push(args); if (editor.refuse-- > 0) throw new Error("not now"); },
     is(status: string) { editor.status = status; for (const fn of listeners) fn(); },
   };
-  const doc = Object.assign(new EventTarget(), { hidden: false });
-  return { editor, doc, follow: (id: string) => followAppearance(id, editor, doc as unknown as Document, 2) };
+  const scheme = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { hidden: false, defaultView: { matchMedia: () => scheme } });
+  return { editor, doc, scheme, follow: (id: string) => followAppearance(id, editor, doc as unknown as Document, 2, 2) };
 }
 
 test("an editor takes MOSS's appearance once it is ready, and each change while it is open", async () => {
@@ -37,14 +38,21 @@ test("an editor takes MOSS's appearance once it is ready, and each change while 
   expect(editor.asked).toHaveLength(2);
 });
 
-test("Slides is asked twice: the first time its new colours go to the style it is leaving", async () => {
-  const { editor, follow } = stand();
+test("Slides is asked again once the browser's own light or dark has changed too", async () => {
+  const { editor, scheme, follow } = stand();
   const f = follow("deckcraft");
-  f.set("dark");
+  f.set("light");
   editor.is("ready");
   await settle();
-  expect(editor.asked).toEqual([["view.dark", { on: true }], ["view.dark", { on: true }]]);
+  f.set("dark");
+  await settle();
+  scheme.dispatchEvent(new Event("change"));
+  await settle();
+  expect(editor.asked).toEqual([["view.dark", { on: false }], ["view.dark", { on: true }], ["view.dark", { on: true }]]);
   f.stop();
+  scheme.dispatchEvent(new Event("change"));
+  await settle();
+  expect(editor.asked).toHaveLength(3);
 });
 
 test("an editor that can't take it is asked again, and one that started again too", async () => {

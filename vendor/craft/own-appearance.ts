@@ -12,17 +12,10 @@ const COMMAND: Record<string, (dark: boolean) => [command: string, params: objec
 /** The command that gives the editor `mode`; none for an editor that is told MOSS's theme. */
 export const ownAppearance = (id: string, mode: Appearance) => COMMAND[id]?.(mode === "dark");
 
-/** Slides writes its new colours to the style that is current and changes styles only with the next frame, where the one
- *  it wrote at its start waits: asked once it goes on drawing the old appearance, asked again it writes the right one. */
-const TWICE = new Set(["deckcraft"]);
-
-/** Gives the editor `mode` by its own command. */
-export async function giveAppearance(id: string, editor: Pick<Dressed, "call">, mode: Appearance): Promise<void> {
-  const command = ownAppearance(id, mode);
-  if (command === undefined) return;
-  await editor.call("execute", command);
-  if (TWICE.has(id)) await editor.call("execute", command);
-}
+/** Slides keeps a style for the browser's light and one for its dark, and its command writes only the one in use. The
+ *  browser changes a moment after MOSS's own word does, so Slides is asked again once it has. */
+const BY_SCHEME = new Set(["deckcraft"]);
+const AFTER_SCHEME_MS = 300;
 
 /** What this needs of a panel's editor. */
 export interface Dressed {
@@ -36,7 +29,7 @@ const TRIES = 8;
 
 /** Keeps an editor in MOSS's appearance. An editor that can't take it now (hidden, or between documents) is asked again, a
  *  few times, and again when the panel shows. */
-export function followAppearance(id: string, editor: Dressed, doc: Document = document, retryMs = RETRY_MS): { set(mode: Appearance): void; stop(): void } {
+export function followAppearance(id: string, editor: Dressed, doc: Document = document, retryMs = RETRY_MS, afterMs = AFTER_SCHEME_MS): { set(mode: Appearance): void; stop(): void } {
   let want: Appearance | undefined;
   let has: Appearance | undefined;
   let asking = false;
@@ -46,10 +39,11 @@ export function followAppearance(id: string, editor: Dressed, doc: Document = do
   const dress = () => {
     if (over || asking || timer !== undefined || want === undefined || want === has || editor.status !== "ready" || doc.hidden) return;
     const mode = want;
-    if (ownAppearance(id, mode) === undefined || tries >= TRIES) return;
+    const command = ownAppearance(id, mode);
+    if (command === undefined || tries >= TRIES) return;
     asking = true;
     tries += 1;
-    giveAppearance(id, editor, mode).then(() => { has = mode; tries = 0; }, () => {
+    editor.call("execute", command).then(() => { has = mode; tries = 0; }, () => {
       if (!over) timer = setTimeout(() => { timer = undefined; dress(); }, retryMs);
     }).finally(() => { asking = false; dress(); });
   };
@@ -60,8 +54,13 @@ export function followAppearance(id: string, editor: Dressed, doc: Document = do
     dress();
   });
   doc.addEventListener("visibilitychange", shown);
+  const scheme = BY_SCHEME.has(id) ? doc.defaultView?.matchMedia?.("(prefers-color-scheme: dark)") : undefined;
+  let later: ReturnType<typeof setTimeout> | undefined;
+  // After the editor's own listener has heard of it and drawn with it.
+  const changed = () => { clearTimeout(later); later = setTimeout(() => { has = undefined; shown(); }, afterMs); };
+  scheme?.addEventListener("change", changed);
   return {
     set(mode) { want = mode; tries = 0; dress(); },
-    stop() { over = true; off(); clearTimeout(timer); doc.removeEventListener("visibilitychange", shown); },
+    stop() { over = true; off(); clearTimeout(timer); clearTimeout(later); scheme?.removeEventListener("change", changed); doc.removeEventListener("visibilitychange", shown); },
   };
 }

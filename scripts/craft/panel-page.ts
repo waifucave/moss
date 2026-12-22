@@ -1,6 +1,6 @@
 // Browser entry for the CI canvas pictures. Use the same startup, open and
 // import methods as the panel. Only the location of the web build is different.
-import { giveAppearance } from "../../vendor/craft/own-appearance";
+import { ownAppearance } from "../../vendor/craft/own-appearance";
 import { Editor } from "../../plugins/office/client/editor";
 import { appById as office } from "../../plugins/office/shared/apps";
 import { FigEditor, PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
@@ -93,7 +93,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   if (bundled) {
     if (id !== "gridcraft" && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
   } else {
-    await giveAppearance(id, panel, mode);
+    await panel.call("execute", ownAppearance(id, mode)!);
   }
   // An editor in the Quiet style is pictured with the panel's own strip over it.
   if (panel instanceof FigEditor) {
