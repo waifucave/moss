@@ -19,7 +19,7 @@ import { BasicReply } from "./BasicReply";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
-import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -272,7 +272,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
-      {!props.compact && <header className="conversation__head">
+      {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
           <div className="conversation__capsule">
@@ -289,9 +289,9 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
           </button>
         </div>
-      </header>}
+      </UltraThinMaterial>}
       {props.strip}
-      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" data-moss-transcript={props.compact ? undefined : ""} role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
@@ -760,7 +760,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           ))}
         </div>
       ) : null}
-      <div className="composer__box">
+      <UltraThinMaterial surface="composer" className="composer__box">
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
@@ -794,7 +794,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
         </button>
         )}
-      </div>
+      </UltraThinMaterial>
     </div>
   );
 }

@@ -13,12 +13,13 @@
 //   * where the page reads the bar's own style (`getComputedStyle(el, "::-webkit-scrollbar")`) as the thin width on every bar it
 //     measured, every element that may scroll but does not yet overflow reads the same, or the row names it (a list that grows later).
 // Then the window is pictured light, and dark after a live switch (MOSS Code's own appearance; MOSS follows the scheme), with the
-// conversation scrolled to its middle: the thumb and the track are sampled in each picture (the thumb neutral, darker than its track
+// transcript scrolled to its middle without a bar. A long draft keeps a real, visible scrollbar in the window. The thumb and
+// the track are sampled in each picture where the bar is long enough (the thumb neutral, darker than its track
 // in light and lighter in dark: a thumb that kept the light colours after the switch fails), and under the pointer. Each picture is
 // printed into the job's log as a PNG (`@@BEGIN scroll-bars <name> <bytes> <sha256>`, `@@D` lines, `@@END`), so it is read through
 // the API, and kept with the run's renders.
 //
-// On macOS the system's own overlay bars stay: the row checks that no document carries the mark, and nothing else.
+// On macOS keep the system's overlay bars elsewhere. Check both long transcripts and the absence of the thin mark.
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -330,10 +331,11 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
   try {
     await setScheme("light");
     const { reads, skipped } = await readApp(cdp);
-    // The conversation must show a thin bar (it is made longer than the window); a Settings page that fits is read all the same.
+    // The overflowing draft keeps the thin-bar requirement in both apps. The
+    // transcript alongside it must be scrollable without showing any bar.
     const verdict = judge(`${app === "code" ? "MOSS Code" : "MOSS"} (${name})`, reads, process.platform, name === "conversation");
     if (skipped.size > 0) console.error(`acceptance: scroll bars: ${name}: not the apps' own, not read: ${[...skipped].map(([k, n]) => `${k} ${n}`).join(", ")}`);
-    // The bar sampled: the tallest thin vertical one the window's page shows (the conversation's, Settings').
+    // Sample the tallest visible thin bar, e.g. the sidebar, draft or Settings.
     const rootAt = publicUrl((await cdp.documents()).find((d) => d.session === rootSession)?.url ?? "");
     const rootUrl = reads.find((r) => publicUrl(r.url) === rootAt)?.url ?? "";
     const offsets = frameOffsets(reads, rootUrl);
@@ -349,6 +351,11 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     if (app === "moss" && name === "settings" && !target) problems.push("MOSS Settings: no visible provider-list thumb to sample");
     for (const scheme of ["light", "dark"] as const) {
       if (scheme === "dark") await setScheme("dark");
+      if (name === "conversation") {
+        const transcript = await inDocs<string>(cdp, MIDDLE_JS(app === "code" ? ".cl-conv__viewport" : "main.conversation > .messages"));
+        if (!transcript?.value.startsWith("scrolls")) problems.push(`${scheme} transcript: ${transcript?.value ?? "missing"}`);
+        else samples.push(`${scheme} transcript ${transcript.value}, no scrollbar or gutter`);
+      }
       const shot = await shoot(s, app, rootSession);
       if (typeof shot === "string") { samples.push(`${scheme}: no picture (${shot})`); continue; }
       const { png, scale } = shot;
@@ -419,16 +426,79 @@ async function press(s: ScrollBarsCtx, cdp: Cdp, what: string, selector: string,
   await sleep(400);
 }
 
-/** The scroller in a window's documents that holds `selector`, scrolled to its middle: whether it overflows. */
+/** Read the transcript itself. A scrolling ancestor can't satisfy this check. */
 const MIDDLE_JS = (selector: string) => `(() => {
-  const e = document.querySelector(${JSON.stringify(selector)});
-  if (!e) return null;
-  let p = e;
-  while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
-  if (!p) return "fits";
-  p.scrollTop = Math.round((p.scrollHeight - p.clientHeight) / 2);
+  const p = document.querySelector(${JSON.stringify(selector)});
+  if (!p || !p.clientHeight) return null;
+  const css = getComputedStyle(p);
+  if (!/auto|scroll/.test(css.overflowY) || p.scrollHeight <= p.clientHeight + 1) return "does not scroll";
+  if (css.scrollbarWidth !== "none" || p.offsetWidth !== p.clientWidth) return "shows a scrollbar or reserves space for one";
+  const middle = Math.round((p.scrollHeight - p.clientHeight) / 2);
+  p.scrollTop = 0;
+  if (p.scrollTop > 1) return "cannot reach the top";
+  p.scrollTop = middle;
+  if (Math.abs(p.scrollTop - middle) > 1) return "cannot reach the middle";
   return "scrolls " + p.scrollHeight + " in " + p.clientHeight;
 })()`;
+
+/** Keep checking the app's thin bars next to a barless transcript. Type an
+ * overflowing draft in this run's window and clear it before visiting Settings. */
+async function conversationState(s: ScrollBarsCtx, app: "code" | "moss"): Promise<StateResult> {
+  const cdp = s[app].cdp;
+  const select = `(() => {
+    const field = document.querySelector('[data-moss-material="composer"] textarea');
+    if (!field?.clientHeight) return false;
+    field.focus({ preventScroll: true });
+    field.select();
+    return document.activeElement === field;
+  })()`;
+  const editor = await inDocs<boolean>(cdp, select);
+  if (!editor) return s.x.fail(`${app}: no draft field for the thin bar check`);
+  try {
+    await cdp.send("Input.insertText", { text: Array.from({ length: 36 }, (_, i) => "Line " + (i + 1)).join("\n") }, editor.session);
+    await s.x.until(`${app}'s draft to overflow`, 10_000, async () => {
+      const ok = await cdp.evaluate(editor.session, `(() => {
+        const field = document.querySelector('[data-moss-material="composer"] textarea');
+        return field.scrollHeight > field.clientHeight && field.offsetWidth - field.clientWidth === ${THIN_BAR_PX};
+      })()`);
+      return ok ? true : undefined;
+    });
+    return await state(s, app, "conversation");
+  } finally {
+    if (await cdp.evaluate(editor.session, select)) await cdp.send("Input.insertText", { text: "" }, editor.session);
+  }
+}
+
+async function showTranscript(s: ScrollBarsCtx, app: "code" | "moss"): Promise<string> {
+  const cdp = s[app].cdp;
+  if (app === "code") {
+    // A long conversation in the setup row's own session, shown in the window.
+    const sessions = (await s.c.request<{ sessions: { id: string; kind?: string; root?: string }[] }>("session.list", { kinds: ["coding"] })).sessions;
+    const long = sessions.find((v) => (v.root ?? "").endsWith("/setup-work")) ?? sessions.find((v) => v.kind === "coding");
+    if (long === undefined) s.x.fail("session.list lists no coding session");
+    for (let i = 1; i <= 8; i++) await turn(s, long!.id, lines(i));
+    const row = await s.x.until("the long session's row in the sidebar", 30_000, async () => {
+      for (const d of await cdp.documents()) {
+        if (!OWN_DOCUMENT.test(d.url)) continue;
+        const c = await cdp.sessionRowCenter(d.session, long!.id).catch(() => undefined);
+        if (c !== undefined) return { session: d.session, c };
+      }
+      return undefined;
+    }, 500);
+    await cdp.click(row.session, row.c.x, row.c.y);
+  } else {
+    const own = (await s.c.request<{ bots: { id: string; mainSession: string }[] }>("bot.records", {})).bots.find((b) => b.id === "alpha")?.mainSession;
+    if (own === undefined) s.x.fail("bot.records lists no default bot (alpha)");
+    for (let i = 1; i <= 8; i++) await turn(s, own!, lines(i));
+    await s.moss.eval("(window.__mossTest.go({ bot: 'alpha', guide: false }), true)");
+    await s.moss.waitFor("MOSS's conversation shown", `document.querySelector('main.conversation')?.getAttribute('aria-label') === "MOSS's conversation"`);
+  }
+  const read = MIDDLE_JS(app === "code" ? ".cl-conv__viewport" : "main.conversation > .messages");
+  return s.x.until(`${app}'s long transcript to scroll without a bar`, 60_000, async () => {
+    const v = await inDocs<string>(cdp, read);
+    return v?.value.startsWith("scrolls") ? v.value : undefined;
+  }, 500).catch(async () => s.x.fail(`${app} transcript: ${(await inDocs<string>(cdp, read))?.value ?? "missing"}`));
+}
 
 async function codeRow(s: ScrollBarsCtx): Promise<StateResult[]> {
   const cdp = s.code.cdp;
@@ -441,27 +511,10 @@ async function codeRow(s: ScrollBarsCtx): Promise<StateResult[]> {
     for (let i = 0; i < 6; i++) await s.c.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}` }, 60_000);
   }
   console.error(`acceptance: scroll bars: twelve coding sessions started in ${Math.round((Date.now() - t0) / 1000)} s`);
-  // A long conversation in the setup row's own session, shown in the window.
-  const sessions = (await s.c.request<{ sessions: { id: string; kind?: string; root?: string }[] }>("session.list", { kinds: ["coding"] })).sessions;
-  const long = sessions.find((v) => (v.root ?? "").endsWith("/setup-work")) ?? sessions.find((v) => v.kind === "coding");
-  if (long === undefined) s.x.fail("session.list lists no coding session");
-  for (let i = 1; i <= 8; i++) await turn(s, long!.id, lines(i));
-  const row = await s.x.until("the long session's row in the sidebar", 30_000, async () => {
-    for (const d of await cdp.documents()) {
-      if (!OWN_DOCUMENT.test(d.url)) continue;
-      const c = await cdp.sessionRowCenter(d.session, long!.id).catch(() => undefined);
-      if (c !== undefined) return { session: d.session, c };
-    }
-    return undefined;
-  }, 500);
-  await cdp.click(row.session, row.c.x, row.c.y);
-  const conv = await s.x.until("the long conversation drawn, longer than the window", 60_000, async () => {
-    const v = await inDocs<string>(cdp, MIDDLE_JS(".cl-conv__viewport"));
-    return v !== undefined && v.value.startsWith("scrolls") ? v.value : undefined;
-  }, 500).catch(async () => s.x.fail(`the conversation never grew past the window (${(await inDocs<string>(cdp, MIDDLE_JS(".cl-conv__viewport")))?.value ?? "no conversation"})`));
+  const conv = await showTranscript(s, "code");
   const side = (await inDocs<string>(cdp, `(() => { const e = document.querySelector(".cl-sidebar .cl-sidebar__agent"); if (!e) return null; let p = e; while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; return p ? "scrolls " + p.scrollHeight + " in " + p.clientHeight : "fits"; })()`))?.value ?? "no sidebar";
   console.error(`acceptance: scroll bars: MOSS Code's conversation ${conv}; its sidebar ${side}`);
-  const out = [await state(s, "code", "conversation")];
+  const out = [await conversationState(s, "code")];
   // A long Settings section.
   await press(s, cdp, "MOSS Code's Settings button", "button[aria-label=Settings]");
   await s.x.until("MOSS Code's Settings", 20_000, async () => (await inDocs<boolean>(cdp, "document.querySelector('button.cl-settings__section') !== null"))?.value, 300);
@@ -480,17 +533,9 @@ async function codeRow(s: ScrollBarsCtx): Promise<StateResult[]> {
 }
 
 async function mossRow(s: ScrollBarsCtx): Promise<StateResult[]> {
-  const own = (await s.c.request<{ bots: { id: string; mainSession: string }[] }>("bot.records", {})).bots.find((b) => b.id === "alpha")?.mainSession;
-  if (own === undefined) s.x.fail("bot.records lists no default bot (alpha)");
-  for (let i = 1; i <= 8; i++) await turn(s, own!, lines(i));
-  await s.moss.eval("(window.__mossTest.go({ bot: 'alpha', guide: false }), true)");
-  await s.moss.waitFor("MOSS's conversation shown", `document.querySelector('main.conversation')?.getAttribute('aria-label') === "MOSS's conversation"`);
-  const conv = await s.x.until("MOSS's long conversation drawn, longer than the window", 60_000, async () => {
-    const v = await s.moss.eval<string | null>(`(() => { const all = [...document.querySelectorAll('main.conversation *')].filter((p) => p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)); if (all.length === 0) return null; const p = all.sort((a, b) => b.clientHeight - a.clientHeight)[0]; p.scrollTop = Math.round((p.scrollHeight - p.clientHeight) / 2); return "scrolls " + p.scrollHeight + " in " + p.clientHeight; })()`).catch(() => null);
-    return v ?? undefined;
-  }, 500).catch(() => "never longer than the window");
+  const conv = await showTranscript(s, "moss");
   console.error(`acceptance: scroll bars: MOSS's conversation ${conv}`);
-  const out = [await state(s, "moss", "conversation")];
+  const out = [await conversationState(s, "moss")];
   await s.moss.eval("(window.__mossTest.go({ page: 'settings', section: 'keys' }), true)");
   await s.moss.click("[data-app-settings] [data-keys-add-open]");
   await s.moss.waitFor("MOSS's provider list", "!!document.querySelector('[data-app-settings] [data-keys-add]')");
@@ -506,7 +551,9 @@ async function mossRow(s: ScrollBarsCtx): Promise<StateResult[]> {
 
 export async function scrollBarsRow(s: ScrollBarsCtx): Promise<string> {
   if (process.platform === "darwin") {
-    // macOS: the system's own bars stay. No page of either app carries the mark.
+    // Exercise both scrollports on macOS too. Other views keep system bars.
+    const code = await showTranscript(s, "code");
+    const moss = await showTranscript(s, "moss");
     const found: string[] = [];
     let docs = 0;
     for (const [app, cdp] of [["MOSS Code", s.code.cdp], ["MOSS", s.moss.cdp]] as const) {
@@ -517,7 +564,7 @@ export async function scrollBarsRow(s: ScrollBarsCtx): Promise<string> {
     }
     if (docs === 0) s.x.fail("no document of either app answered");
     if (found.length > 0) s.x.fail(found.join("; "));
-    return `macOS: none of the ${docs} documents of MOSS Code and MOSS carries the thin bars' mark: the system's own bars stay`;
+    return `macOS: ${docs} documents without the thin bars' mark. No transcript bar or gutter. MOSS Code ${code}, MOSS ${moss}`;
   }
   const results = [...await codeRow(s), ...await mossRow(s)];
   const problems = results.flatMap((r) => [...r.verdict.problems, ...r.problems]);

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { captureCrossing, checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
 import { ownsPosition } from "./shard.mjs";
 
 const baseline = `
@@ -14,6 +15,7 @@ const baseline = `
   .conversation[data-floating] > .messages { padding-inline: 22px }
   .conversation[data-floating] > .composer { max-width: none }
   .conversation .composer__box { background:var(--surface) !important; backdrop-filter:none !important }
+  .cl-title-tone { display: none !important }
   .conversation__head, .cl-window__bar { background:var(--bar-tint,var(--moss-plugin-moss-bar-tint)) !important;
     box-shadow:none !important; backdrop-filter:blur(24px) saturate(1.6) !important }
 `;
@@ -118,13 +120,36 @@ export async function chromePictures(browser, site, out, shard) {
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForTimeout(300);
     await log.evaluate(el => { el.scrollTop = 850; });
+    // Scroll at the former gutter with real wheel events in both directions.
+    // A clipped, disabled or merely transparent scrollbar must fail here.
+    const pane = await log.boundingBox();
+    await page.mouse.move(pane.x + pane.width - 6, pane.y + pane.height / 2);
+    const positions = [];
+    for (const delta of [120, -120]) {
+      const start = await log.evaluate(el => el.scrollTop);
+      await page.mouse.wheel(0, delta);
+      await page.waitForFunction(({ start, delta }) => {
+        const el = document.querySelector(".messages, .cl-conv__viewport");
+        return (el.scrollTop - start) / delta > .9;
+      }, { start, delta });
+      positions.push(await log.evaluate(el => {
+        const style = getComputedStyle(el);
+        if (style.scrollbarWidth !== "none" || el.offsetWidth !== el.clientWidth || style.overflowY !== "auto") {
+          throw new Error("Expected a scrolling transcript without a scrollbar or reserved gutter");
+        }
+        return el.scrollTop;
+      }));
+    }
+    await page.mouse.move(1, 1);
+    console.log(`CHROME_WHEEL ${name} 850 -> ${positions.join(" -> ")} no scrollbar or gutter`);
     mkdirSync(join(out, theme), { recursive: true });
-    const capture = async file => {
-      const png = await page.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
-      console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
-      const data = png.toString("base64");
+    const capture = async (file, source = page, clip) => {
+      const bytes = Buffer.isBuffer(source) ? source : await source.screenshot({ path: join(out, theme, file), clip, animations: "disabled", caret: "hide" });
+      console.log(`@@BEGIN chrome ${theme}_${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+      const data = bytes.toString("base64");
       for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
       console.log(`@@END chrome ${theme}_${file}`);
+      return bytes;
     };
     if (app === "bot") {
       await log.evaluate(el => { el.scrollTop = 0; });
@@ -181,12 +206,13 @@ export async function chromePictures(browser, site, out, shard) {
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
       const bubble = rect(document.querySelector("[data-crossing]"));
-      const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
+      const edge = document.querySelector(".cl-conversation-edge");
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
-      if (document.querySelector(".cl-conversation-edge").offsetHeight <= 36 || !edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
-      return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
-        under: rect(log).bottom - rect(input).bottom };
+      if (!getComputedStyle(edge, "::after").backdropFilter.includes("blur") || getComputedStyle(edge).backgroundImage !== "none") {
+        throw new Error("Expected a blurred transcript edge");
+      }
+      return { input: rect(input).width, top: rect(top).bottom - rect(log).top, under: rect(log).bottom - rect(edge).bottom };
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
@@ -231,12 +257,28 @@ export async function chromePictures(browser, site, out, shard) {
       return (!capsule || (getComputedStyle(capsule).backdropFilter === "none" &&
           getComputedStyle(header.parentElement, "::after").backdropFilter === "none")) &&
         getComputedStyle(header).backdropFilter === "none" &&
+        getComputedStyle(header.previousElementSibling).display === "none" &&
         getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null).backdropFilter === "none" &&
         document.querySelector(".cl-conversation-edge").offsetHeight === 0;
     });
     if (!solid) throw new Error(`${name}: increased contrast still has a backdrop`);
-    if (errors.length) throw new Error(`${name}: ${errors.join(", ")}`);
+    await page.emulateMedia({ colorScheme: theme, contrast: "no-preference" });
+    // The solid layout reserves less room under the log. Return to its end before measuring rest.
+    await page.waitForTimeout(100);
+    await log.evaluate(el => { el.scrollTop = 0; });
+    await page.waitForTimeout(100);
+    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    for (const check of [
+      () => checkRest(page, name),
+      () => captureCrossing(page, app, capture),
+      () => compareMaterials(browser, page, app, theme, capture),
+      () => scrollFilm(browser, site, out, app, theme, capture),
+    ]) {
+      // Keep every piece of evidence even if one of the comparisons fails.
+      try { await check(); } catch (error) { errors.push(error.stack ?? String(error)); }
+    }
     await page.close();
+    if (errors.length) throw new Error(`${name}: ${errors.join(", ")}`);
   }
   await session.detach();
 }

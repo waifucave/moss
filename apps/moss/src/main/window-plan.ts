@@ -1,8 +1,9 @@
 // Match MOSS Code's native sidebar. A colour alone is not a desktop backdrop.
 import type { BrowserWindowConstructorOptions } from "electron";
+import { windowBackdrops } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
 export type Material = "vibrancy" | "acrylic" | "none";
-export const CLEAR_BACKING = "#00000000";
+export const CLEAR_BACKING = windowBackdrops.vibrancy.backgroundColor;
 
 export function materialOf(input: { platform: NodeJS.Platform; headless: boolean; offscreen: boolean; release?: string; glass?: boolean }): Material {
   if (input.glass === true) return "vibrancy";
@@ -14,7 +15,5 @@ export function materialOf(input: { platform: NodeJS.Platform; headless: boolean
 }
 
 export function materialOptions(material: Material, solid: string): Pick<BrowserWindowConstructorOptions, "backgroundColor" | "vibrancy" | "visualEffectState" | "backgroundMaterial"> {
-  if (material === "vibrancy") return { backgroundColor: CLEAR_BACKING, vibrancy: "sidebar", visualEffectState: "followWindow" };
-  if (material === "acrylic") return { backgroundColor: CLEAR_BACKING, backgroundMaterial: "acrylic" };
-  return { backgroundColor: solid };
+  return material === "none" ? { backgroundColor: solid } : { ...windowBackdrops[material] };
 }

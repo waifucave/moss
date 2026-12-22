@@ -28,6 +28,7 @@
 
 /* The box: attachments, then the row of + / text / microphone / send. */
 .cl-composer__box {
+  --cl-solid: var(--moss-composer-background);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -43,11 +44,11 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: max(0px, var(--moss-composer-radius) - 1px);
   z-index: -1;
   pointer-events: none;
-  background: color-mix(in srgb, var(--moss-composer-background) var(--cl-control-cover, 100%), transparent);
-  backdrop-filter: var(--cl-control-blur, none);
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter);
   will-change: var(--cl-control-layer, auto);
 }
 
@@ -157,6 +158,12 @@
   gap: var(--moss-space-s);
   min-height: 40px;
   padding: 0 var(--moss-space-s) 2px;
+}
+
+/* Keep the permission and model labels above the transcript's soft edge. */
+.cl-composer__under:not([data-inside]) {
+  position: relative;
+  z-index: 1;
 }
 
 .cl-composer__spacer {

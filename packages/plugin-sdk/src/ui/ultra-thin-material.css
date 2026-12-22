@@ -1,0 +1,145 @@
+/* One material for the window and plugin layers. A surface supplies its
+   theme colours locally, so an editor can use a different theme from its tab.
+   Only the paint samples the backdrop. Never filter the text or the log. */
+/* Defaults for a plugin using the component directly. Host rules can
+   supply their own palette, dock the control or move paint to ::before. */
+:where([data-moss-material]) {
+  --cl-solid: var(--moss-color-surface, Canvas);
+  --cl-radius: 26px;
+  --cl-tint: color-mix(in srgb, var(--cl-solid) 90%, transparent);
+}
+:where([data-moss-material]:not([data-material-underlay])) {
+  background: var(--cl-material-fill);
+  backdrop-filter: var(--cl-material-filter, none);
+}
+
+[data-moss-material="sidebar"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--cl-solid);
+}
+[data-translucent] [data-moss-material="sidebar"] {
+  /* AppKit / acrylic has already blurred and toned the desktop. */
+  --cl-side-tone: color-mix(in srgb, var(--cl-solid) 94%, var(--cl-tint));
+  --cl-material-fill: color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent);
+}
+
+/* A blur near a window boundary can sample transparent pixels. Soften
+   the transcript first. Restore colour only after diffusion, so a sharp
+   original edge can't show through the coloured glass. */
+.cl-title-tone {
+  display: var(--cl-title-tone-display, none);
+  pointer-events: none;
+  position: absolute;
+  inset: var(--cl-title-inset, 0) var(--cl-title-inset, 0) auto;
+  height: var(--cl-title-height);
+  border-radius: var(--cl-title-radius, 0);
+  z-index: var(--cl-title-layer, 1);
+  --cl-bar-tone: brightness(1.67);
+  backdrop-filter: contrast(.07) var(--cl-bar-tone);
+}
+
+[data-moss-material="bar"] {
+  --cl-material-filter: blur(var(--cl-bar-softness, var(--cl-radius))) saturate(var(--cl-bar-colour, 9));
+  --cl-material-fill: var(--cl-title-fill, var(--cl-tint));
+  --cl-material-shadow: 0 2px var(--cl-bar-edge, 9px) color-mix(in srgb, var(--cl-solid) 68%, transparent);
+}
+
+/* A conversation with its own header reserves the top of the log until
+   it scrolls. A moving portrait needn't resample a wide blur of that gap. */
+[data-title-clear] > [data-moss-material="bar"] { --cl-bar-softness: 4px; }
+
+@media (prefers-color-scheme: dark) {
+  /* Mirror the lift about white so the dark surface stays dark. */
+  .cl-title-tone { --cl-bar-tone: invert(1) brightness(1.555) invert(1); }
+}
+
+/* The same switch that lets the transcript run under the dock. A compact
+   editor, a pending card or a separate plugin row keeps its solid surface. */
+[data-moss-material="composer"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--cl-solid);
+}
+/* With no edge (a card, a separate row) the field keeps the live
+   material's neutral lift over an empty conversation. */
+:where([data-dock-clear]) [data-moss-material="composer"] {
+  --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray);
+}
+/* Only the transcript hides its indicator. The draft, sidebar, menus
+   and Settings retain the host's scrollbar style. */
+[data-moss-transcript] { scrollbar-width: none; }
+
+.cl-conversation-edge { display: none; }
+.cl-conversation-edge:has(+ [data-dock-clear]) { visibility: hidden; }
+@container style(--cl-edge-display: block) {
+  /* Leave the last line entirely above the fade at rest. */
+  [data-moss-transcript] {
+    --cl-scroll-space: max(0px, var(--cl-scroll-fade) - var(--cl-edge-top, 0px));
+  }
+
+  /* One soft scroll edge behind the floating input. It measures from
+     the field, including when a draft grows or a menu opens above it.
+     Its margins cancel its height, so the log still fills the pane. */
+  .cl-conversation-edge {
+    --cl-edge-start: calc(var(--cl-edge-top, 0px) - var(--cl-scroll-fade));
+    --cl-edge-lip: calc(var(--cl-input-bottom, 0px) - var(--cl-edge-start));
+    display: block;
+    pointer-events: none;
+    position: relative;
+    flex: none;
+    align-self: stretch;
+    z-index: 0;
+    height: calc(var(--cl-underlap) - var(--cl-edge-start));
+    margin-block: var(--cl-edge-start) calc(0px - var(--cl-underlap));
+  }
+
+  /* A single masked large blur leaves a sharp ghost of each letter.
+     Diffuse fine strokes first, then larger shapes. Keep both samples
+     on sibling paint layers so each can see the scrolling content. */
+  .cl-conversation-edge::before, .cl-conversation-edge::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .cl-conversation-edge::before {
+    height: calc(var(--cl-scroll-fade) + 32px);
+    backdrop-filter: blur(2.5px);
+    mask-image: linear-gradient(transparent, rgb(0 0 0 / 32%) 14px,
+      rgb(0 0 0 / 72%) 26px, black 38px, black calc(100% - 20px), transparent);
+  }
+  .cl-conversation-edge::after {
+    backdrop-filter: blur(16px);
+    mask-image: linear-gradient(transparent 12px, rgb(0 0 0 / 16%) 22px,
+      rgb(0 0 0 / 64%) 34px, black var(--cl-scroll-fade));
+    /* Dissolve into the conversation's own background. The log is gone by
+       the input's lower edge: nothing spills out under the field, and no
+       side or bottom of this layer is ever visible. */
+    background: linear-gradient(
+      transparent,
+      color-mix(in srgb, var(--cl-glass-plane) 14%, transparent) calc(var(--cl-scroll-fade) * .5),
+      color-mix(in srgb, var(--cl-glass-plane) 42%, transparent) var(--cl-scroll-fade),
+      color-mix(in srgb, var(--cl-glass-plane) 72%, transparent) calc(var(--cl-scroll-fade) + 18px),
+      color-mix(in srgb, var(--cl-glass-plane) 94%, transparent) calc(var(--cl-scroll-fade) + 34px),
+      var(--cl-glass-plane) calc(var(--cl-scroll-fade) + 44px)
+    );
+  }
+  /* One neutral lift over the page, the same weight as the title. The fill
+     alone sets the tone, so the field looks the same at rest, when there
+     is nothing behind it to sample, as while text passes under it. */
+  [data-moss-material="composer"] {
+    --cl-lift: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 94.5%, gray);
+    --cl-material-filter: blur(var(--cl-input-softness, 22px)) saturate(var(--cl-input-colour, 1.35));
+    --cl-material-fill: color-mix(in srgb, var(--cl-lift) var(--cl-control-weight, 60%), transparent);
+  }
+  [data-dock-clear] [data-moss-material="composer"] { --cl-material-filter: none; }
+}
+
+/* Resolve the fallback at the surface, before its paint is inherited by a
+   pseudo-element. No animation or script is needed on preference changes. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cl-title-tone { display: none; }
+  [data-moss-material], [data-translucent] [data-moss-material="sidebar"] {
+    --cl-material-fill: var(--cl-solid);
+    --cl-material-filter: none;
+    --cl-material-shadow: none;
+  }
+}

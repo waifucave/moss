@@ -3,6 +3,7 @@
 // and the surface windows (the island, the pill: `app.surface` entries with `window`). Pure: the options are data,
 // unit-tested; index.ts creates the windows.
 import type { BrowserWindowConstructorOptions } from "electron";
+import { windowBackdrops } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Material } from "./ui/runtime";
 
 export interface WindowPlan {
@@ -84,9 +85,7 @@ export function mainWindowPlan(input: {
         ...base,
         titleBarStyle: "hiddenInset",
         trafficLightPosition: { x: 16, y: 15 },
-        vibrancy: "sidebar",
-        visualEffectState: "followWindow",
-        backgroundColor: "#00000000",
+        ...windowBackdrops.vibrancy,
       },
     };
   }
@@ -98,7 +97,7 @@ export function mainWindowPlan(input: {
         ...base,
         titleBarStyle: "hidden",
         titleBarOverlay: input.acrylic ? overlay : { ...overlay, color: input.solid },
-        ...(input.acrylic ? { backgroundMaterial: "acrylic" as const, backgroundColor: "#00000000" } : { backgroundColor: input.solid }),
+        ...(input.acrylic ? windowBackdrops.acrylic : { backgroundColor: input.solid }),
       },
     };
   }
