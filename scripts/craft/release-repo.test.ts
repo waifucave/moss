@@ -2,8 +2,8 @@
 // toolchain, the same steps by name with the same commands and actions. A change to one without the other fails here.
 // Nothing here fetches or builds.
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { MOVED, SAME_PATHS } from "./export-release-repo";
 import { ROOT } from "./prepare";
 
@@ -51,4 +51,16 @@ describe("the release workflow builds as craft-build does", () => {
   test("everything the release repository carries is in this repository", () => {
     for (const p of [...SAME_PATHS, ...Object.keys(MOVED)]) expect(existsSync(join(ROOT, p))).toBe(true);
   });
+});
+
+test("what an exported script imports or puts in an editor is exported with it", () => {
+  const root = join(import.meta.dir, "../..");
+  const carried = new Set<string>(SAME_PATHS);
+  for (const path of SAME_PATHS.filter((p) => p.endsWith(".ts"))) {
+    for (const [, from] of readFileSync(join(root, path), "utf8").matchAll(/^import .* from "(\.{1,2}\/[^"]+)";$/gm)) {
+      const at = relative(root, resolve(root, dirname(path), from!));
+      expect([...carried]).toContain(/\.(ts|json)$/.test(at) ? at : `${at}.ts`);
+    }
+  }
+  for (const file of readdirSync(join(root, "vendor/craft/quiet"))) expect([...carried]).toContain(`vendor/craft/quiet/${file}`);
 });

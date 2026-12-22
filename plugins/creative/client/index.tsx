@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MossIcon, useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
-import { editorTheme } from "../../../vendor/craft/host-theme";
+import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
+import quietEditors from "../../../vendor/craft/quiet/editors.json";
 import { CreativeToolbar } from "./toolbar";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
@@ -50,9 +51,11 @@ export function CreativePanel({ app, documentId, usedLast, session, editor }: { 
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
+  // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it.
+  const quiet = quietEditors.includes(app.id);
   return (
     <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? <Header app={app} view={view} ctl={ctl} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {!started ? <DownloadCard app={app} view={view} ctl={ctl} /> : quiet ? null : <Header app={app} view={view} ctl={ctl} />}
       {view.sheet !== undefined ? (
         <div className="creative__sheet" role="dialog" aria-label="Save as…" data-creative-sheet="">
           <p>{view.sheet.text}</p>
@@ -62,7 +65,10 @@ export function CreativePanel({ app, documentId, usedLast, session, editor }: { 
       ) : null}
       {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">Starting {app.title}… {app.id === "vectorcraft" ? "this can take up to a minute the first time." : ""}</p> : null}
       {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{app.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
-      <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+      <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
+        {started && quiet ? <CreativeToolbar app={app} view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
+        <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
+      </div>
     </div>
   );
 }
@@ -96,7 +102,6 @@ function DownloadCard({ app, view, ctl }: { app: CreativeApp; view: PanelView; c
 }
 
 function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: PanelController }) {
-  if (app.id === "figcraft") return <CreativeToolbar app={app} view={view} ctl={ctl} />;
   const ready = view.editor === "ready" && view.busy === undefined && view.sheet === undefined;
   return (
     <header className="creative__bar">

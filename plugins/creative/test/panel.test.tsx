@@ -239,10 +239,65 @@ describe("Design commands", () => {
     } finally { manifest.mockRestore(); }
     await act(async () => { editor.status = "ready"; editor.name = "Board.figcraft"; editor.dirty = true; editor.tell(); await settle(); });
     expect(container.querySelectorAll("header")).toHaveLength(1);
+    const strip = container.querySelector("[data-creative-toolbar]")!;
+    expect(strip.querySelector("[data-quiet-file]")?.textContent).toBe("Board.figcraft");
     expect(container.querySelector("[data-creative-toolbar] .creative__name")?.textContent).toBe("Board.figcraft");
-    expect(container.querySelector("[data-creative-toolbar] [data-creative-dirty]")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save" }).title).toMatch(/^Save \((Cmd|Ctrl)\+S\)$/);
+    expect(strip.querySelector("[data-creative-dirty]")).toBeTruthy();
+    // At rest: the layers, the name, undo, all options and Share, and nothing else.
+    expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Layers", "Board.figcraft", "Undo", "All options", "Share"]);
+    // The file actions are in the name's menu, each with its key.
+    await act(async () => { fireEvent.click(strip.querySelector("[data-quiet-file]")!); await settle(); });
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([expect.stringMatching(/^Open…$/), expect.stringMatching(/^Save(Cmd|Ctrl)\+S$/), "Save as…", "Export…", "Version history", "Save a version…", "Color profile…"]);
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "Escape" }); await settle(); });
+    expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
+    // Redo shows once something was undone.
+    expect(screen.queryByRole("button", { name: "Redo" })).toBeNull();
     for (const name of ["Undo", "Redo"]) await act(async () => { fireEvent.click(screen.getByRole("button", { name })); await settle(); });
     expect(calls).toEqual([["execute", ["edit.undo", {}]], ["execute", ["edit.redo", {}]]]);
+    expect(screen.queryByRole("button", { name: "Redo" })).toBeNull();
+  });
+  test("the strip asks the editor for its cards, Share and version history, and follows what the editor says shows", async () => {
+    const app = appById("figcraft")!;
+    const canvas = document.createElement("canvas");
+    const editor = Object.assign(new StubEditor(app), { canvas });
+    const asked: unknown[] = [];
+    canvas.addEventListener("figcraft:quiet", (e) => asked.push((e as CustomEvent).detail));
+    const a = api(app, { state: "ready", size: app.size, base: "/_x/creative/figcraft/" });
+    const manifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ editor: app.id, version: app.version, boot: "moss-boot.js", glue: "design.js", wasm: "design.wasm" }));
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
+    try { await act(() => settle()); } finally { manifest.mockRestore(); }
+    await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
+    for (const name of ["Layers", "All options"]) await act(async () => { fireEvent.click(screen.getByRole("button", { name })); await settle(); });
+    await act(async () => { fireEvent.click(container.querySelector("[data-quiet-file]")!); await settle(); });
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Version history" })); await settle(); });
+    expect(asked).toEqual(["left", "right", "run:file.versionHistory"]);
+    // Redo follows what the editor can do again: gone once something new was done.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); canvas.setAttribute("data-quiet", '{"ink":"dark","redo":true}'); await settle(); });
+    expect(screen.queryByRole("button", { name: "Redo" })).not.toBeNull();
+    await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","redo":false}'); await settle(); });
+    expect(screen.queryByRole("button", { name: "Redo" })).toBeNull();
+    // While the editor shows a presentation, nothing lies over it.
+    await act(async () => { canvas.setAttribute("data-quiet", '{"away":true}'); await settle(); });
+    expect(container.querySelector<HTMLElement>("[data-creative-toolbar]")?.hidden).toBe(true);
+    await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","redo":false}'); await settle(); });
+    expect(container.querySelector<HTMLElement>("[data-creative-toolbar]")?.hidden).toBe(false);
+    // Share is a card: what stays with the person first, and a link online only where the editor names its server.
+    const share = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Share" })); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
+    expect(await share()).toEqual(["Export as a picture…", "Export as a PDF…", "Save a copy…"]);
+    await share().catch(() => undefined);
+    await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","online":"collab.craftapps.dev"}'); await settle(); });
+    expect((await share()).at(-1)).toBe("Share a link onlineThis uploads the file to collab.craftapps.dev.");
+    expect(asked).toHaveLength(3);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /Share a link online/ })); await settle(); });
+    expect(asked.at(-1)).toBe("share");
+    // After a press up here the keyboard is the editor's again.
+    document.body.appendChild(canvas);
+    canvas.tabIndex = 0;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); await settle(); });
+    expect(document.activeElement).toBe(canvas);
+    expect(screen.getByRole("button", { name: "All options" }).getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { canvas.setAttribute("data-quiet", '{"left":false,"right":true,"ink":"light"}'); await settle(); });
+    expect(screen.getByRole("button", { name: "All options" }).getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector("[data-creative-toolbar]")?.getAttribute("data-ink")).toBe("light");
   });
 });
