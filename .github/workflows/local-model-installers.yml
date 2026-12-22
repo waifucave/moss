@@ -1,0 +1,125 @@
+name: local-model-installers
+
+# The macOS and Windows installers with the local model in them: the agent runtime at `.github/local-model-runtime-ref` laid over the installed one,
+# then the release's own build (unsigned) and its own check of an install, as ci.yml's `installers` job runs them, and the sizes with the model and
+# without it. Goes when the runtime with the engine is pinned: ci.yml's job carries the model from then on.
+#
+# Publishes nothing and pushes nothing, and keeps no artifact.
+on:
+  push:
+    branches: ["lane/ctl-local-model"]
+    paths:
+      - ".github/workflows/local-model-installers.yml"
+      - "scripts/local-model.ts"
+      - "scripts/release/build.ts"
+      - "apps/*/electron-builder.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+
+jobs:
+  runtime:
+    name: pack the runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: moss
+          persist-credentials: false
+      - id: ref
+        run: echo "ref=$(head -n 1 moss/.github/local-model-runtime-ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: waifucave/clover-sdk
+          ref: ${{ steps.ref.outputs.ref }}
+          path: runtime
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.2"
+      - run: sudo npm install -g pnpm@10.33.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: runtime
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun run release:pack && git rev-parse HEAD > dist/packages/commit.txt
+        working-directory: runtime
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime
+          path: runtime/dist/packages
+          retention-days: 3
+
+  installers:
+    name: ${{ matrix.os }}
+    needs: runtime
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: mac, runner: macos-latest }
+          - { os: win, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - if: matrix.os == 'mac'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: runtime
+          path: ${{ runner.temp }}/cand
+      - name: Lay the runtime over the installed packages
+        run: |
+          set -euo pipefail
+          cand="$(cd "$RUNNER_TEMP/cand" && pwd)"
+          echo "runtime commit: $(cat "$cand/commit.txt")"
+          n=0
+          for t in "$cand"/*.tgz; do
+            name="$(tar -xzOf "$t" package/package.json | jq -r .name | tr -d '\r')"
+            for d in $(find node_modules/.bun -maxdepth 4 -path "*/node_modules/$name" -type d); do
+              find "$d" -mindepth 1 -delete
+              tar -xzf "$t" -C "$d" --strip-components=1
+              echo "laid over: $name"; n=$((n + 1))
+            done
+          done
+          [ "$n" -ge 4 ]
+      - name: Build the installers (unsigned), the local model in them
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          df -h . | tail -1
+          bun scripts/release/build.ts --channel latest
+          ls -l apps/desktop/out/dist
+          du -sk apps/desktop/out/dist/*unpacked/resources/local-model apps/desktop/out/dist/mac-arm64/*.app/Contents/Resources/local-model 2>/dev/null || true
+      - name: Every artifact of the table is built, and nothing else
+        run: bun scripts/release/check-artifacts.ts --os ${{ matrix.os }}
+      - name: Install both apps, check them, and remove them
+        run: bun scripts/release/install-check.ts ${{ matrix.os }}
