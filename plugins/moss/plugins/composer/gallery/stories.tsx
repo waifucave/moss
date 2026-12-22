@@ -1,6 +1,7 @@
 // Every composer state the gallery shows.
 import { useState, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
+import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
@@ -75,6 +76,20 @@ const many: ComposerAttachment[] = Array.from({ length: 21 }, (_, i) => ({ id: `
 
 export const stories: Story[] = [
   { id: "composer/empty", title: "Empty", render: () => <Demo /> },
+  {
+    id: "composer/microphone",
+    title: "Nothing typed: the microphone stands where Send stands",
+    notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands in Send's place, and the first word or picture brings Send back.",
+    render: () => (
+      <Demo
+        mic={
+          <button type="button" className="cl-composer__icon-button" aria-label="Hold to talk" title="Hold to talk">
+            <IconMic />
+          </button>
+        }
+      />
+    ),
+  },
   {
     id: "composer/draft",
     title: "A draft over several lines",

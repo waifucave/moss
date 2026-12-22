@@ -209,6 +209,19 @@ export async function chromePictures(browser, site, out, shard) {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
     });
+    if (app === "bot") {
+      // Several lines in MOSS's box: it grows with its text to the same bound as MOSS Code's, then empties again.
+      const type = text => page.evaluate(value => {
+        const el = document.querySelector(".composer__box textarea");
+        Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set.call(el, value);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }, text);
+      await type("Can we keep the notes and photos together?\nA photograph from the same spot every week makes it easy to compare changes,\nand the calendar can show the next watering day.");
+      await page.waitForTimeout(400);
+      await capture("chrome--bot-grown.png");
+      await type("");
+      await page.waitForTimeout(300);
+    }
     await page.emulateMedia({ contrast: "more" });
     await page.waitForTimeout(350);
     const solid = await page.evaluate(() => {

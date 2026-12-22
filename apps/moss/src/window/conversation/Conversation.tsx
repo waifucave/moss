@@ -628,20 +628,38 @@ export function kindOf(name: string): string {
   return ext.toUpperCase();
 }
 
+/** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
+export const COMPOSER_MAX_HEIGHT = 240;
+
 function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
+  const draftBot = useRef(props.bot.id);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The draft is kept per bot in main (the same store the menu-bar panel uses): it outlives a reload of this
+  // window's document, and switching bots puts that bot's own draft in the box, never another's words.
   useEffect(() => {
-    if (!props.compact) return;
+    if (draftBot.current !== props.bot.id) {
+      draftBot.current = props.bot.id;
+      typed.current = false;
+      setText("");
+    }
     let live = true;
-    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current) setText(value); });
+    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current && draftBot.current === props.bot.id) setText(value); });
     return () => { live = false; };
-  }, [props.compact, props.bot.id]);
+  }, [props.bot.id]);
   const edit = (value: string) => {
     typed.current = true;
     setText(value);
-    if (props.compact) bridge().menuAction?.({ bot: props.bot.id, draft: value });
+    bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
+  // Grow with the text, up to COMPOSER_MAX_HEIGHT, then scroll inside the box.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+  }, [text]);
   const [images, setImages] = useState<{ id: string; name: string }[]>([]);
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -667,7 +685,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
     // so the same way, and pressing Send again is a new press.
     const r = await bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
-    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); } else setWhy(r.why);
+    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else setWhy(r.why);
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -698,7 +716,14 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
   };
   const attach = async (): Promise<void> => take(await bridge().pickAttachments());
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.
+    if (e.key === "Escape" && turnLive && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      void stop();
+      return;
+    }
+    // Enter sends; Shift+Enter and Alt+Enter start a new line; an input method's Enter picks a candidate.
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       void send();
     }
@@ -739,7 +764,15 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
-        <textarea autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} aria-label={`Message ${props.bot.name}`} />
+        <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
+          // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
+          const pasted = [...(e.clipboardData?.files ?? [])];
+          if (pasted.length === 0) return;
+          const data = e.clipboardData;
+          const pastedText = typeof data?.getData === "function" ? data.getData("text/plain") : "";
+          if (pastedText.length === 0) e.preventDefault();
+          void bridge().dropAttachments(pasted).then(take);
+        }} aria-label={`Message ${props.bot.name}`} />
         {turnLive ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>

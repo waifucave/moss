@@ -184,6 +184,7 @@ export function Composer(props: ComposerProps) {
     autoFocus,
     renderAction,
     added,
+    mic,
     slash,
     initialMenu,
     controlsInside = false,
@@ -473,10 +474,13 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
+  // The microphone stands in Send's place while there is nothing to send; Send returns with the first word or picture.
   const sendButton =
     running && empty && stopButton
       ? null
-      : action(
+      : mic !== undefined && empty
+        ? mic
+        : action(
           "send",
           <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
             <IconArrowUp />
