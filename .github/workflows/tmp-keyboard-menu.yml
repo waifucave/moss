@@ -26,7 +26,8 @@ jobs:
           ls -d /Applications/Xcode*.app; xcrun simctl list runtimes
           echo "SIM=$(Scripts/pick-sim.sh "iPhone 17")" >> "$GITHUB_ENV"
       - name: Build
-        run: xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme ${{ matrix.app }} -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD|warning: .*Keyboard" | sort -u | cut -c1-400; exit ${PIPESTATUS[0]}
+        run: |
+          xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme ${{ matrix.app }} -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD|warning: .*Keyboard" | sort -u | cut -c1-400; exit ${PIPESTATUS[0]}
       - name: Rows
         run: |
           A=${{ matrix.app }}; MORE=""; [ $A = MOSSCode ] && MORE="-only-testing:MOSSCodeUITests/ComposerShapeUITests -only-testing:MOSSCodeUITests/ComposerCompactUITests"
