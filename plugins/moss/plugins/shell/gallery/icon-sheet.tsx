@@ -245,7 +245,8 @@ function ToolSets() {
 // editor shows which version of its toolbar is installed.
 const kit = families.flatMap(f => f.names);
 function controlNames(names: readonly string[], priority: readonly MossIconName[] = []) {
-  const wanted = new Set([...priority, ...names]);
+  // A control that shows a drawing filled (`star:filled`) is that drawing here.
+  const wanted = new Set([...priority, ...names.map(name => name.replace(/:filled$/, ""))]);
   const all = [...new Set([...priority, ...kit.filter(name => wanted.has(name))])];
   if (all.length !== wanted.size) throw new Error("Missing MOSS panel drawing");
   return all;

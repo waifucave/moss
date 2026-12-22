@@ -208,7 +208,8 @@ export async function buildModelPluginSetSliced(read: ReadModelPlugins, o: Slice
         const until = now() + sliceMs;
         do unit(i++); while (i < n && now() < until);
       });
-      if (i < n) await turn();
+      // After the last slice too: what follows is the next stretch of work, and it gets a turn before it like every other.
+      await turn();
     }
   };
   const { sdk, entries, reserved } = step("slice", () => {
@@ -222,6 +223,7 @@ export async function buildModelPluginSetSliced(read: ReadModelPlugins, o: Slice
     });
     return { sdk, entries, reserved };
   });
+  await turn();
   // `canonicalJson` of the array is "[" + each element's `canonicalJson`, joined by "," + "]".
   const hash = createHash("sha256");
   hash.update("[");
@@ -282,6 +284,7 @@ export async function buildModelPluginSetSliced(read: ReadModelPlugins, o: Slice
     }
     adapters.set(input.entry.provider, { adapterId: adapter.adapterId, pluginId: input.pluginId, ...(input.entry.adapter !== undefined ? { handler: input.entry.adapter } : {}), ...(input.ref !== undefined ? { ref: input.ref } : {}) });
   });
+  if (o.aborted?.() === true) throw new SliceAborted();
   const built = step("finish", (): CatalogFromModelPluginsResult => {
     const served = familiesServedBy(sdk.families, providers, rows);
     const validated = validateCatalog({ schemaVersion: 2 as const, catalogVersion, upstream, providers, models: served.rows, families: served.families });

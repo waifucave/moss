@@ -7,9 +7,9 @@
 // LSBackgroundOnly on macOS); every run is headless: no window shown, no Dock or tray icon, no focus (plan §8).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readCalls } from "./fake-core/fake-daemon";
 import { IPV6_REACHABILITY_PROBE, offMachine, readNetLog } from "./netlog";
@@ -61,15 +61,53 @@ function env(h: string, registry: string, extra: Record<string, string> = {}): N
   return e;
 }
 
-function smoke(executable: string, args: string[], registry: string, extra: Record<string, string> = {}): { status: number | null; facts: Smoke | undefined; output: string; all: string; home: string; netlog: string } {
+function smoke(executable: string, args: string[], registry: string, extra: Record<string, string> = {}): { status: number | null; ended?: string; facts: Smoke | undefined; output: string; all: string; home: string; netlog: string } {
   const h = home();
   const out = join(h, "smoke.json");
   // Every run records a net log: what it sent off the machine is asserted (none of it beyond loopback).
   const netlog = join(h, "net.json");
+  const began = Date.now();
   const r = spawnSync(executable, [...args, "--moss-smoke", `--log-net-log=${netlog}`], { env: env(h, registry, { MOSS_SMOKE_OUT: out, ...extra }), encoding: "utf8", timeout: 100_000 });
   const facts = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as Smoke) : undefined;
   const all = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
-  return { status: r.status, facts, output: all.slice(-6000), all, home: h, netlog };
+  // A run a signal ended has no status: which signal, how far it had come and the system's own crash report say why.
+  const ended = r.status === 0 ? undefined : howItEnded({ status: r.status, signal: r.signal, pid: r.pid, began, home: h, all });
+  return { status: r.status, ...(ended !== undefined ? { ended } : {}), facts, output: all.slice(-6000), all, home: h, netlog };
+}
+
+/** Why a run did not end with 0, in one text: its status or the signal that ended it, how long it ran, whether it had said its facts, the
+ *  last things its daemon was asked, macOS's crash report of that very process (written a moment after it), and its last output. */
+function howItEnded(o: { status: number | null; signal: NodeJS.Signals | null; pid: number; began: number; home: string; all: string }): string {
+  const lines = [`the app (pid ${o.pid}) ended with ${o.signal !== null ? `signal ${o.signal}` : `status ${o.status}`} after ${Date.now() - o.began} ms`];
+  lines.push(`its facts were ${existsSync(join(o.home, "smoke.json")) ? "written" : "never written"} before that`);
+  lines.push(`its daemon's last events: ${readCalls(o.home).slice(-8).map((c) => (c.event === "request" ? String(c.method) : c.event)).join(", ") || "none"}`);
+  if (process.platform === "darwin" && o.signal !== null) lines.push(crashReport(o.pid, o.began));
+  // The words the frames log at every quit bury the last of the app's own: those are given first.
+  const own = o.all.split("\n").filter((l) => /^\[|FATAL|ERROR|Check failed|uncaught/i.test(l));
+  lines.push("its last own lines:", ...own.slice(-25).map((l) => `  ${l.slice(0, 300)}`));
+  return lines.join("\n");
+}
+
+/** macOS's report of process `pid`'s crash (~/Library/Logs/DiagnosticReports), cut to its reason and the crashed thread's frames. */
+function crashReport(pid: number, began: number): string {
+  const dir = join(homedir(), "Library", "Logs", "DiagnosticReports");
+  const end = Date.now() + 15_000;
+  do {
+    for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(".ips")) : []) {
+      try {
+        if (statSync(join(dir, f)).mtimeMs < began) continue;
+        // Two JSON documents: one line of header, then the report.
+        const text = readFileSync(join(dir, f), "utf8");
+        const c = JSON.parse(text.slice(text.indexOf("\n") + 1)) as { pid?: number; exception?: unknown; termination?: unknown; faultingThread?: number; threads?: { name?: string; queue?: string; frames?: { symbol?: string; imageIndex?: number; imageOffset?: number }[] }[]; usedImages?: { name?: string }[] };
+        if (c.pid !== pid) continue;
+        const thread = c.threads?.[c.faultingThread ?? 0];
+        const frames = (thread?.frames ?? []).slice(0, 25).map((x) => `  ${c.usedImages?.[x.imageIndex ?? -1]?.name ?? "?"} ${x.symbol ?? `+0x${(x.imageOffset ?? 0).toString(16)}`}`);
+        return [`crash report ${f}: ${JSON.stringify(c.exception)} ${JSON.stringify(c.termination ?? null)}; thread ${c.faultingThread} ${thread?.name ?? thread?.queue ?? ""}`, ...frames].join("\n");
+      } catch { /* not whole yet, or not a report */ }
+    }
+    spawnSync("sleep", ["0.5"]);
+  } while (Date.now() < end);
+  return `macOS wrote no crash report for it within 15 s (${dir})`;
 }
 
 /** Nothing left the machine: no lookup, socket or request beyond loopback (and `allowed`, the probe's control). */
@@ -121,7 +159,7 @@ function stoppedWhy(r: { all: string }): string {
 }
 
 function expectBothStopped(r: ReturnType<typeof smoke>): void {
-  expect(r.status, r.output).toBe(0);
+  expect(r.status, `${r.ended ?? ""}\n${r.output}`).toBe(0);
   const calls = readCalls(r.home).map((c) => (c.event === "request" ? `request ${String(c.method)}` : c.event));
   expect(calls).toContain("autostart-enable");
   expect(calls).toContain("autostart-start");

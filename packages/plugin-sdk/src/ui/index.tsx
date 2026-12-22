@@ -1921,8 +1921,15 @@ export function useKept<T>(key: string, initial: T | (() => T)): [T, (next: T | 
   const [state, setState] = useState(() => ({ k: storeKey, v: read(storeKey) }));
   const current = state.k === storeKey ? state : { k: storeKey, v: read(storeKey) };
   if (current !== state) setState(current);
+  // What a part has only read it does not write back: another document of the plugin (a page drawn twice, or the one this document
+  // replaces) can have moved on since the read, and the write, which comes a moment after the draw, would put the old value over the
+  // newer one. A part that starts with nothing stored writes, as does one whose key an unmount in the same moment has just cleared.
+  const held = useRef<string | undefined>(undefined);
   useEffect(() => {
     try {
+      const first = held.current !== current.k;
+      held.current = current.k;
+      if (first && globalThis.sessionStorage?.getItem(current.k) != null) return;
       if (current.v === undefined) globalThis.sessionStorage?.removeItem(current.k);
       else globalThis.sessionStorage?.setItem(current.k, JSON.stringify(current.v));
     } catch {

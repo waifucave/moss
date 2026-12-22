@@ -54,6 +54,7 @@ jobs:
         run: scripts/ci/windows-fence/probe-env.ps1
 
       - name: Build srt-win from the pinned source and compare its digest with the pin
+        id: launcher
         run: scripts/ci/windows-fence/build-launcher.ps1
 
       - &install
@@ -89,15 +90,17 @@ jobs:
           $code = Invoke-Streamed "the e2e suite" (Get-Command bun).Source @("test", "--timeout", "900000", "test/fence/win-fenced.e2e.test.ts") 4800
           if ($code -ne 0) { exit 1 }
 
+      # With no launcher nothing was set up: these two then fail on what is missing (a five-minute wait and a folder that isn't there), over the
+      # one failure that matters, which already fails the job.
       - name: sandbox remove, twice, and nothing left
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.launcher.outcome == 'success' }}
         timeout-minutes: 20
         run: scripts/ci/windows-fence/remove.ps1
 
       # Lane WS7: srt-win's own tests of the ACL code the MOSS patches change (patch 0004's entry shapes, and an access
       # check of the delete-child entries), in the tree the launcher step patched: its release build compiles no test.
       - name: srt-win's tests of the patched ACL code (acl's unit tests, the access-check cases)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.launcher.outcome == 'success' }}
         timeout-minutes: 30
         working-directory: vendor/srt-win-src/vendor/srt-win-src
         run: |

@@ -1,0 +1,54 @@
+diff --git a/apps/pdfcraft-web/src/main.rs b/apps/pdfcraft-web/src/main.rs
+index 1811ec6..8ad3b5a 100644
+--- a/apps/pdfcraft-web/src/main.rs
++++ b/apps/pdfcraft-web/src/main.rs
+@@ -7,6 +7,9 @@
+ 
+ #[cfg(any(target_arch = "wasm32", test))]
+ mod api;
++#[cfg(target_arch = "wasm32")]
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
+ 
+ #[cfg(target_arch = "wasm32")]
+ fn main() {
+@@ -25,6 +28,7 @@ fn main() {
+                     // `settings::open()` is a store over `craft::settings::LocalStorageFiles` on wasm32, with the former PrintCraft key migrated.
+                     let settings = pdfcraft_ui_egui::settings::open();
+                     install_runtime(cc, startup_lang(settings.get().behavior.language.as_deref()))?;
++                    moss_symbols::install(&cc.egui_ctx);
+                     let ctx = cc.egui_ctx.clone();
+                     let wake = craft::host::Wake::new(move || ctx.request_repaint());
+                     // Files to open: a `?file=` download, the embedding page's `pdfcraft:open`, a drop.
+diff --git a/crates/ui-egui/src/tab_group.rs b/crates/ui-egui/src/tab_group.rs
+index a09c983..afaf6f7 100644
+--- a/crates/ui-egui/src/tab_group.rs
++++ b/crates/ui-egui/src/tab_group.rs
+@@ -7,7 +7,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+ use craft::ui::display::Text;
+ use craft::ui::layout_components::Stack;
+ use craft::ui::text::TextField;
+-use egui::{Color32, CornerRadius, Rect, Stroke, pos2, vec2};
++use egui::{Color32, CornerRadius, Rect, pos2, vec2};
+ 
+ use crate::PdfCraftApp;
+ 
+@@ -351,16 +351,13 @@ pub fn paint_group_pill(ui: &egui::Ui, group: &TabGroup, rect: Rect, hovered: bo
+     ui.painter().circle_filled(dot_center, 3.0, text_color);
+ 
+     let chevron_center = pos2(pill_rect.right() - 10.0, pill_rect.center().y);
+-    let chevron_stroke = Stroke::new(1.5, text_color);
+     let open = group.open_progress.clamp(0.0, 1.0);
+     if group.collapsed && open < 0.5 {
+         // Right-pointing chevron (collapsed)
+-        ui.painter().line_segment([chevron_center + vec2(-2.0, -3.5), chevron_center + vec2(2.0, 0.0)], chevron_stroke);
+-        ui.painter().line_segment([chevron_center + vec2(2.0, 0.0), chevron_center + vec2(-2.0, 3.5)], chevron_stroke);
++        ui.painter().text(chevron_center, egui::Align2::CENTER_CENTER, "▸", egui::FontId::proportional(12.0), text_color);
+     } else {
+         // Down-pointing chevron (expanded)
+-        ui.painter().line_segment([chevron_center + vec2(-3.5, -1.5), chevron_center + vec2(0.0, 2.0)], chevron_stroke);
+-        ui.painter().line_segment([chevron_center + vec2(0.0, 2.0), chevron_center + vec2(3.5, -1.5)], chevron_stroke);
++        ui.painter().text(chevron_center, egui::Align2::CENTER_CENTER, "▾", egui::FontId::proportional(12.0), text_color);
+     }
+ 
+     let text_left = pill_rect.left() + 18.0;

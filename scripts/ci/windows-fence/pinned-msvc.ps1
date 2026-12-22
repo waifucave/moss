@@ -50,9 +50,15 @@ function Install-PinnedBuildTools([string]$Arch) {
   $installArgs = @("--quiet", "--wait", "--norestart", "--nocache", "--installPath", $p.Root)
   foreach ($c in $components) { $installArgs += @("--add", $c) }
   Write-Output "pinned-msvc: installing Visual Studio Build Tools $($p.InstallationVersion) at $($p.Root) ($($components -join ', '))"
-  $started = Get-Date
-  $proc = Start-Process -FilePath $dl -ArgumentList $installArgs -Wait -PassThru
-  Write-Output "pinned-msvc: the installer exited $($proc.ExitCode) after $([int]((Get-Date) - $started).TotalSeconds) s"
+  # Exit 1 is Microsoft's installer ending by itself (an exception of its own, run 51017746076) before it installed anything: it runs
+  # once more. Any other failure, and a second exit 1, fails the step; what was installed is checked against the pin either way.
+  for ($try = 1; $try -le 2; $try++) {
+    $started = Get-Date
+    $proc = Start-Process -FilePath $dl -ArgumentList $installArgs -Wait -PassThru
+    Write-Output "pinned-msvc: the installer exited $($proc.ExitCode) after $([int]((Get-Date) - $started).TotalSeconds) s (try $try of 2)"
+    if ($proc.ExitCode -ne 1) { break }
+    if ($try -eq 1) { Write-Output "::warning::pinned-msvc: Visual Studio's installer ended by itself (exit 1); it runs once more" }
+  }
   if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
     foreach ($log in @(Get-ChildItem -Path $env:TEMP -Filter "dd_*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2)) {
       Write-Output "pinned-msvc: tail of $($log.Name)"

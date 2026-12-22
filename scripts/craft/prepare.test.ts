@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetProblems, cargoPatchSection, craftFontsProblems, embeddedFaces, gitBlobSha, libsPatchesFor, manifestRows, orderedPatches, pinProblems, readPins, ROOT, webFaces, type Pins } from "./prepare";
+import { assetProblems, cargoPatchSection, craftFontsFor, craftFontsProblems, embeddedFaces, gitBlobSha, libsPatchesFor, manifestRows, orderedPatches, pinProblems, readPins, ROOT, rustRowsWithoutNames, webFaces, withoutNames, type Pins } from "./prepare";
 import { assetNotice, fontLicences, fontNotice } from "./stage-web";
 
 const tmp = mkdtempSync(join(tmpdir(), "craft-pins-"));
@@ -36,6 +36,34 @@ describe("the pins", () => {
     expect(design.libsRev).toBe("d45308b704a4c60e3538c38294b911ba6fa514f0");
     expect(design.eguiRev).toBe("6121fec2a54fbbb50246b27a59cfcb818e6921f9");
     expect(pinProblems({ ...pins, editors: { ...pins.editors, figcraft: { ...design, libsRev: pins.libs.rev } } }).some((p) => p.startsWith("editors.figcraft.libsRev"))).toBe(true);
+  });
+
+  test("Documents, Slides, Film and Effects are pinned at their tags, with the inputs their own releases read", () => {
+    const pins = readPins();
+    const want: Record<string, [string, string, string]> = {
+      wordcraft: ["v0.21.0", "21804e1e7e523b7d17d6ad6b80d401eee3e14320", "0005-vector-control-names.patch"],
+      deckcraft: ["v0.20.0", "8fa4db64a9bb943520259ea95331a303ba788f21", "0004-moss-control-names.patch"],
+      filmcraft: ["v0.21.1", "a4db799563c9ccd7217e1731ec34c58f6ba57248", "0004-moss-control-names.patch"],
+      effectcraft: ["v0.26.0", "8fa4db64a9bb943520259ea95331a303ba788f21", "0004-moss-control-names.patch"],
+    };
+    for (const [id, [tag, libsRev, names]] of Object.entries(want)) {
+      const e = pins.editors[id]!;
+      expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
+      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch"] : [])]);
+      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch"]);
+    }
+    // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
+    for (const id of ["wordcraft", "filmcraft"]) expect(craftFontsFor(pins, id)?.commit).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+    for (const id of ["deckcraft", "effectcraft"]) expect(craftFontsFor(pins, id)).toBeUndefined();
+    expect(craftFontsFor(pins, "figcraft")).toBe(pins.craftFonts!);
+    expect(pins.editors.wordcraft?.i18n).toEqual({ repo: "storytold/craft-i18n", commit: "02f5956811881daad9ea25c87501671b1e140a97" });
+    expect(pinProblems({ ...pins, editors: { ...pins.editors, wordcraft: { ...pins.editors.wordcraft!, i18n: { repo: "x", commit: "y" } } } })).toContain("editors.wordcraft.i18n is not a repository at a full commit sha");
+  });
+
+  test("a translation row goes with the text that named the makers' marks", () => {
+    expect(withoutNames("# FilmCraft, ArtCraft\n\tArtCraft Website\tSite\n\tOpen\tOuvrir\n\tJoin us on Discord\tX\n")).toBe("\tOpen\tOuvrir\n");
+    const rust = 'const SWEDISH: &[(&str, &str)] = &[\n    ("Open", "Öppna"),\n    ("Discord", "Discord"),\n    (\n        "Part of the ArtCraft family.",\n        "Del av ArtCraft.",\n    ),\n    (\n        "A \\"long\\" text",\n        "En lång text",\n    ),\n];\n';
+    expect(rustRowsWithoutNames(rust)).toBe('const SWEDISH: &[(&str, &str)] = &[\n    ("Open", "Öppna"),\n    (\n        "A \\"long\\" text",\n        "En lång text",\n    ),\n];\n');
   });
 
   test("batch 2's editors are pinned at their tags and revs, each with craft-fonts, and opt in to the shared patches it uses", () => {
@@ -185,5 +213,7 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
     expect(names("vectorcraft")).toEqual(["BIZ UDPGothic Regular"]);
     expect(names("pdfcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Arabic Regular", "Noto Sans Thai Regular", "Noto Sans Hebrew Bold"]);
     expect(names("lightcraft")).toEqual(["Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);
+    expect(names("wordcraft")).toEqual(["Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
+    expect(names("filmcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);
   });
 });

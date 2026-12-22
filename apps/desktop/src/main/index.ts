@@ -1000,9 +1000,12 @@ async function ready(): Promise<void> {
       const win = BrowserWindow.fromId(windowId);
       if (win === null || win.isDestroyed() || win.isFullScreen() || win.isMaximized()) return;
       const [x, y] = win.getPosition();
-      const r = windowDrags.start(windowId, { shell, titleHeight: TITLE_BAR_HEIGHT, cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 }, cursor: cursorPoint(windowId) });
-      if (!r.ok) log(`window: a drag was refused (${r.why})`);
-      else log(`window: a drag began (window at ${x ?? 0}, ${y ?? 0}; cursor at ${cursorPoint(windowId)?.x ?? "?"}, ${cursorPoint(windowId)?.y ?? "?"})`);
+      const r = windowDrags.start(windowId, { shell, titleHeight: TITLE_BAR_HEIGHT, cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
+      if (!r.ok) { log(`window: a drag was refused (${r.why})`); return; }
+      // The pointer may be past the press already: the window catches up now, not at the next move.
+      const cursor = cursorPoint(windowId);
+      if (cursor !== undefined) dragMove(windowId, cursor);
+      log(`window: a drag began (window at ${x ?? 0}, ${y ?? 0}; cursor at ${cursorPoint(windowId)?.x ?? "?"}, ${cursorPoint(windowId)?.y ?? "?"})`);
     },
     activeSession: (windowId, session) => {
       activeSessions.set(windowId, session);
@@ -2714,6 +2717,8 @@ function leaveApp(): void {
   pair?.stop();
   tray?.destroy();
   tray = undefined;
+  // The trackpad's frames come on a thread of the system's own: they end before the app does, or one could arrive while it is torn down.
+  fourFingerTap?.stop();
 }
 
 /** Resolves once the daemon's endpoint stops answering (it stopped with the pair), or after `maxMs`. */
@@ -4197,7 +4202,7 @@ function watchWindow(win: BrowserWindow): void {
     }
     if (mouse.type !== "mouseDown") return;
     cursors.set(id, at);
-    windowDrags.down(id, { button: mouse.button, x: mouse.x, y: mouse.y });
+    windowDrags.down(id, { button: mouse.button, x: mouse.x, y: mouse.y, screen: at });
     menus.input(id);
     // A test build's one line per mouse down the main process saw (kind, window id, point only).
     if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") log(`press: a mouse down was recorded in window ${id} at ${Math.round(mouse.x)},${Math.round(mouse.y)}`);

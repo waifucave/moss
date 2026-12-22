@@ -3,7 +3,7 @@
 // window's code session on MOSS's own agent calls it through the plugin bridge; the result carries the page, the window draws it in an isolated view of its own (`moss-app://`), and
 // the page, which does what a hostile one would, says what it could reach. Its own calls go through the session's approvals.
 import { MCP_APP_MARK, REPORT, mcpAppFixture, type McpAppFixture } from "./mcp-app-fixture";
-import { callTurn, fail, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
+import { callTurn, fail, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
 
 export const MCP_APPS_VIEW_STEP = "MCP Apps · a tool whose server names a ui:// page: the result carries it, the window draws it in an isolated view of its own (moss-app://), and the page, trying its parent, a navigation away and the network, reaches none of them";
 export const MCP_APPS_CALL_STEP = "MCP Apps · the page's own tool calls: its call raises the session's approval card and runs only after OK, a refused one tells the page and never runs, another server's tool is refused before any card; a forged call id and a page over the size cap are refused";
@@ -69,6 +69,8 @@ export async function mcpAppsViewStep(ctx: ExampleCtx, session: string): Promise
     added.push(otherPlugin);
     // THIS row's session's tab, not "the first": the first session in the sidebar is another row's when the unit holds many.
     await toSessionTab(ctx, session);
+    // Its server lists its tools a moment after the install says it runs; a turn that starts before that is not offered them.
+    await waitToolListed(ctx, "Chart");
     const turn = await callTurn(ctx, session, "Chart", {});
     if (!turn.result.text.includes(MCP_APP_MARK)) fail(`the model's call of Chart answered "${turn.result.text.slice(0, 120)}"`);
     const stamped = (await ctx.history(session)).filter((e: Ev) => e.type === "tool_result" && (e.app as { resourceUri?: string } | undefined)?.resourceUri === "ui://acc/chart");
