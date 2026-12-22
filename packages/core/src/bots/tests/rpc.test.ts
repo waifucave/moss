@@ -346,6 +346,19 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("an answer cut off by the person's next message keeps its bubbles, before that message's own answer", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    d.emit({ type: "assistant_delta", threadId: "main", delta: "Egg fried rice.\n\nBeat two" });
+    d.end({ reason: "interrupted", text: "" });
+    await flush();
+    const events = (await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events;
+    expect(events.slice(-2)).toMatchObject([{ type: "assistant_message", text: "Egg fried rice." }, { type: "turn_completed" }]);
+    await b.shutdown();
+  });
+
   test("the CLI and plugins read cards without their sealed parts, and plugins get only the reply's text as it streams", async () => {
     const { b, call } = await setup();
     await call(M.sessionSend, { id: "b_alpha", message: { text: "go", clientMessageId: "g" } });

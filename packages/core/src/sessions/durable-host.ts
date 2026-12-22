@@ -2828,11 +2828,12 @@ export class DurableSessionHost implements SessionHost {
     if (reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
-    // An answer cut off by the person's Stop or a failure: the bubbles there were stay in the conversation.
+    // An answer cut off (the person's Stop or next message, a failure): the bubbles there were stay in the conversation. Where
+    // the engine goes away instead, the turn may run again and answer anew.
     if (s.reply !== undefined) {
       const said = s.reply.shown.trim();
       s.reply.reset();
-      if (said !== "" && (stopped || end.reason === "failed")) this.#tryRecord(s, { type: "driver", event: { type: "assistant_message", threadId: "main", text: said } });
+      if (said !== "" && !s.releasing) this.#tryRecord(s, { type: "driver", event: { type: "assistant_message", threadId: "main", text: said } });
     }
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
     this.#tryRecord(s, { type: "turn_ended", end });

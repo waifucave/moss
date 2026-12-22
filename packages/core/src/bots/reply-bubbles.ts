@@ -9,7 +9,7 @@
 //
 // A paragraph that runs very long is parted at a sentence's end: a paragraph break goes into the reply there, in what the
 // clients hear and in the log alike (`logged`), so the conversation reads the same later.
-const LONG = { chars: 700, ms: 8_000, least: 40 } as const;
+const LONG = { chars: 700, ms: 8_000, least: 40, most: 20_000 } as const;
 
 type Kind = "paragraph" | "heading" | "rich" | "quote" | "component";
 
@@ -41,6 +41,9 @@ export class ReplyBubbles {
   /** Where the paragraph being written begins, and when it did. */
   #para = 0;
   #since = 0;
+  /** How much of the paragraph was looked at for a sentence's end, and the last one found. */
+  #looked = 0;
+  #end = 0;
 
   constructor(private readonly o: { now(): number }) {}
 
@@ -69,16 +72,18 @@ export class ReplyBubbles {
 
   reset(): void {
     this.#raw = ""; this.#sent = 0; this.#shown = ""; this.#breaks = [];
-    this.#line = 0; this.#kind = undefined; this.#blank = false; this.#fence = undefined; this.#para = 0;
+    this.#line = 0; this.#kind = undefined; this.#blank = false; this.#fence = undefined; this.#begins(0);
   }
 
   /** Everything before `at` is whole bubbles. */
   #go(at: number): void {
     const text = this.#raw.slice(this.#sent, at);
     if (text.trim() !== "") { this.#shown += text; this.#since = this.o.now(); this.#sent = at; }
-    this.#para = at;
+    this.#begins(at);
     this.#kind = undefined;
   }
+
+  #begins(at: number): void { this.#para = at; this.#looked = 0; this.#end = 0; }
 
   #read(): void {
     const text = this.#raw;
@@ -134,7 +139,7 @@ export class ReplyBubbles {
       const same = inside && kind === before && kind !== "heading" && kind !== "component";
       if (!same && before !== undefined && !joins(before, kind)) this.#go(at);
       if (!same) {
-        if (kind === "paragraph") this.#para = at;
+        if (kind === "paragraph") this.#begins(at);
         this.#kind = kind;
       }
       this.#blank = false;
@@ -156,22 +161,26 @@ export class ReplyBubbles {
   /** A paragraph that runs very long is let go up to its last whole sentence. */
   #part(): void {
     if (this.#kind !== "paragraph" || this.#fence !== undefined) return;
+    const length = this.#raw.length - this.#para;
+    if (length <= LONG.chars && this.o.now() - this.#since < LONG.ms || length > LONG.most) return;
     const para = this.#raw.slice(this.#para);
-    if (para.length <= LONG.chars && this.o.now() - this.#since < LONG.ms) return;
     if (/\n\s*\n/.test(para)) return;
-    let end = 0;
-    for (const m of para.matchAll(SENTENCE)) {
-      const at = m.index + m[0].length;
+    // Only what is new is looked at, with the sentence it may end.
+    const from = Math.max(0, this.#looked - 40);
+    for (const m of para.slice(from).matchAll(SENTENCE)) {
+      const at = from + m.index + m[0].length;
       const said = para.slice(0, at);
-      if (at >= LONG.least && !SHORT_FORM.test(said) && closed(said)) end = at;
+      if (at >= LONG.least && !SHORT_FORM.test(said) && closed(said)) this.#end = at;
     }
+    this.#looked = para.length;
+    const end = this.#end;
     if (end === 0) return;
     const at = this.#para + end;
     const rest = at + /^\s*/.exec(this.#raw.slice(at))![0].length;
     this.#breaks.push(at);
     this.#shown += `${this.#raw.slice(this.#sent, at)}\n\n`;
     this.#sent = rest;
-    this.#para = rest;
+    this.#begins(rest);
     this.#since = this.o.now();
     if (this.#line < rest) this.#line = rest;
   }
@@ -183,9 +192,11 @@ function joins(before: Kind, kind: Kind): boolean {
   return before === "heading" || kind === "rich" && (before === "paragraph" || before === "rich") || kind === "quote" && before === "quote";
 }
 
-/** Whether every span the text opens is closed in it: nothing is parted inside bold words, code, a link or a formula. */
+/** Whether every span the text opens is closed in it: nothing is parted inside bold words, code, a link or a formula. A price, a sum's
+ *  star or a bracket on its own opens nothing. */
 function closed(text: string): boolean {
-  const count = (sign: string) => text.split(sign).length - 1;
-  return count("**") % 2 === 0 && count("`") % 2 === 0 && count("~~") % 2 === 0 && count("$") % 2 === 0
-    && count("[") === count("]") && count("(") === count(")") && count("*") % 2 === 0 && count("\\(") === count("\\)");
+  const bare = text.replace(/`[^`\n]*`/g, "").replace(/\\[*_`$[\]~]/g, "").replace(/\$(?=\d)|(?<=\s)\*(?=\s)/g, "");
+  const even = (sign: string) => (bare.split(sign).length - 1) % 2 === 0;
+  return even("`") && even("**") && even("*") && even("~~") && even("$") && bare.lastIndexOf("[") <= bare.lastIndexOf("]")
+    && bare.lastIndexOf("](") <= bare.lastIndexOf(")") && bare.lastIndexOf("\\(") <= bare.lastIndexOf("\\)");
 }

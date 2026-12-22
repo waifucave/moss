@@ -55,6 +55,15 @@ describe("a bot's answer in its bubbles", () => {
     const { out } = come(sentence.repeat(3).trim(), 2, 100);
     expect(out).toEqual([`${sentence.repeat(2).trim()}\n\n`]);
   });
+  test("a price, a sum and a bracket in it don't keep a long paragraph from being parted", () => {
+    const text = `It costs $5 a kilo, and 2 * 3 is six; a) comes first. ${sentence.repeat(20)}`.trim();
+    expect(come(text, 4).out.length).toBeGreaterThan(1);
+  });
+  test("a paragraph without an end is read once as it grows", () => {
+    const start = performance.now();
+    expect(come("and then some more words ".repeat(8_000), 5).out).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
   test("an ordinary paragraph, a long list and long code stay whole", () => {
     expect(come(sentence.repeat(6), 3).out).toEqual([]);
     expect(come(`You need:\n\n${`- ${sentence}\n`.repeat(30)}`, 7).out).toEqual([]);
