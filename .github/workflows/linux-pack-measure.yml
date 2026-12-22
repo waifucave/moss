@@ -1,0 +1,36 @@
+# Temporary: what packing the local model costs, on the packages run 51163006145 built. Removed once read.
+name: linux pack measure
+on:
+  push:
+    branches: [lane/ctl-local-model]
+    paths: [.github/workflows/linux-pack-measure.yml]
+permissions: { actions: read, contents: read }
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: "debs-${{ matrix.arch }}", path: debs, run-id: "51163006145", github-token: "${{ secrets.GITHUB_TOKEN }}" }
+      - run: |
+          nproc; zstd --version; xz --version | head -1; df -h . | tail -1
+          deb=$(ls debs/moss-code_*.deb); ls -l debs
+          t() { local n="$1"; shift; local a=$(date +%s.%N); bash -c "$*"; echo "[measure] $n: $(echo "$(date +%s.%N) - $a" | bc | cut -c1-6) s"; }
+          s() { echo "[measure] size $1 $(stat -c %s "$1")"; }
+          t "deb xz -d" "dpkg-deb --fsys-tarfile $deb > all.tar"; s all.tar
+          mkdir x; tar -xf all.tar -C x; m=$(find x -name '*QAD*.gguf'); v=$(find x -name 'mmproj*.gguf'); e=$(dirname "$(find x -name llama-server)")
+          cp "$m" model.gguf; cp "$v" vision.gguf; du -sb "$e"
+          tar --exclude='*.gguf' -C x -cf rest.tar .; s rest.tar; rm -rf x
+          for f in model.gguf vision.gguf; do s $f; for c in "xz -3" "zstd -3 -T0" "zstd -12 -T0"; do t "$c $f" "$c -c $f > o"; echo "[measure]   -> $(stat -c %s o)"; done; done
+          t "xz -3 rest" "xz -3 -c rest.tar > o"; echo "[measure]   -> $(stat -c %s o)"
+          for c in "zstd -3 -T0" "zstd -9 -T0" "zstd -12 -T0" "zstd -15 -T0" "zstd -19 -T0" "zstd -15 -T0 --long=27"; do
+            for f in rest.tar all.tar; do t "$c $f" "$c -c $f > o.zst"; echo "[measure]   -> $(stat -c %s o.zst)"; done
+            t "  zstd -d all" "zstd -dc --long=27 o.zst > /dev/null"
+          done
+          t "xz -3 -T0 all" "xz -3 -T0 -c all.tar > o"; echo "[measure]   -> $(stat -c %s o)"
