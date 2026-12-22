@@ -108,7 +108,7 @@ cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), joi
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(coreOut, "start.css"));
 for (const f of ["root.css", "menu.html", "menu.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
 {
-  // An app window opens on the start page. A surface (the island, the pill) is the same document without it.
+  // An app window opens on the start page. A surface (the island, the pill) and a render window are the same document without it.
   const html = readFileSync(join(root, "src", "core", "index.html"), "utf8");
   writeFileSync(join(coreOut, "index.html"), startPage(html, "MOSS Code"));
   writeFileSync(join(coreOut, "surface.html"), html.replace("<!-- start -->", ""));

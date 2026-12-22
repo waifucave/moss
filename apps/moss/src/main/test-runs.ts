@@ -1386,16 +1386,18 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const painted = (): void => { paints++; };
   await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: true, start: "live" })`);
   await sleep(1_000);
+  // Where the logo's light stands in its rise and fall, in ms.
+  const light = async (): Promise<number> => Number(await win.webContents.executeJavaScript(`document.querySelector("#moss-start-still .start-grey").getAnimations()[0]?.currentTime ?? -1`));
   win.webContents.on("paint", painted);
   const startBefore = snapshotCpu();
-  await sleep(10_000);
+  await sleep(5_000);
   const startCpu = diffCpu(startBefore, snapshotCpu());
   const startPaints = paints;
   win.emit("hide");
   await sleep(400);
-  paints = 0;
+  const rested = await light();
   await sleep(2_000);
-  const start = { seconds: 10, framesPerSec: startPaints / 10, cpuByType: startCpu.byType, hiddenFrames: paints };
+  const start = { seconds: 5, framesPerSec: startPaints / 5, cpuByType: startCpu.byType, hiddenLightMs: await light() - rested, light: rested };
   win.webContents.removeListener("paint", painted);
   win.emit("show");
   await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: false })`);

@@ -75,8 +75,11 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
 }
 
 export function startConnection(host: HTMLElement, product: Product, actions: Actions) {
+  const written = host.querySelector(".start-page") !== null;
   startHost(host, product);
   const began = performance.now();
+  // A page written in the window's HTML has been up since before this ran: its logo's own fade says whether it was seen.
+  const seen = () => written ? getComputedStyle(host.querySelector(".start-mark")!).opacity !== "0" : performance.now() - began >= LOGO_MS;
   let phase: Phase = "starting";
   let why: string | undefined;
   let slow: ReturnType<typeof setTimeout>;
@@ -106,7 +109,7 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
     /** `connected`: the app is there under the page. */
     stop(connected = false) {
       cancel();
-      if (!connected || away() || performance.now() - began < LOGO_MS) { host.remove(); return; }
+      if (!connected || away() || !seen()) { host.remove(); return; }
       // The app takes every press and key from here on, its title bar's too.
       host.dataset.leaving = "";
       host.querySelector(".start-drag")?.remove();

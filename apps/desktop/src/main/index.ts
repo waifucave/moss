@@ -2831,7 +2831,7 @@ async function openRenderWindow(size: { width: number; height: number }, deps: C
     renderWindows.delete(win);
   });
   try {
-    await win.loadURL("moss-core://app/");
+    await win.loadURL("moss-core://app/?render=1");
   } catch (err) {
     if (!win.isDestroyed()) win.destroy();
     throw err;

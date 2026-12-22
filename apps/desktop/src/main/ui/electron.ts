@@ -106,7 +106,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   ses.protocol.handle(CORE_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host !== "app") return notFound();
-    const name = url.pathname === "/" ? (url.searchParams.has("surface") ? "surface.html" : "index.html") : url.pathname.slice(1);
+    const name = url.pathname === "/" ? (url.searchParams.has("surface") || url.searchParams.has("render") ? "surface.html" : "index.html") : url.pathname.slice(1);
     const file = normalize(join(dirs.core, ...name.split("/")));
     if (!isInside(dirs.core, file)) return forbidden();
     const type = mediaType(file) ?? (file.endsWith(".html") ? "text/html; charset=utf-8" : undefined);

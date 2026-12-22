@@ -48,6 +48,8 @@ let dawn: ReturnType<typeof startConnection> | undefined;
 let localName: string | undefined;
 let afterConnection: string | undefined;
 function connecting() {
+  // A render window is a picture of the window as it is, never of its opening.
+  if (new URLSearchParams(location.search).has("render")) return;
   if (!dawn && !stage.querySelector("iframe")) {
     const host = document.getElementById("moss-start") ?? document.body.appendChild(document.createElement("div"));
     dawn = startConnection(host, "MOSS Code", {
@@ -366,12 +368,16 @@ async function drawPage(which: "welcome" | "plugins" | "key" | null): Promise<vo
     unmountCreator(pageHost);
     pageHost.replaceChildren();
     syncDrag();
+    // Nothing under the page yet: the start page is back until the shell comes.
+    if (which === null && shown === undefined && info.context.surface === undefined) void render();
     return;
   }
   const close = () => void showPage(null);
   if (which === "welcome") await showWelcome(pageHost, t, root.call, close, undefined, true, () => root.command("join-computer"));
   else if (which === "key") await showKey(pageHost, t, root.call, close);
   else await showPlugins(pageHost, t, root.call, close);
+  // A page of the core's own is something to see: the start page gives way to it, whether or not the shell has drawn.
+  arrive();
   syncDrag();
 }
 
