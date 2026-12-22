@@ -200,7 +200,7 @@ private fun PrivateFilesTab(model: SettingsModel) {
     }
     SettingsSectionHeader("Folder or file")
     SettingsGroup {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactSettingField(draft, { draft = it }, "~/Private", KeyboardType.Uri, alignEnd = false, onDone = ::add,
                 modifier = Modifier.weight(1f).testTag("settings-private-field").semantics { contentDescription = "Folder or file" })
             TextButton(onClick = ::add, enabled = draft.isNotBlank(), modifier = Modifier.testTag("settings-private-add")) { Text("Add", style = MossType.line, color = if (draft.isBlank()) c.secondary else c.text) }
@@ -353,7 +353,7 @@ private fun AddProviderPage(model: SettingsModel, open: (HostPage) -> Unit) {
 @Composable
 private fun TypedOnce(value: String, change: (String) -> Unit, label: String, tag: String, done: () -> Unit) {
     CompactSettingField(value, change, label, KeyboardType.Password, password = true, alignEnd = false, onDone = done,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag).semantics { contentDescription = label })
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp).testTag(tag).semantics { contentDescription = label })
 }
 
 @Composable
@@ -395,7 +395,7 @@ private fun SecretPage(name: String?, model: SettingsModel, done: () -> Unit) {
         typed = ""
         scope.launch { if (host.saveSecret(chosen, purpose.trim(), value)) done() }
     }
-    val field = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    val field = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp)
     SettingsGroup {
         if (name == null) {
             CompactSettingField(newName, { newName = it }, "Name", KeyboardType.Ascii, alignEnd = false, onDone = {}, modifier = field.testTag("settings-secret-name").semantics { contentDescription = "Name" })
@@ -426,7 +426,7 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
     fun save() { scope.launch { if (host.rename(device, typed)) draft = null } }
     SettingsSectionHeader("Name")
     SettingsGroup {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactSettingField(typed, { draft = it.take(63) }, "Name", KeyboardType.Text, alignEnd = false, onDone = ::save,
                 modifier = Modifier.weight(1f).testTag("settings-device-name").semantics { contentDescription = "Name" })
             if (dirty) TextButton(onClick = ::save, modifier = Modifier.testTag("settings-device-save")) { Text("Save", style = MossType.line, color = c.text) }

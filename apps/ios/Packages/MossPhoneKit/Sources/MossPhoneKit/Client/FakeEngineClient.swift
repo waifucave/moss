@@ -1047,7 +1047,8 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool {
-        guard otherAppInstalled else { return true }
+        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
+        guard otherAppInstalled, hostCards[card.id] == nil else { return true }
         return (card.bot != nil) == (app == .moss)
     }
     /// Whether the other phone app is on this phone; when it is not, each app shows every pending card.

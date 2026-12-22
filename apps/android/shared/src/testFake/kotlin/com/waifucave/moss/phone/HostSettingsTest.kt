@@ -241,7 +241,9 @@ class HostSettingsTest {
         press("settings-tab-keys", "settings-add-provider", "settings-provider-moss/model-mistral#0")
         compose.onNodeWithTag("settings-key-field").performTextInput(value)
         compose.waitForIdle()
-        assertTrue("what is typed is not drawn", compose.onAllNodesWithText(value).fetchSemanticsNodes().isEmpty())
+        val drawn = compose.onNodeWithTag("settings-key-field").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        assertEquals("what is typed is drawn as dots", value.length, drawn.length)
+        assertFalse(drawn.any { it in value })
         press("settings-key-save")
         assertEquals(1, client.typedValuesTaken)
         compose.onNodeWithTag("settings-add-provider").performScrollTo().assertIsDisplayed()
