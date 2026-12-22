@@ -299,9 +299,7 @@ struct ComposerView: View {
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                Text(hint).font(.body).foregroundStyle(Theme.subtle)
-                    .fadesWhenLong(wrapLines: 2)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                FieldHint(text: hint)
             }
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -702,6 +700,38 @@ struct QuestionComposerView: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The field's hint as one drawing, as wide as its words: the field says it, so it is no text of its own (as a text under the
+/// empty field, beside a bot's name in the header, the system's check for clipped text never came to an end). One line, faded
+/// where it doesn't fit; at the accessibility sizes it goes on in a second.
+private struct FieldHint: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var room: CGFloat = 0
+
+    var body: some View {
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let width = (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1
+        let wraps = size.isAccessibilitySize && room > 0 && width > room
+        Canvas { context, bounds in
+            let words = context.resolve(Text(text).font(.body).foregroundStyle(Theme.subtle))
+            if wraps {
+                context.draw(words, in: CGRect(origin: .zero, size: bounds))
+            } else {
+                context.draw(words, at: CGPoint(x: 0, y: bounds.height / 2), anchor: .leading)
+                guard width > bounds.width + 0.5 else { return }
+                let fade = CGRect(x: bounds.width - FadingName.fadeWidth, y: 0, width: FadingName.fadeWidth, height: bounds.height)
+                context.blendMode = .destinationOut
+                context.fill(Path(fade), with: .linearGradient(Gradient(colors: [.black.opacity(0), .black]),
+                                                               startPoint: CGPoint(x: fade.minX, y: 0), endPoint: CGPoint(x: fade.maxX, y: 0)))
+            }
+        }
+        .frame(maxWidth: width)
+        .frame(height: (font.lineHeight * (wraps ? 2 : 1)).rounded(.up))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
