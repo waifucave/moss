@@ -245,12 +245,14 @@ describe("no internet: routines", () => {
     expect(readFileSync(r.file, "utf8")).not.toContain("offline");
     expect(patchRoutine(readFileSync(r.file, "utf8"), "brief", { offline: "later" as never }).ok).toBe(false);
   });
-  test("a run that loses the connection asks nobody: it waits and goes on by itself", async () => {
+  test("a routine's own turn that finds no connection asks nobody: its session waits until that is back", async () => {
     const c = computer();
-    await c.host.deliver("b_luna", { from: "plugin", pluginId: "moss/x", text: "warm up" } as never).catch(() => {});
-    expect(c.offline.mayStart("s_none")).toBe(true);
-    c.offline.hold("s_side", () => "https://api.example.com/v1");
-    expect(c.offline.mayStart("s_side")).toBe(false);
-    expect(c.cards.filter((k) => k.session === "s_side")).toEqual([]);
+    await c.host.deliver("b_luna", { from: "routine", routine: "r_7k2m9q4x1c8v", name: "Brief", sideThread: "t_1", text: "Done.", notify: true });
+    await until(() => c.ends("luna").length === 1, "its write-up has no way out: shown as it is, not held in his conversation");
+    expect(c.ends("luna")[0]).toMatchObject({ reason: "failed" });
+    c.offline.hold("t_1", () => "https://api.example.com/v1");
+    expect(c.offline.mayStart("t_1")).toBe(false);
+    expect(c.cards).toEqual([]);
   });
+
 });

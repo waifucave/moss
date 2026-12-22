@@ -42,6 +42,7 @@ fn the_protocols_fixtures_decode() {
     let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
     let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
     assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
+    assert_eq!(engine::session_item(&waits).unwrap().kind, ItemKind::Note { label: None, text: "No internet.".into(), approval: None });
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
     assert_eq!(
         item("agent_finished").kind,
@@ -254,6 +255,15 @@ fn a_card_is_typed_for_the_app() {
     assert!(c.options[0].remember_always);
     assert_eq!((c.children[0].id.as_str(), c.children[0].label.as_str(), c.children[0].checked), ("office", "Office", true));
     assert!(c.unreadable.is_empty());
+
+    // The card with no internet: a subject this build may not know is no part of what is read, so the phone can answer it.
+    let offline = content_of(&json!({
+        "id": "card_cccccccc", "kind": "change", "change": "local-model", "subject": "local-model", "session": "b_luna", "bot": "luna", "origin": "user", "issuedAt": 1, "expiresAt": null,
+        "fields": { "title": { "type": "text", "text": "No internet. Use the local model instead?" }, "detail": { "type": "rows", "rows": [{ "label": "Allow", "value": "a" }, { "label": "Wait", "value": "b" }] } },
+        "options": [{ "id": "allow", "kind": "approve", "label": "Allow" }, { "id": "wait", "kind": "deny", "label": "Wait" }],
+    }));
+    assert!(offline.unreadable.is_empty());
+    assert_eq!(offline.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Allow", "Wait"]);
 
     // Fails closed: a value of an unknown kind, an option of an unknown kind, a checkbox with no label.
     let bad = content_of(&json!({

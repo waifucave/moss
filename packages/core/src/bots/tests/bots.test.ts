@@ -480,6 +480,19 @@ describe("a bot's state and its sessions", () => {
     await b.shutdown();
   });
 
+  test("a routine's run that loses its connection isn't over: its instructions go back in line, and its report is the one of the turn that ran", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_morning", name: "Morning brief", text: "Check my inbox and summarise." });
+    await flush();
+    const side = b.drivers.made.at(-1)!;
+    side.driver.end({ reason: "interrupted", held: true });
+    await flush();
+    expect(side.driver.turns.map((t) => (t.input as { text: string }).text)).toEqual(["Check my inbox and summarise.", "Check my inbox and summarise."]);
+    side.driver.end({ text: "3 new messages." });
+    expect(await run).toMatchObject({ outcome: "done", summary: "3 new messages." });
+    await b.shutdown();
+  });
+
   test("a routine runs in a side thread with the bot's instructions; its report wakes the conversation as a notification the person is not shown, and the bot writes it up", async () => {
     const home = tempDir();
     const b = await boot({ home, plugins: await alphaInputs() });

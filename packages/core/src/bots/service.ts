@@ -785,6 +785,8 @@ export class BotService {
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
+        // Lost its connection and waits for it (`local-model/offline.ts`): the run isn't over, it goes on when the connection is back.
+        if (r.type === "turn_ended" && r.end.held === true) return;
         if (r.type === "turn_ended") {
           off();
           resolve(r.end);
