@@ -372,7 +372,9 @@ describe("what is copied on the other environment goes on this one's clipboard",
   };
   const clip = { type: "text" as const, data: Buffer.from("žlutý").toString("base64") };
 
-  test.skipIf(process.platform === "win32")("on Linux with X11 it goes through the helper, in the person's session; a Wayland desktop says it can't", async () => {
+  test("on Linux with X11 it goes through the helper, in the person's session; a Wayland desktop says it can't", async () => {
+    // The stand-in is a shell script.
+    if (process.platform === "win32") return;
     const { dir } = standIn();
     const on = (type: "x11" | "wayland") => screenHelperFor({ platform: "linux", execPath: join(dir, "moss-core"), realpath: (p) => p, exists: () => true, desktop: async () => ({ type, env: { DISPLAY: ":7" } }) }) as ScreenHelperStart;
     await on("x11").copy!(clip);
