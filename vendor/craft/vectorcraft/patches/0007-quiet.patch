@@ -1093,10 +1093,10 @@ index 0000000..c37409e
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..b9c0a6f
+index 0000000..e4925a4
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,180 @@
 +//! MOSS: Vector in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1141,13 +1141,19 @@ index 0000000..b9c0a6f
 +        crate::quiet::SEEN.with_borrow(|s| s.get(id).copied())
 +    }
 +
-+    fn press(&mut self, id: &str) {
++    /// Presses it, and says what was under the pointer.
++    fn press(&mut self, id: &str) -> String {
 +        let pos = self.at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
 +        self.frame(vec![Event::PointerMoved(pos)]);
++        let mut under = Vec::new();
 +        for pressed in [true, false] {
++            let hit = self.ctx.viewport(|v| (v.hits.click.map(|w| w.rect), v.hits.drag.map(|w| w.rect), v.hits.contains_pointer.len()));
++            under.push(format!("{hit:?} open {:?}", parts::open()));
 +            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
 +        }
++        under.push(format!("open {:?}", parts::open()));
 +        self.frames(4);
++        format!("{id} at {:?}: {}", self.at(id), under.join("; "))
 +    }
 +
 +    fn ask(&mut self, what: &str) {
@@ -1223,14 +1229,14 @@ index 0000000..b9c0a6f
 +        let mut p = Panel::new(1286.0);
 +        p.ask("left");
 +        assert!(parts::open().left && p.at("layers_close").is_some());
-+        p.press("layers_close");
-+        assert!(!parts::open().left);
++        let under = p.press("layers_close");
++        assert!(!parts::open().left, "{under}");
 +        p.ask("right");
 +        assert!(crate::quiet::shows("properties"));
 +        p.run("window.panel", json!({ "panel": "stroke" }));
 +        assert!(crate::quiet::shows("stroke") && !crate::quiet::shows("properties"), "a panel's command shows it on the card");
-+        p.press("card_close");
-+        assert!(!parts::open().right);
++        let under = p.press("card_close");
++        assert!(!parts::open().right, "{under}");
 +    });
 +}
 +
