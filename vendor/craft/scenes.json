@@ -20,7 +20,6 @@
     {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
     {"name": "print", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-office-page='page:print']"}]},
     {"name": "printed", "steps": [{"file": ["file.exportPdf", {}]}], "sizes": ["wide"]},
-
     {"name": "more", "steps": [{"from": "middle", "x": 227, "y": 264}], "sizes": ["wide"]},
     {"name": "range", "steps": [{"x": 140, "y": 160}, {"key": "Shift+ArrowDown"}, {"key": "Shift+ArrowDown"}, {"key": "Shift+ArrowRight"}]},
     {"name": "edit", "steps": [{"key": "F2"}]},
