@@ -734,8 +734,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
-  if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"]] as const).map(([part, bot]) => ({
-    name: "bot-blocks-" + part + (bot === "brook" ? "-long" : ""), go: { bot, panel: false, strip: false },
+  if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
+    name: `bot-blocks-${({ brook: "choices-long", juniper: "words-choices", ada: "words-all" } as Record<string, string>)[bot] ?? part}`, go: { bot, panel: false, strip: false },
     run: `(async () => {
       for (let i = 0; i < 80; i++) {
         if (document.querySelector('[data-part="${part}"] button')) return;
@@ -743,7 +743,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       }
       throw new Error("Missing bot part: ${part}");
     })()`,
-    ...(part === "map" ? { press: "[data-load-streets]", after: `(async () => {
+    ...(bot === "cobalt" ? { press: "[data-load-streets]", after: `(async () => {
       for (let i = 0; i < 95 && !document.querySelector(".basic-map__source"); i++) await new Promise(resolve => setTimeout(resolve, 100));
     })()` } : {}),
   }));

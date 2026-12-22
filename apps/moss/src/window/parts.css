@@ -130,8 +130,9 @@
 .panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }
 .panel-files [data-bot-home] pre { max-height: none; user-select: text; }
 
-/* The bot's five basic parts live on the existing message surface. */
-.basic-reply { max-width: 100%; overflow-wrap: anywhere; }
+/* The bot's five basic parts stand between its bubbles, on the conversation's own ground, from the bubbles' left edge. */
+.basic-reply { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.basic-reply:is([data-part="links"], [data-part="session"]) { width: 448px; }
 .basic-reply small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
 .basic-reply .basic-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; color: inherit; background: none; border: 0; font: inherit; text-align: left; }
 .basic-row + .basic-row { border-top: 1px solid var(--line); }
@@ -142,7 +143,6 @@
 /* A choice has the size of the person's own bubble (its text and its padding, the rim inside them): a rounded rectangle with a thin
    rim in the bot's colour and no fill, a light touch of the colour under the pointer. The press area is 45 px high. */
 .basic-reply[data-part="choices"] { --choice-rim: var(--cl-conv-ui-accent, var(--text)); }
-.basic-reply[data-part="choices"]:last-child { margin-bottom: 0; }
 .basic-reply[data-part="choices"][data-rim-light] { --choice-rim: light-dark(attr(data-rim-light type(<color>)), attr(data-rim-dark type(<color>))); }
 .basic-reply[data-part="choices"] .cl-conv-ui__button {
   position: relative; box-sizing: border-box; min-height: 0; max-width: 100%;
@@ -154,14 +154,6 @@
 .basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:hover { background: color-mix(in srgb, var(--choice-rim) 7%, transparent); }
 .basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:active { background: color-mix(in srgb, var(--choice-rim) 14%, transparent); }
 @media (prefers-contrast: more), (forced-colors: active) { .basic-reply.basic-reply[data-part="choices"] { --choice-rim: var(--text); } }
-/* Let media use the transcript itself, including mixed prose and gallery replies. */
-.bubble.bubble--bot:has(.basic-reply:is([data-part="photos"], [data-part="map"])) {
-  padding: 0;
-  max-width: 100%;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-}
 .basic-photos { width: 540px; max-width: 100%; }
 .basic-photos__track {
   display: flex;

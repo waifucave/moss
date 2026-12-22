@@ -202,16 +202,39 @@ if (basic) {
       { file: 1, title: "MOSS", caption: "The gold ball on a light tile" },
       { file: 2, title: "MOSS Code", caption: "The faceted gem on a dark tile" },
     ] }],
+    // A message with words and components in it: its bubbles, and the components between them.
+    ["juniper", "Are you a good cook", [
+      "Ha, I'm named Cook, but I don't have hands or a stove, so I can't claim any kitchen skills of my own. I can help with the thinking side of it, though: recipes, meal plans, substitutions, scaling quantities, timing a big dinner, or working out what to make from what's in your fridge.",
+      "What are you in the mood for?",
+      { type: "choices", items: ["Dinner idea", "Use my leftovers", "Meal plan", "Baking help"] },
+    ]],
+    ["ada", "Can you show all the moss-bot stuff you have", [
+      "Here are the five forms I can use. I've shown the three I can demo right now.",
+      "**1. Choices.** Tap a button and it sends those exact words.",
+      { type: "choices", items: ["Morning", "Afternoon", "Evening"] },
+      "**2. Links.** Tap to open a real public web page.",
+      { type: "links", items: [
+        { title: "Serious Eats", caption: "Recipes and kitchen science", url: "https://www.seriouseats.com/" },
+        { title: "BBC Good Food", caption: "Everyday recipes", url: "https://www.bbcgoodfood.com/" },
+      ] },
+      "**3. Map.** Pins for places I know.",
+      { type: "map", items: [
+        { title: "Mercato Centrale", caption: "Florence", lat: 43.7765, lon: 11.2532 },
+        { title: "Borough Market", caption: "London", lat: 51.5055, lon: -0.091 },
+      ] },
+      "Photos and a coding session are the other two: I need a picture or a session to show them.",
+    ]],
   ] as const;
+  const fenced = (block: unknown): string => ["```moss-bot", JSON.stringify(block), "```"].join("\n");
   for (const [bot, phrase, block] of scenes) {
-    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : "coral", eyes: "round" } });
+    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : bot === "juniper" || bot === "ada" ? "orchid" : "coral", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase()+bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);
     engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
-    const files = block.type === "photos" ? ["moss/build/icons/256x256.png", "desktop/build/icons/256x256.png"].map((file, i) => ({
+    const files = "type" in block && block.type === "photos" ? ["moss/build/icons/256x256.png", "desktop/build/icons/256x256.png"].map((file, i) => ({
       n: i + 1, name: "Icon " + (i + 1), kind: "picture", state: "ok", preview: readFileSync(join(import.meta.dir, "../..", file)).toString("base64"),
     })) : undefined;
-    engine.say(bot, { type: "assistant_message", text: ["```moss-bot", JSON.stringify(block), "```"].join("\n"), files });
+    engine.say(bot, { type: "assistant_message", text: "type" in block ? fenced(block) : block.map((x) => typeof x === "string" ? x : fenced(x)).join("\n\n"), files });
   }
 }
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };

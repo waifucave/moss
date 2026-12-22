@@ -1123,6 +1123,39 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
 
   const basic = (part: unknown) => reply(["```moss-bot", JSON.stringify(part), "```"].join("\n"));
 
+  /** The pieces of a reply as they stand: a bubble's words, or a component's kind. */
+  const pieces = async (text: string): Promise<string[]> => {
+    const r = await draw(IDLE(), reply(text));
+    const row = [...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!;
+    const got = [...row.children].map((n) => n.matches(".basic-reply") ? `[${n.getAttribute("data-part")}]` : n.matches("[data-bubble=bot]") ? n.textContent!.trim().replace(/\s+/g, " ") : n.className);
+    expect(row.querySelector(".bubble .basic-reply")).toBeNull();
+    r.unmount();
+    return got.filter((x) => x !== "bubble__time");
+  };
+  const fence = (part: unknown) => ["```moss-bot", JSON.stringify(part), "```"].join("\n");
+  const PICKS = fence({ type: "choices", items: ["Dinner idea", "Meal plan"] });
+  const LINKS = fence({ type: "links", items: [{ title: "Recipes", url: "https://example.org/" }] });
+  const MAP = fence({ type: "map", items: [{ title: "Market", lat: 38.7, lon: -9.1 }] });
+
+  test("a bot's words stand in bubbles and its components between them, the paragraph that leads to one in a bubble of its own", async () => {
+    expect(await pieces(`I can help with recipes.\n\nWhat are you in the mood for?\n\n${PICKS}`))
+      .toEqual(["I can help with recipes.", "What are you in the mood for?", "[choices]"]);
+    expect(await pieces(`Here are the forms.\n\n**1. Choices.** Tap one.\n\n${PICKS}\n\n**2. Links.** Tap to open.\n\n${LINKS}\n\n**3. Map.** Pins.\n\n${MAP}\n\nThat's all.\n\nAsk for more.`))
+      .toEqual(["Here are the forms.", "1. Choices. Tap one.", "[choices]", "2. Links. Tap to open.", "[links]", "3. Map. Pins.", "[map]", "That's all. Ask for more."]);
+  });
+
+  test("a list before a component stays whole with its text; components side by side and words around nothing make no empty bubble", async () => {
+    expect(await pieces(`Two ideas:\n\n- Soup\n- Rice\n\n${PICKS}`)).toEqual(["Two ideas: Soup Rice", "[choices]"]);
+    expect(await pieces(`${PICKS}\n\n${LINKS}`)).toEqual(["[choices]", "[links]"]);
+  });
+
+  test("a reply without components is one bubble, and a malformed block is readable text in it", async () => {
+    expect(await pieces("One.\n\nTwo.")).toEqual(["One. Two."]);
+    const got = await pieces('Pick one.\n\n```moss-bot\n{"type":"choices","items":[]}\n```');
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain('"items":[]');
+  });
+
   test("a choice sends exactly its words and a link opens its destination without sending", async () => {
     sent = []; opened = [];
     const choices = await draw(IDLE(), basic({ type: "choices", items: ["Tomorrow", "Not now"] }));
