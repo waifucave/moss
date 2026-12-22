@@ -100,7 +100,7 @@ async function quietShots() {
     for (let job; (job = jobs.shift());) {
       const { theme, width, size, scene } = job;
       const { browser, page, errors } = await open(theme, size);
-      page.setDefaultTimeout(8000);
+      page.setDefaultTimeout(45000);
       try {
         for (const s of scene.steps) await step(page, size, s);
         // The page it is laid beside has no pointer on it.
@@ -113,7 +113,7 @@ async function quietShots() {
       await browser.close();
     }
   };
-  await Promise.all([work(), work(), work()]);
+  await Promise.all([work(), work()]);
 }
 
 const failed = [];

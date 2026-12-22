@@ -74,7 +74,7 @@ export function askQuiet(canvas: HTMLCanvasElement, app: string, what: string): 
 
 export function QuietTop(p: QuietTopProps) {
   const [open, setOpen] = useState(false);
-  // Redo shows once there is something to take back: after an undo, until the document is changed again.
+  // Redo shows after an undo here, once for each. (An undo by key has its redo by key, and the editor's own Edit menu has both.)
   const [undone, setUndone] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
   const label = useRef<HTMLSpanElement>(null);
