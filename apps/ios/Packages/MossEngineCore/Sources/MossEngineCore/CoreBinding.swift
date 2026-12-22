@@ -82,6 +82,9 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         try await mapped { ConnectionImpl(try await core.connect(computerId: computerId, options: ConnectOptions(clientName: clientName, areas: areas, callTimeoutMs: 30_000))) }
     }
+    func pairedByCode(_ qr: String) throws -> LinkComputer? {
+        do { return try core.pairedByCode(qr: qr).map(\.link) } catch { throw linkError(error) }
+    }
     func forgetComputer(_ id: String) throws {
         do { try core.forgetComputer(id: id) } catch { throw linkError(error) }
     }
@@ -598,6 +601,17 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func networkChanged() { c.networkChanged() }
+    func reach() -> LinkReach {
+        switch c.reach() {
+        case .up: return .up
+        case .trying: return .trying
+        case .cantReach: return .cantReach
+        case .notPaired, .removed: return .notPaired
+        }
+    }
+    func tryAgain() { c.tryAgain() }
+    func inFront(_ front: Bool) { c.inFront(front: front) }
+    func takeLog() -> [String] { c.takeLog() }
     func disconnect() { c.disconnect() }
 }
 
@@ -740,6 +754,7 @@ public enum MossEngine {
             visible: { visibleText(text: $0, name: false) },
             visibleName: { visibleText(text: $0, name: true) }
         )
+        factory.environmentOfCode = { try? MossPhoneCore.environmentOfCode(qr: $0) }
         factory.invitations = {
             try (incoming?.names() ?? []).compactMap { name -> String? in
                 let parts = name.split(separator: ":")

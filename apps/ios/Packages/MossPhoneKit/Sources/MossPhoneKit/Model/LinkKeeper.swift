@@ -53,6 +53,8 @@ public final class LinkKeeper {
     @ObservationIgnored private var markedAt: ContinuousClock.Instant?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var listener: Task<Void, Never>?
+    /// The link is down past the window, and the client still says it is too soon to tell: the quiet line stays.
+    @ObservationIgnored private var tooSoon = false
 
     /// `dial`: how the app dials on its return (the client's own redial by default; MOSS Code's bar also follows its sessions again).
     public init(client: EngineClient, grace: GraceHolder? = nil, window: Duration = LinkKeeper.window, dial: (() async -> Void)? = nil) {
@@ -84,22 +86,36 @@ public final class LinkKeeper {
     }
 
     /// The app was put away: hold the time the system grants, so the link keeps working a moment.
-    public func wentToBackground() { grace?.begin() }
+    public func wentToBackground() {
+        grace?.begin()
+        let client = client
+        Task { await client.inFront(false) }
+    }
 
     /// The app is back in front: the time is given back, the window starts again and the computer is dialled now.
     public func returnedToFront() async {
         grace?.end()
         mark()
+        await client.inFront(true)
         await dial()
     }
 
     private func mark() {
         markedAt = clock.now
+        tooSoon = false
         update()
         timer?.cancel()
         let w = window
         timer = Task { [weak self] in
             try? await Task.sleep(for: w)
+            // "Can't reach" is said when it is true, not when a time is up.
+            while !Task.isCancelled, let self, !self.up {
+                self.tooSoon = await self.client.linkReach() == .trying
+                guard !Task.isCancelled else { return }
+                self.update()
+                guard self.tooSoon else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             guard !Task.isCancelled else { return }
             self?.update()
         }
@@ -107,7 +123,7 @@ public final class LinkKeeper {
 
     private func update() {
         guard let at = markedAt else { reconnecting = false; return }
-        reconnecting = !up && clock.now - at < window
+        reconnecting = !up && (clock.now - at < window || tooSoon)
     }
 }
 

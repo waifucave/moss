@@ -91,6 +91,8 @@ class KeepAliveTimingTest {
                 // again (three tries, then the row fails).
                 var t0 = 0L
                 for (attempt in 1..3) {
+                    // The app is put away, as its root does it: in front, the phone would find the computer again within 5 s by itself.
+                    link.wentAway()
                     get(port, "/halt")
                     until("the phone sees the link gone", 30_000, 50) { client.connectionState() != ConnectionState.Connected }
                     // The phone dials with backoff, failing, as it did while the app was away: long enough to be in a long step.

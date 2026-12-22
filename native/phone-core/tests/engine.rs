@@ -176,6 +176,13 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
     let computer = paired.expect("the pairing completed");
     assert_eq!(computer.name, "Studio");
     assert_eq!(computer.app, PhoneApp::Moss);
+    // The first connection, right after the pairing, as the app makes it.
+    let first = std::time::Instant::now();
+    let conn = core.clone().connect(computer.id.clone(), ConnectOptions { client_name: "phone-core test".into(), areas: vec![], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "the first link after the pairing", |e| matches!(e, ConnEvent::Up)).await;
+    println!("FIRST-LINK right after a pairing: up after {} ms", first.elapsed().as_millis());
+    assert!(first.elapsed() < Duration::from_secs(5), "{:?}", first.elapsed());
+    conn.disconnect();
     // The engine lists the phone, with the same id the phone derives from its own key.
     let me = core.identity();
     engine.ok(json!({ "cmd": "waitDevice", "device": me.device_id })).await;

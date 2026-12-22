@@ -19,7 +19,7 @@ Frames go both ways: a big-endian u32 length, then that many bytes. The first by
 
 - `0`: a JSON control message.
   - From the core: `{"op": …}`. The ops are `init`, `dial`, `open`, `finish`, `reset`, `close`, `allow`, `networkChanged`, `netReport` and `shutdown`.
-  - To the core: `{"ev": …}`. The events are `ready`, `dialed`, `dialFailed`, `incoming`, `stream`, `fin`, `reset`, `path`, `closed`, `netReport`, `error` and `stopped`.
+  - To the core: `{"ev": …}`. The events are `ready`, `dialed`, `dialFailed`, `incoming`, `stream`, `fin`, `reset`, `path`, `closed`, `addr` (this device's relay and addresses, whenever they change), `refused` (a connection turned away at the door, by kind and count), `netReport`, `error` and `stopped`.
 - `1`: stream bytes: a big-endian u64 stream id, then the data.
   - The core opens streams with even ids.
   - The sidecar numbers the streams it accepts with odd ids.

@@ -1,18 +1,14 @@
-import { iconElement } from "../icons/element";
-// Both desktop roots use this before plugin frames exist. Keep it independent of React and the engine.
+// The first-time guide's drawings, in both desktop roots. Keep it independent of React and the engine.
 import { materialSVG, type Material } from "../faces/materials";
 import * as face from "../faces/living-bots";
 import * as shard from "../shards/shard-bots";
 
 export type Product = "MOSS" | "MOSS Code";
-export type Phase = "connecting" | "slow" | "failed" | "connected";
-export type Reaction = Phase | "welcome" | "choice" | "approval" | "done";
+export type Reaction = "welcome" | "choice" | "approval" | "done";
 const faceMood: Record<Reaction, face.Mood> = {
-  connecting: "asleep", slow: "thinking", failed: "stuck", connected: "listening",
   welcome: "listening", choice: "idle", approval: "asking", done: "done",
 };
 const shardMood: Record<Reaction, shard.Mood> = {
-  connecting: "thinking", slow: "working", failed: "asleep", connected: "done",
   welcome: "idle", choice: "thinking", approval: "working", done: "done",
 };
 
@@ -70,7 +66,7 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     const bot = face.makeBot(preview?.name ?? "MOSS", preview?.look ?? { shape: "tile", color: "coral", eyes: "round" });
     const mood = faceMood[reaction];
     const life = face.wake(bot, mood);
-    for (let i = 0; i < (mood === "thinking" ? 82 : mood === "stuck" ? 39 : 27); i++) face.step(bot, life, 1/30);
+    for (let i = 0; i < 27; i++) face.step(bot, life, 1/30);
     const material = preview ? preview.look.material ?? "flat" : "glow";
     const surface = dark ? "#1c1b19" : "#fcfbf7";
     hero.dataset.material = material;
@@ -97,84 +93,6 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
   }
   if (!calm && !preview) hero.classList.add("day-rise");
   return () => { if (frame) cancelAnimationFrame(frame); art.remove(); };
-}
-
-export interface Actions { environment?(): string | undefined; retry(): void; settings(devices: boolean): void }
-export function connectionScreen(host: HTMLElement, app: Product, phase: Phase, actions: Actions, reason?: string, still = false) {
-  host.className = "daybreak day-connect";
-  host.dataset.phase = phase;
-  const scene = document.createElement("div");
-  scene.className = "day-scene";
-  const title = document.createElement("h1");
-  title.setAttribute("role", "status");
-  const name = actions.environment?.() || "this environment";
-  title.textContent = ({ connecting: "Connecting", slow: "Finding " + name, failed: "Can’t reach " + name, connected: "Connected" })[phase];
-  const body = document.createElement("div");
-  body.className = "day-body";
-  body.append(scene, title);
-  const brand = document.createElement("strong");
-  brand.textContent = app;
-  host.replaceChildren(brand, body);
-  if (phase === "slow" || phase === "failed") {
-    const detail = document.createElement("p");
-    detail.textContent = phase === "slow" ? "Taking a little longer" : reason ?? `The local engine hasn’t started. Start ${app} again.`;
-    body.append(detail);
-  }
-  if (phase === "failed") {
-    const button = (label: string, run: () => void, primary = false) => {
-      const b = document.createElement("button");
-      b.textContent = label;
-      if (primary) b.className = "day-primary";
-      b.onclick = run;
-      body.append(b);
-      return b;
-    };
-    button("Switch environment", () => actions.settings(true)).append(iconElement("chevron-right", 16));
-    button("Try again", actions.retry, true);
-    button("Open Settings", () => actions.settings(false));
-  }
-  return sunrise(scene, app, phase, still);
-}
-
-export function startConnection(host: HTMLElement, product: Product, actions: Actions) {
-  let phase: Phase | undefined;
-  let clear = () => {};
-  let reveal: ReturnType<typeof setTimeout>;
-  let slow: ReturnType<typeof setTimeout>;
-  let retryTimeout: ReturnType<typeof setTimeout>;
-  const cancel = () => { clearTimeout(retryTimeout); clearTimeout(reveal); clearTimeout(slow); };
-  function draw(next: Phase, reason?: string) {
-    if (phase === next) return;
-    clear();
-    phase = next;
-    clear = connectionScreen(host, product, next, { ...actions, retry() {
-      begin();
-      actions.retry();
-      retryTimeout = setTimeout(() => { cancel(); draw("failed", reason); }, 6000);
-    } }, reason);
-  }
-  function begin() {
-    cancel();
-    clear();
-    phase = undefined;
-    host.replaceChildren();
-    host.className = "day-pending";
-    reveal = setTimeout(() => draw("connecting"), 200);
-    slow = setTimeout(() => draw("slow"), 3000);
-  }
-  begin();
-  return {
-    fail(reason?: string) { cancel(); draw("failed", reason); },
-    stop(connected = false) {
-      cancel();
-      if (connected && phase && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-        draw("connected");
-        host.inert = true;
-        host.classList.add("day-arrive");
-        setTimeout(() => { clear(); host.remove(); }, 380);
-      } else { clear(); host.remove(); }
-    },
-  };
 }
 
 export const levels = [
