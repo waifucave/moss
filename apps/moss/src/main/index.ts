@@ -1013,13 +1013,13 @@ function wireBridge(): void {
     return takeOver.giveBack(tab);
   });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
-  handle("moss:screen-displays", (_w, a) => remoteScreens.displays(str(a.computer, 200) ?? ""));
+  handle("moss:screen-environments", () => remoteScreens.environments());
   handle("moss:screen-watch", (w, a) => {
     const computer = str(a.computer, 200);
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
-    if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
+    if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: "No display." };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
-    return remoteScreens.watch(computer, display, a.preview === true);
+    return remoteScreens.watch(computer, display);
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });

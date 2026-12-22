@@ -29,7 +29,7 @@ describe("MOSS's Screen card", () => {
     const grants = { available: true, screenRecording: false, accessibility: false };
     const c = await card(grants);
     await act(async () => { fireEvent.click(c.r.container.querySelector("[data-screen-button]")!); });
-    expect(c.r.container.textContent).toContain("reopens automatically");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Follow the small MOSS Screen window.");
     grants.screenRecording = grants.accessibility = true;
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
@@ -39,19 +39,20 @@ describe("MOSS's Screen card", () => {
 
   test("the state line says what is off, in plain words", () => {
     expect(screenStateLine({ available: true, screenRecording: true, accessibility: true })).toBe("Allowed");
-    expect(screenStateLine({ available: true, screenRecording: false, accessibility: false })).toBe("Screen Recording is off");
-    expect(screenStateLine({ available: true, screenRecording: true, accessibility: false })).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(screenStateLine({ available: true, screenRecording: false, accessibility: false })).toBe("Not allowed yet");
+    expect(screenStateLine({ available: true, screenRecording: true, accessibility: false })).toBe("Watching is allowed, control isn't");
+    expect(screenStateLine({ available: true, screenRecording: true, accessibility: true, limited: true })).toBe("Watching is allowed. Control may be limited to some apps.");
     expect(screenStateLine({ available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false })).toBe("Not available on this environment yet: screen control isn't on Windows yet");
   });
 
-  test("opening it only reads; Allow… asks once, and the line then says what macOS has given", async () => {
+  test("opening it only reads; Allow… asks once, and the line then points to the window that opened", async () => {
     const c = await card({ available: true, screenRecording: false, accessibility: false }, { available: true, screenRecording: true, accessibility: false });
     expect(c.calls).toEqual(["read"]);
     expect(c.r.container.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
-    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Not allowed yet");
     await act(async () => { (c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(c.calls.filter((x) => x === "ask")).toEqual(["ask"]);
-    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Follow the small MOSS Screen window.");
     expect((c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).textContent).toBe("Allow…");
     c.r.unmount();
   });

@@ -9,10 +9,12 @@ extension ScreenWatchModel: Identifiable {
 public struct ScreenDisplaysScreen: View {
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
+    /// With one display, its live view opens by itself, once.
+    @State private var opensOnly: Bool
     let computerName: String
 
-    public init(model: ScreenDisplaysModel, computerName: String) {
-        _model = State(initialValue: model); self.computerName = computerName
+    public init(model: ScreenDisplaysModel, computerName: String, opensOnlyDisplay: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; _opensOnly = State(initialValue: opensOnlyDisplay)
     }
 
     public var body: some View {
@@ -40,71 +42,137 @@ public struct ScreenDisplaysScreen: View {
         .navigationTitle("Screen")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
+        .onChange(of: model.state) { _, state in
+            guard opensOnly, case .loaded(let displays) = state else { return }
+            opensOnly = false
+            if displays.count == 1 { watching = model.watchModel(for: displays[0]) }
+        }
         .fullScreenCover(item: $watching) { m in
-            NavigationStack { ScreenWatchScreen(model: m, computerName: computerName) }
+            NavigationStack { ScreenWatchScreen(model: m, computerName: computerName, displays: model.displays, watch: { model.watchModel(for: $0) }) }
         }
     }
 }
 
-/// The live view of one display of the person's computer, with the person's touches and keys going to it.
+/// The live view of a display of the person's computer, with the person's touches and keys going to it: upright with its controls below, and on its side
+/// with the picture over the whole phone.
 public struct ScreenWatchScreen: View {
-    @Bindable var model: ScreenWatchModel
+    @State private var model: ScreenWatchModel
+    /// All the computer's displays, the watched one among them.
+    let displays: [ComputerDisplay]
+    let watch: (ComputerDisplay) -> ScreenWatchModel
     let computerName: String
-    @State private var typing = false
+    @State private var typing: Bool
+    @State private var zoom = ScreenZoom()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: ScreenWatchModel, computerName: String) { self.model = model; self.computerName = computerName }
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.watch = watch; _typing = State(initialValue: typing)
+    }
 
     public var body: some View {
-        VStack(spacing: 10) {
-            if model.relayed {
-                Text(ScreenWatchModel.relayWords).font(.footnote).foregroundStyle(Theme.subtle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("screen-relay-note")
+        GeometryReader { page in
+            let wide = page.size.width > page.size.height + 80
+            Group {
+                if wide { lying } else { upright }
             }
-
-            if let notice = model.computerNotice {
-                Text(notice).font(.footnote).foregroundStyle(Theme.subtle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("screen-computer-notice")
-            }
-
-            screen
-                .frame(maxWidth: .infinity)
-                .aspectRatio(aspect, contentMode: .fit)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay { cursorLayer }
-                .overlay {
-                    ScreenTouchSurface(active: model.canControl) { g, size in model.handle(g, in: size) }
-                }
-                .background {
-                    ScreenKeyboard(active: model.canControl, soft: typing,
-                                   onText: { model.type($0) }, onDelete: { model.deleteBackward() },
-                                   onKey: { down, hid, mods in model.hardwareKey(down: down, hid: hid, modifiers: mods) },
-                                   onCancelKeys: { model.cancelKeys() })
-                        .frame(width: 1, height: 1).accessibilityHidden(true)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .accessibilityIdentifier("screen-picture")
-
-            status
-            controls
-            Spacer(minLength: 0)
+            .toolbar(wide ? .hidden : .visible, for: .navigationBar)
+            .statusBarHidden(wide)
         }
-        .padding(.horizontal, 12).padding(.top, 8)
         .navigationTitle(computerName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-        .task { model.start() }
+        .task(id: ObjectIdentifier(model)) { model.start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
-        .onDisappear { model.stop() }
+        .onAppear { PhoneOrientation.mayTurn(true) }
+        .onDisappear { model.stop(); PhoneOrientation.mayTurn(false) }
     }
 
-    private var aspect: CGFloat {
-        let d = model.display
-        guard d.width > 0, d.height > 0 else { return 16.0 / 10.0 }
-        return d.width / d.height
+    private var upright: some View {
+        VStack(spacing: 10) {
+            if model.relayed { note(ScreenWatchModel.relayWords, "screen-relay-note") }
+            if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
+            room(on: Theme.softButton).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            status
+            if model.canControl {
+                if typing { keys } else {
+                    Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                }
+                HStack(spacing: 12) { buttons }
+            }
+            controlNote
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    /// The picture has the whole phone; what the person needs lies over its edge.
+    private var lying: some View {
+        VStack(spacing: 6) {
+            room(on: .black).ignoresSafeArea(.container, edges: .vertical)
+                .overlay(alignment: .topTrailing) {
+                    // Beside the picture, or in one row while the keyboard leaves no height for them.
+                    (typing ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))) {
+                        Button { dismiss() } label: { MossGlyph(.close, size: 20).frame(width: 30, height: 30) }
+                            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Done").accessibilityIdentifier("screen-done")
+                        if model.canControl { buttons }
+                    }
+                    .padding(8)
+                }
+                .overlay(alignment: .bottom) { VStack(spacing: 4) { status; controlNote }.padding(8) }
+            if model.canControl, typing { keys.padding(.bottom, 4) }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private var controlNote: some View {
+        if let note = model.controlNote {
+            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+        }
+    }
+
+    private func note(_ words: String, _ id: String) -> some View {
+        Text(words).font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(id)
+    }
+
+    private var help: String {
+        model.directTouch ? "Touch where you want to click. Drag with two fingers to scroll, pinch to zoom."
+            : "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag."
+    }
+
+    // MARK: The picture
+
+    /// The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too.
+    private func room(on ground: Color) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                ground
+                screen
+                    .frame(width: max(1, zoom.size.width), height: max(1, zoom.size.height))
+                    .background(Color.black)
+                    .overlay { cursorLayer }
+                    .offset(x: zoom.origin.x, y: zoom.origin.y)
+                    .accessibilityIdentifier("screen-picture")
+                ScreenTouchSurface(active: model.canControl, zooms: model.framesShown > 0, onGesture: { g, _ in
+                    model.handle(zoom.onPicture(g), in: zoom.size)
+                    if !model.directTouch { zoom.follow(model.pointer.position, display: model.display.size) }
+                }, onPinch: { factor, at, by in zoom.pinch(factor, around: at, by: by) })
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
+            .onChange(of: geo.size, initial: true) { _, size in zoom.lay(room: size, display: model.display.size) }
+            .onChange(of: ObjectIdentifier(model)) { _, _ in
+                zoom = ScreenZoom()
+                zoom.lay(room: geo.size, display: model.display.size)
+            }
+        }
+        .background {
+            ScreenKeyboard(active: model.canControl, soft: typing,
+                           onText: { model.type($0) }, onDelete: { model.deleteBackward() },
+                           onKey: { down, hid, mods in model.hardwareKey(down: down, hid: hid, modifiers: mods) },
+                           onCancelKeys: { model.cancelKeys() })
+                .frame(width: 1, height: 1).accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder private var screen: some View {
@@ -134,7 +202,7 @@ public struct ScreenWatchScreen: View {
     /// The computer's pointer, drawn from its shape at its hotspot, scaled with the picture.
     private var cursorLayer: some View {
         GeometryReader { geo in
-            if let frame = model.cursorFrame(in: geo.size), let shape = model.cursorShape {
+            if let frame = model.cursorFrame(in: geo.size, least: 0.75), let shape = model.cursorShape {
                 Image(uiImage: shape.image).resizable().interpolation(.high)
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
@@ -157,46 +225,75 @@ public struct ScreenWatchScreen: View {
         }
     }
 
-    @ViewBuilder private var controls: some View {
-        if model.canControl {
-            VStack(spacing: 8) {
-                HStack {
-                    Toggle("Direct touch", isOn: $model.directTouch).fixedSize()
-                        .accessibilityIdentifier("screen-direct-touch")
-                    Spacer()
-                    Button { typing.toggle() } label: {
-                        Label(typing ? "Hide keyboard" : "Keyboard", moss: typing ? .hideKeyboard : .keyboard)
-                    }
-                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
-                    .accessibilityIdentifier("screen-keyboard")
+    // MARK: The controls
+
+    @ViewBuilder private var buttons: some View {
+        control(typing ? .hideKeyboard : .keyboard, typing ? "Hide keyboard" : "Keyboard", "screen-keyboard") { typing.toggle() }
+        control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() }
+        if displays.count > 1 {
+            Menu {
+                Picker("Display", selection: Binding(get: { model.display.id }, set: { show($0) })) {
+                    ForEach(displays) { d in Text("\(d.name), \(d.sizeText)").tag(d.id) }
                 }
-                if typing {
-                    HStack(spacing: 6) {
-                        ForEach(ScreenKeys.Soft.allCases, id: \.self) { k in
-                            Button { model.press(k) } label: {
-                                switch k {
-                                case .escape, .tab: Text(k.label)
-                                case .left: MossGlyph(.arrowLeft, size: 18)
-                                case .up: MossGlyph(.arrowUp, size: 18)
-                                case .down: MossGlyph(.arrowDown, size: 18)
-                                case .right: MossGlyph(.arrowRight, size: 18)
-                                }
-                            }
-                            .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityLabel(k.accessibilityName)
-                        }
-                    }
-                    // Hardware arrows always point in their physical directions.
-                    .environment(\.layoutDirection, .leftToRight)
+            } label: { MossGlyph(.monitor, size: 20).frame(width: 30, height: 30) }
+                .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
+        }
+        Menu {
+            Toggle("Direct touch", isOn: Bindable(model).directTouch).accessibilityIdentifier("screen-direct-touch")
+        } label: { MossGlyph(.more, size: 20).frame(width: 30, height: 30) }
+            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("More").accessibilityIdentifier("screen-more")
+    }
+
+    private func control(_ icon: MossIcon, _ name: String, _ id: String, _ press: @escaping () -> Void) -> some View {
+        Button(action: press) { MossGlyph(icon, size: 20).frame(width: 30, height: 30) }
+            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel(name).accessibilityIdentifier(id)
+    }
+
+    /// Another display of the same computer, in the same place.
+    private func show(_ id: UInt32) {
+        guard id != model.display.id, let next = displays.first(where: { $0.id == id }) else { return }
+        let direct = model.directTouch
+        model.stop()
+        model = watch(next)
+        model.directTouch = direct
+    }
+
+    /// The keys the phone's keyboard lacks, in one row that scrolls. A modifier is held for the next key.
+    private var keys: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach([ScreenKeys.Soft.escape, .tab], id: \.self, content: key)
+                ForEach(ScreenKeys.modifiers(model.display.os), id: \.modifier) { m in
+                    let on = model.heldForNext.contains(m.modifier)
+                    Button { model.toggle(m.modifier) } label: { Text(m.label).frame(minWidth: 20) }
+                        .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(on ? Color(uiColor: .systemBackground) : .primary)
+                        // Held, it is filled: which one is down must be seen at a glance.
+                        .background(on ? Theme.inverse : .clear, in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel(m.name).accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("screen-key-\(m.modifier.rawValue)")
                 }
-                Text(model.directTouch ? "Touch where you want to click. Drag with two fingers to scroll." : "Drag to move the pointer, tap to click, tap with two fingers to right-click, drag with two fingers to scroll. Hold, then drag, to drag.")
-                    .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                ForEach(ScreenKeys.Soft.allCases.dropFirst(2), id: \.self, content: key)
             }
         }
-        if let note = model.controlNote {
-            Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+        // Hardware arrows always point in their physical directions.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityIdentifier("screen-keys")
+    }
+
+    private func key(_ k: ScreenKeys.Soft) -> some View {
+        Button { model.press(k) } label: {
+            switch k {
+            case .left: MossGlyph(.arrowLeft, size: 18)
+            case .up: MossGlyph(.arrowUp, size: 18)
+            case .down: MossGlyph(.arrowDown, size: 18)
+            case .right: MossGlyph(.arrowRight, size: 18)
+            default: Text(k.label).fixedSize()
+            }
         }
+        .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
+        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityLabel(k.accessibilityName)
     }
 }
 
@@ -204,8 +301,13 @@ public struct ScreenWatchScreen: View {
 /// pointer's hover, clicks and scrolling. All reported in the surface's own points; the model turns them into input. A
 /// drag the system cancels (a call, a system gesture) is reported as cancelled, so every button held is let go.
 struct ScreenTouchSurface: UIViewRepresentable {
+    /// The touches go to the computer.
     var active: Bool
+    /// There is a picture to make larger, whether or not it can be controlled.
+    var zooms: Bool
     var onGesture: (ScreenGesture, CGSize) -> Void
+    /// Two fingers apart or together: the factor since the last report, where, and how far both moved.
+    var onPinch: (CGFloat, CGPoint, CGVector) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -232,13 +334,14 @@ struct ScreenTouchSurface: UIViewRepresentable {
         wheel.allowedTouchTypes = []
         let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.held(_:)))
         hold.minimumPressDuration = 0.35
+        let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinched(_:)))
         let hover = UIHoverGestureRecognizer(target: c, action: #selector(Coordinator.hovered(_:)))
-        for g in [tap, twoTap, secondary, pan, pointerDrag, scroll, wheel, hold, hover] as [UIGestureRecognizer] { v.addGestureRecognizer(g) }
+        for g in [tap, twoTap, secondary, pan, pointerDrag, scroll, wheel, pinch, hold, hover] as [UIGestureRecognizer] { v.addGestureRecognizer(g) }
         return v
     }
 
     func updateUIView(_ v: UIView, context: Context) {
-        v.isUserInteractionEnabled = active
+        v.isUserInteractionEnabled = active || zooms
         context.coordinator.parent = self
     }
 
@@ -294,6 +397,16 @@ struct ScreenTouchSurface: UIViewRepresentable {
             let t = r.translation(in: r.view)
             r.setTranslation(.zero, in: r.view)
             report(.scroll(at: r.location(in: r.view), delta: CGVector(dx: t.x, dy: t.y)), r.view)
+        }
+        private var lastPinch: CGPoint = .zero
+        @objc func pinched(_ r: UIPinchGestureRecognizer) {
+            guard let parent, parent.zooms, r.numberOfTouches >= 2 || r.state == .began else { return }
+            let p = r.location(in: r.view)
+            if r.state == .began { lastPinch = p }
+            guard r.state == .began || r.state == .changed else { return }
+            parent.onPinch(r.scale, p, CGVector(dx: p.x - lastPinch.x, dy: p.y - lastPinch.y))
+            r.scale = 1
+            lastPinch = p
         }
         @objc func held(_ r: UILongPressGestureRecognizer) {
             guard let phase = Self.phase(r.state) else { return }

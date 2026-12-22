@@ -15,6 +15,8 @@ export interface MountScreenOptions extends Omit<ScreenHostOptions, "helper"> {
   helper?: ScreenHelperChoice;
   transport: ScreenHostOptions["transport"] & { onStream: (label: string, fn: (stream: LinkStream, meta: unknown, from: string) => void) => () => void };
   deviceOf?: (ctx: MethodContext) => string | undefined;
+  /** What can't be done from elsewhere while no one is here; this computer's own settings by default. */
+  away?: () => Promise<string[]>;
   /** The person's own app watching another computer through this engine (`screen.remote.*`): the computer's device by its name. Left out: none. */
   remote?: { deviceOf: ScreenRemoteOptions["deviceOf"]; attachMs?: number };
 }
@@ -29,13 +31,15 @@ export interface MountedScreen {
 }
 
 export function mountScreen(o: MountScreenOptions): MountedScreen {
-  const { helper, transport, deviceOf, remote: remoteOpts, ...rest } = o;
-  const host = new ScreenHost({ ...rest, transport, helper: helper ?? screenHelperFor() });
+  const { helper, transport, deviceOf, away, remote: remoteOpts, ...rest } = o;
+  const start = helper ?? screenHelperFor();
+  const copy = "unavailable" in start ? undefined : start.copy;
+  const host = new ScreenHost({ ...rest, transport, helper: start });
   const offStream = transport.onStream(SCREEN_CONTROL_LABEL, (stream, meta, from) => host.attachControl(stream, meta, from));
-  const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, deviceOf: remoteOpts.deviceOf, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
+  const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, ...(copy !== undefined ? { copy } : {}), deviceOf: remoteOpts.deviceOf, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
   return {
     host,
-    handlers: screenMethodHandlers({ host, ...(deviceOf !== undefined ? { deviceOf } : {}) }),
+    handlers: screenMethodHandlers({ host, ...(away !== undefined ? { away } : {}), ...(deviceOf !== undefined ? { deviceOf } : {}) }),
     ...(remote !== undefined ? { remote, remoteHandlers: screenRemoteHandlers(remote) } : {}),
     close() {
       offStream();

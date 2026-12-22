@@ -14,6 +14,8 @@ interface ScreenGrants {
   /** Said by a Windows or Linux computer, which has no macOS grants (a Mac says neither). */
   os?: "windows" | "linux";
   session?: "x11" | "wayland";
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited?: boolean;
 }
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -31,25 +33,26 @@ export function screenStateLine(g: ScreenGrants): string {
   if (!g.available) return S.screenUnavailable(g.reason);
   if (!g.screenRecording) return S.screenRecordingOff;
   if (!g.accessibility) return S.screenAccessibilityOff;
+  if (g.limited === true) return S.screenLimited;
   return S.screenAllowed;
 }
 
 /** Whether the row offers Allow…: on a Mac while a grant is off, on a Wayland desktop until it kept the choice. Windows and X11 have nothing to allow. */
 export function screenOffersAllow(g: ScreenGrants): boolean {
   if (!g.available) return false;
-  if (g.os === undefined) return !(g.screenRecording && g.accessibility);
+  if (g.os === undefined) return !(g.screenRecording && g.accessibility && g.limited !== true);
   return g.os === "linux" && g.session === "wayland" && !g.screenRecording;
 }
 
 /** `call` is the entry's door to the core (`screen.permissions`, `screen.ask`): the row reads nothing of its own, so it also draws in a page with no mounted entry. */
-export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unknown> }) {
+export function ScreenRow({ call: ask }: { call: (method: string, params?: Record<string, unknown>) => Promise<unknown> }) {
   const id = useId();
   const [grants, setGrants] = useState<ScreenGrants | undefined>(undefined);
   const [polls, setPolls] = useState(0);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const call = (m: string): Promise<ScreenGrants> => ask(m) as Promise<ScreenGrants>;
+  const call = (m: string, p: Record<string, unknown> = {}): Promise<ScreenGrants> => ask(m, p) as Promise<ScreenGrants>;
   useEffect(() => {
-    const refresh = () => { void call("screen.permissions").then(g => { setGrants(g); setNote(undefined); }, () => undefined); };
+    const refresh = () => { void call("screen.permissions", { fresh: true }).then(g => { setGrants(g); setNote(undefined); }, () => undefined); };
     refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
@@ -57,15 +60,16 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
   // After a press the person may still be at macOS's prompt: read again for a while, then stop.
   useEffect(() => {
     if (polls === 0 || polls > SCREEN_POLL_MAX) return;
-    if (grants?.screenRecording === true && (grants.accessibility || grants.session === "wayland")) return;
+    if (grants?.screenRecording === true && ((grants.accessibility && grants.limited !== true) || grants.session === "wayland")) return;
     const t = setTimeout(() => {
-      void call("screen.permissions").then(g => { setGrants(g); setNote(undefined); }, () => undefined);
+      void call("screen.permissions", { fresh: true }).then(g => { setGrants(g); setNote(undefined); }, () => undefined);
       setPolls(polls + 1);
     }, SCREEN_POLL_MS);
     return () => clearTimeout(t);
   }, [polls, grants]);
   if (grants === undefined) return null;
-  const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
+  // On a Mac the press opened MOSS Screen's own window: the row points to it while it is read again.
+  const following = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && screenOffersAllow(grants);
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const press = (): void => {
     setNote(undefined);
@@ -76,11 +80,11 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}<HelpMark text={grants.os === undefined ? S.screenDetail : S.screenDetailPlain} /></span>
-        <span className="cl-settings__detail" data-screen-state>{checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)}</span>
+        <span className="cl-settings__detail" data-screen-state>{following ? S.screenFollow : screenStateLine(grants)}</span>
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
-        {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
+        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
       </div>
     </div>
   );
