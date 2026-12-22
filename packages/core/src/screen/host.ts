@@ -181,6 +181,9 @@ interface Viewer {
   /** When the session began, and what had been sent when the last second's numbers were taken. */
   since: number;
   counted: { at: number; sent: number };
+  /** The acks of the last second: how many, and how long after their pictures were sent; and the mean last told. */
+  round: { n: number; ms: number };
+  roundMs?: number;
   /** What the viewer last said it sees. */
   report?: ScreenReport;
   /** What the capture sends it: video, or stills (a relayed link's, or a capture another viewer's relay made stills). */
@@ -236,6 +239,8 @@ interface Capture {
   noEncoder?: boolean;
   /** The helper's own totals at its last `stats`: pictures the screen gave, and pictures its encoder could not take. */
   told?: { captured: number; busy: number };
+  /** From the screen's change to the encoded picture, as the helper last said it. */
+  encodeMs?: number;
   /** The least time between a picture's stamp and its arrival here, in microseconds: what turns this clock into the stream's. */
   clockUs?: number;
   /** Resolves when the helper says it is waiting (a watch is then answered, and its viewers wait for the picture). */
@@ -617,7 +622,7 @@ export class ScreenHost {
     const id = this.newId();
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, mode, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
@@ -1012,6 +1017,8 @@ export class ScreenHost {
     for (const ts of stamps) {
       const at = v.unacked.findIndex((u) => u.ts === ts);
       if (at < 0) continue;
+      v.round.n++;
+      v.round.ms += this.now() - v.unacked[at]!.at;
       for (const gone of v.unacked.splice(0, at + 1)) this.release(cap, v, gone.ts, true);
     }
     if (v.done || cap === undefined) return;
@@ -1105,14 +1112,17 @@ export class ScreenHost {
     const before = cap.told;
     cap.told = captured === undefined ? undefined : { captured, busy };
     const second = captured === undefined || before === undefined ? undefined : { changed: captured - before.captured, busy: busy - before.busy };
+    cap.encodeMs = typeof ev.encodeMs === "number" && ev.encodeMs >= 0 ? Math.round(ev.encodeMs * 10) / 10 : undefined;
     const now = this.now();
     for (const v of cap.viewers) {
+      v.roundMs = v.round.n === 0 ? undefined : Math.round((v.round.ms / v.round.n) * 10) / 10;
+      v.round = { n: 0, ms: 0 };
       const took = Math.max(1, now - v.counted.at);
       const fps = Math.round(((v.sent - v.counted.sent) * 10_000) / took) / 10;
       v.counted = { at: now, sent: v.sent };
       if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
       const limit = this.limitOf(cap, v, second);
-      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: Math.round(v.kbps), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}) } satisfies ScreenControlStats));
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: Math.round(v.kbps), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
     }
   }
 
@@ -1130,7 +1140,7 @@ export class ScreenHost {
   private onNote(v: Viewer, c: Control, note: ScreenViewerNote): void {
     if (note.kind === "report") {
       v.report = note;
-      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${Math.round(v.kbps)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered} times lowered`);
+      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${Math.round(v.kbps)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered} times lowered${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
       return;
     }
     const clock = this.capture?.clockUs;

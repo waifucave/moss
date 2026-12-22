@@ -561,7 +561,7 @@ describe("how the session runs", () => {
     r.viewer.count();
     expect(said.at(-1)!.delayMs).toBe(48);
     await r.viewer.close();
-    expect((await r.inputs$()).at(-1)).toEqual({ kind: "report", fps: 55.6, delayMs: 48, width: 1920, height: 1080 });
+    expect((await r.inputs$()).at(-1)).toEqual({ kind: "report", fps: 55.6, delayMs: 48, decodeMs: 18, width: 1920, height: 1080 });
   });
 
   test("a computer that says nothing of its own numbers is sent no mark and no report", async () => {

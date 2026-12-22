@@ -83,7 +83,7 @@ enum Harness {
         }
         var last = ""
         while true {
-            let now = onMain { "clicks:\(card.view.clicks) keys:\(card.view.keys) wheels:\(card.view.wheels)" }
+            let now = onMain { "clicks:\(card.view.clicks) keys:\(card.view.keys) wheels:\(card.view.wheels) click_at:\(card.view.lastMouseDownMs)" }
             if now != last { row("card", now); last = now }
             usleep(50_000)
         }

@@ -103,6 +103,7 @@ export type Button = (typeof BUTTONS)[number];
 
 interface Slot {
   ts: bigint;
+  at: number;
   done: boolean;
   needKey: boolean;
 }
@@ -145,6 +146,8 @@ export class ScreenViewer {
   #drawn = 0;
   #bytes = 0;
   #late = 0;
+  #decoded = { n: 0, ms: 0 };
+  #decodeMs: number | undefined;
   #seconds = 0;
   #mark: { id: number; sent: number; at?: number } | undefined;
   #marks = 0;
@@ -247,7 +250,11 @@ export class ScreenViewer {
           const shown = generation === this.#generation && !this.#closed && !this.#hidden;
           if (shown) this.#show({ image: frame, width: frame.displayWidth, height: frame.displayHeight, close: () => frame.close() }, frame.timestamp);
           else frame.close();
-          for (const s of done) this.#settle(s);
+          for (const s of done) {
+            this.#decoded.n++;
+            this.#decoded.ms += this.#now() - s.at;
+            this.#settle(s);
+          }
         },
         error: (e) => {
           if (generation !== this.#generation || this.#closed) return;
@@ -277,7 +284,7 @@ export class ScreenViewer {
   }
 
   #frame(key: boolean, ts: bigint, data: Uint8Array): void {
-    const slot: Slot = { ts, done: false, needKey: false };
+    const slot: Slot = { ts, at: this.#now(), done: false, needKey: false };
     this.#slots.push(slot);
     this.#lastTs = ts;
     this.#bytes += data.byteLength;
@@ -437,6 +444,8 @@ export class ScreenViewer {
       ...(delayMs !== undefined ? { delayMs } : {}), ...(this.#stats !== undefined ? { path: this.#stats.path } : this.#state.relayed ? { path: "relay" as const } : {}),
       ...(behind ? { limit: "viewer" as const } : limit !== undefined ? { limit } : {}),
     };
+    this.#decodeMs = this.#decoded.n === 0 ? undefined : this.#decoded.ms / this.#decoded.n;
+    this.#decoded = { n: 0, ms: 0 };
     this.#countedAt = now;
     this.#drawn = this.#bytes = this.#late = 0;
     if (this.#mark !== undefined && now - this.#mark.sent > MARK_MAX_MS) this.#mark = undefined;
@@ -450,7 +459,7 @@ export class ScreenViewer {
   #report(): boolean {
     const n = this.#numbers;
     if (n === undefined || this.#stats === undefined) return false;
-    this.#write(encodeInput({ kind: "report", fps: Math.min(1000, Math.round(n.fps * 10) / 10), width: n.width, height: n.height, ...(n.delayMs !== undefined ? { delayMs: Math.round(n.delayMs) } : {}) }));
+    this.#write(encodeInput({ kind: "report", fps: Math.min(1000, Math.round(n.fps * 10) / 10), width: n.width, height: n.height, ...(n.delayMs !== undefined ? { delayMs: Math.round(n.delayMs) } : {}), ...(this.#decodeMs !== undefined ? { decodeMs: Math.round(this.#decodeMs * 10) / 10 } : {}) }));
     return true;
   }
 

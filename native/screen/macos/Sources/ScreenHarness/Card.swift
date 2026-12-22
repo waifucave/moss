@@ -14,6 +14,7 @@ final class CardView: NSView {
     var keys = 0
     var wheels = 0
     var lastMouseDownNs: UInt64 = 0
+    var lastMouseDownMs: Int64 = 0
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -24,6 +25,7 @@ final class CardView: NSView {
             && p.y >= CGFloat(TestCard.blockY) && p.y < CGFloat(TestCard.blockY + TestCard.blockH)
         if inBlock { flag.toggle() }
         clicks += 1
+        lastMouseDownMs = Int64(Date().timeIntervalSince1970 * 1000)
         lastMouseDownNs = t
     }
     override func keyDown(with event: NSEvent) { keys += 1 }

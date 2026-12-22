@@ -36,6 +36,8 @@ final class Helper: @unchecked Sendable {
     private var configSent = false
     private var width = 0, height = 0
     private var sent = 0, bytesSent = 0, keyframes = 0, busy = 0
+    /// Since the last `stats`: pictures encoded, and the milliseconds from the screen's change to the encoded picture, summed.
+    private var encodedCount = 0, encodedMs = 0.0
 
     // MARK: wire
 
@@ -290,6 +292,8 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         guard running, let p = pacer else { lock.unlock(); return }
         let ts = tsByIndex.removeValue(forKey: f.index) ?? 0
+        encodedCount += 1
+        encodedMs += Double(Int64((Clock.nowNs() &- startNs) / 1000) - ts) / 1000
         let act = p.onFrame(timestampUs: ts, key: f.keyframe, nowMs: nowMs())
         var out: [UInt8] = []
         if act.send {
@@ -367,10 +371,12 @@ final class Helper: @unchecked Sendable {
     private func sendStats() {
         lock.lock()
         guard let p = pacer, let c = capture else { lock.unlock(); return }
-        let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
+        var e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
                                 "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]
+        if encodedCount > 0 { e["encodeMs"] = (encodedMs / Double(encodedCount) * 10).rounded() / 10 }
+        encodedCount = 0; encodedMs = 0
         lock.unlock()
         send(event: e)
     }

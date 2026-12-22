@@ -193,6 +193,9 @@ export const ScreenControlStats = z.object({
   kbps: z.number().int().min(0),
   maxKbps: z.number().int().min(0),
   limit: ScreenLimit.optional(),
+  /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
+  encodeMs: z.number().finite().min(0).optional(),
+  roundMs: z.number().finite().min(0).optional(),
 });
 export type ScreenControlStats = z.infer<typeof ScreenControlStats>;
 
@@ -211,6 +214,8 @@ export const ScreenViewerNote = z.discriminatedUnion("kind", [
     fps: z.number().finite().min(0).max(1000),
     /** From an input to the first picture taken after it, on the viewer's screen (the middle one of the last few). */
     delayMs: z.number().finite().min(0).max(60_000).optional(),
+    /** From a picture's arrival to its decoded image, the last second's mean. */
+    decodeMs: z.number().finite().min(0).max(60_000).optional(),
     width: z.number().int().min(0).max(100_000),
     height: z.number().int().min(0).max(100_000),
   }),

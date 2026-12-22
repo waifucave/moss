@@ -268,7 +268,8 @@ async function main(): Promise<void> {
     const video = pictureRows("control", await take(page), 15);
     check("control_shows_video", video.fps >= 5, `${video.fps} a second`);
 
-    const presses: number[] = [];
+    // Each press's two halves: to the card (its own clock when the click came), and from there to the picture that shows it.
+    const presses: number[] = [], inward: number[] = [], outward: number[] = [];
     const PRESSES = 20;
     const block = async () => (await cdp.evaluate(page, `(() => { const r = document.querySelector("[data-screen-view]").getBoundingClientRect(); return { x: r.left + r.width * ${60 / display.width}, y: r.top + r.height * ${100 / display.height} }; })()`)) as { x: number; y: number };
     for (let i = 0; i < PRESSES; i++) {
@@ -280,9 +281,14 @@ async function main(): Promise<void> {
       const after = await take(page);
       const from = was ?? after.pictures[0]?.green;
       const flip = after.pictures.find((p) => p.green !== from && p.at >= (after.presses[0] ?? Infinity));
-      if (flip !== undefined) presses.push(flip.at - after.presses[0]!);
+      if (flip === undefined) continue;
+      presses.push(flip.at - after.presses[0]!);
+      const landed = cardCount("click_at");
+      if (landed >= after.presses[0]! && landed <= flip.at) { inward.push(landed - after.presses[0]!); outward.push(flip.at - landed); }
     }
     row("press_to_picture_ms", spread(presses));
+    row("press_to_card_ms", spread(inward));
+    row("card_to_picture_ms", spread(outward));
     row("card_clicks", cardCount("clicks"));
     check("every_press_reached_the_card", cardCount("clicks") === PRESSES, `${cardCount("clicks")} of ${PRESSES}`);
     check("presses_seen_in_the_panel", presses.length >= PRESSES * 0.9, `${presses.length} of ${PRESSES}`);
