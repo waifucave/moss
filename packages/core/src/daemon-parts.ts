@@ -49,6 +49,7 @@ import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers }
 import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
+import { pluginDataFolder } from "./plugin-host/paths";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
@@ -1051,9 +1052,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         botOf: (session) => botSide?.host.get(session)?.bot,
         ...(o.attachGate !== undefined ? { gate: o.attachGate } : {}),
         ...(o.dangerousAdded !== undefined ? { dangerousAdded: o.dangerousAdded } : {}),
+        // The plugins' own `${data}` folders (pluginDataFolder: plugin-data/<top>/<child>), where their
+        // manifests put OPENSKY_BUILTIN_SOCKET.
         socketPaths: o.attachSocketPaths ?? [
-          join(input.mossHome, "plugin-data", "opensky", "builtin.sock"),
-          join(input.mossHome, "plugin-data", "opensky-browser", "builtin.sock"),
+          join(pluginDataFolder(input.mossHome, "moss/opensky"), "builtin.sock"),
+          join(pluginDataFolder(input.mossHome, "moss/opensky-browser"), "builtin.sock"),
         ],
         log: (line) => log(line),
       });

@@ -345,7 +345,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         await new Promise<void>((resolve) => conn.once("close", () => resolve()));
         break;
       }
-      if (!closed) await sleep(served ? 250 : attempted ? retryMs : retryMs * 5);
+      if (!closed) await sleep(served ? 250 : retryMs);
     }
   };
   void loop();
