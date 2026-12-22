@@ -1,0 +1,314 @@
+// A bot or an agent that works on another of the person's environments, and the question whether it may use an app there
+// (`app-access.ts`): one card, where its conversation is, naming the app and the environment it is on. The answer is kept where
+// the app is.
+//
+// * **The app's environment** asks who the conversation is (`access.who`), then asks for the card (`access.ask`). It alone holds the
+//   answers; an answer that counts for others, or a change in its Settings, closes the card again (`access.close`).
+// * **The conversation's environment** shows the card for a session of its own, under the name its own registry gives the app's
+//   environment, sends the person's answer (`access.answer`), and tells the conversation once the answer is kept. It says when a
+//   turn or a conversation ended (`access.ended`), so "once" and "this session" end there too.
+// * An answer, or an end, that can't be sent waits in memory until that environment is reached again: a laptop that slept loses
+//   nothing. An answer to a question the app's environment no longer has open (its MOSS restarted) is not kept, and the conversation
+//   hears that it must ask again.
+// * Both ends name `LINK_FEATURE_APP_ACCESS`; with an older one on either end both keep the cards they had. Only the person's own
+//   paired environments are heard, as for every other link method (`mayCall`).
+import { z } from "zod";
+import { LINK_FEATURE_APP_ACCESS } from "@waifucave/moss-protocol";
+import { ContractError, type Unsubscribe } from "../contracts/common";
+import type { LinkTransport } from "../contracts/link-transport";
+import { accessChoiceOf, accessRequest, lateAnswerText, toldName, type AccessAsker, type AccessChoice, type AppAccess } from "./app-access";
+import type { MossApprovalBroker } from "./broker";
+
+/** How many unsent messages are held for an environment that is away; the oldest goes first. */
+const OWED_MAX = 200;
+/** When a message that failed on a link that is up is sent again. */
+const AGAIN_MS = 10_000;
+/** How many settled questions are remembered, for an answer that arrives twice (its first reply was lost). */
+const SETTLED_MAX = 200;
+
+const Session = z.string().min(1).max(256);
+const Ask = z.string().regex(/^[0-9a-f]{24}$/);
+const WhoParams = z.object({ session: Session });
+const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean() });
+const AskParams = z.object({ ask: Ask, session: Session, kind: z.enum(["app", "foreground"]), id: z.string().min(1).max(512), name: z.string().max(512), note: z.boolean() });
+const CloseParams = z.object({ ask: Ask, how: z.enum(["always", "session", "once", "refuse", "cancel"]), tell: z.boolean() });
+const AnswerParams = z.object({ ask: Ask, session: Session, choice: z.enum(["always", "session", "once", "refuse"]).nullable() });
+const AnswerResult = z.object({ open: z.boolean(), tell: z.boolean() });
+/** `left`: something allowed once still waits for the turn that uses it, so the next turn's end is wanted too. */
+const EndedResult = z.object({ left: z.boolean().optional() });
+const EndedParams = z.object({ session: Session.optional(), turn: z.boolean().optional(), bot: z.string().min(1).max(256).optional() });
+
+/** One of this environment's conversations, as its card names it. */
+export interface AccessConversation {
+  bot?: string;
+  agent?: string;
+  /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
+  waits: boolean;
+}
+
+export interface AccessLinkOptions {
+  transport: LinkTransport;
+  /** A paired environment of the person's that runs MOSS, not revoked. */
+  mayCall(device: string): boolean;
+  /** What a peer named in its hello, while its link is up. */
+  features(device: string): readonly string[] | undefined;
+  /** This environment's own answers, for the questions about apps here. */
+  access: Pick<AppAccess, "answered" | "dropped" | "turnEnded" | "sessionEnded" | "botGone">;
+  /** A session of this environment that is still running, for the questions about apps elsewhere. */
+  conversation(session: string): AccessConversation | undefined;
+  /** An environment's name, as this environment knows it. */
+  nameOf(device: string): string | undefined;
+  broker(): Pick<MossApprovalBroker, "raiseHeld" | "withdrawHeld"> | undefined;
+  /** Tells a conversation here of an answer its call didn't wait for. */
+  tell(session: string, text: string): void;
+  log?(line: string): void;
+}
+
+/** A conversation of another environment, as this environment keeps its answers: never one of its own by accident. */
+export const peerSession = (device: string, session: string): string => `peer:${device}:${session}`;
+
+/** The environment a session's call of a plugin's tool runs on, as the router will send it: an attached session's follows it or stays
+ *  at home, the one the call names, else the first that runs the server. `undefined`: nowhere. */
+export function callRunsOn(o: { self: string; attached?: { name: string; follows: boolean }; named?: string; computers: readonly string[] }): string | undefined {
+  if (o.attached !== undefined) return o.attached.follows ? o.attached.name : o.self;
+  return o.named ?? o.computers[0];
+}
+
+interface Shown {
+  device: string;
+  ask: string;
+  session: string;
+  bot?: string;
+  id: string;
+  name: string;
+  cardId?: string;
+}
+
+export class AccessLink {
+  readonly #o: AccessLinkOptions;
+  readonly #off: Unsubscribe[] = [];
+  /** The apps' side: who each conversation of another environment is, asked once. */
+  readonly #who = new Map<string, Promise<z.infer<typeof WhoResult>>>();
+  /** The conversations' side: the cards shown here for apps elsewhere, by `<device> <ask>`. */
+  readonly #shown = new Map<string, Shown>();
+  /** Where each conversation, and each bot, was asked about an app: they hear when it ends. */
+  readonly #asked = new Map<string, Set<string>>();
+  /** Where a conversation was allowed something once: they hear when its turn ends. */
+  readonly #once = new Map<string, Set<string>>();
+  readonly #settled = new Map<string, { open: boolean; tell: boolean }>();
+  /** What an environment that is away still has to hear, in order. */
+  readonly #owed = new Map<string, (() => Promise<void>)[]>();
+
+  constructor(o: AccessLinkOptions) {
+    this.#o = o;
+    const t = o.transport;
+    const serve = <P>(method: string, params: z.ZodType<P>, fn: (p: P, from: string) => unknown) => {
+      this.#off.push(t.handle(method, async (raw, from) => {
+        if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
+        const p = params.safeParse(raw);
+        if (!p.success) throw new ContractError("invalid", `${method}: ${p.error.issues[0]?.message ?? "bad params"}`);
+        return (await fn(p.data, from)) ?? {};
+      }));
+    };
+    serve("access.who", WhoParams, ({ session }) => {
+      const c = this.#conversation(session);
+      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits };
+    });
+    serve("access.ask", AskParams, (p, from) => this.#show(p, from));
+    serve("access.close", CloseParams, (p, from) => this.#close(p, from));
+    serve("access.answer", AnswerParams, (p, from) => {
+      const session = peerSession(from, p.session);
+      if (p.choice === null) { o.access.dropped(session, p.ask); return { open: false, tell: false }; }
+      const key = `${session} ${p.ask}`;
+      const r = this.#settled.get(key) ?? o.access.answered(session, p.ask, p.choice);
+      if (r.open) this.#settled.set(key, r);
+      if (this.#settled.size > SETTLED_MAX) this.#settled.delete(this.#settled.keys().next().value!);
+      return r;
+    });
+    serve("access.ended", EndedParams, (p, from) => {
+      if (p.bot !== undefined) o.access.botGone(p.bot);
+      if (p.session === undefined) return;
+      const session = peerSession(from, p.session);
+      if (p.turn === true) return { left: o.access.turnEnded(session) };
+      this.#who.delete(session);
+      o.access.sessionEnded(session);
+    });
+    this.#off.push(t.watch((v) => { if (v.up) void this.#flush(v.peer); }));
+  }
+
+  close(): void {
+    for (const off of this.#off.splice(0)) off();
+    this.#owed.clear();
+  }
+
+  /** Whether both ends ask where the conversation is. */
+  with(device: string): boolean {
+    return (this.#o.features(device) ?? []).includes(LINK_FEATURE_APP_ACCESS);
+  }
+
+  // ---- the app's environment
+
+  /** Who asks, for a call another environment sent here: its conversation, whose card shows there. `undefined`: that environment
+   *  is older, or can't say. */
+  async asker(device: string, session: string): Promise<AccessAsker | undefined> {
+    if (!this.with(device)) return undefined;
+    const key = peerSession(device, session);
+    let who = this.#who.get(key);
+    if (who === undefined) {
+      who = this.#request(device, "access.who", { session }).then((r) => WhoResult.parse(r));
+      this.#who.set(key, who);
+      who.catch(() => this.#who.delete(key));
+    }
+    let w: z.infer<typeof WhoResult>;
+    try { w = await who; } catch (err) { this.#log(`${session} on ${device} isn't known there`, err); return undefined; }
+    return {
+      session: key, ...(w.bot === undefined ? {} : { bot: w.bot }), waits: w.waits,
+      there: {
+        ask: async (q) => { await this.#request(device, "access.ask", { ...q, session }); },
+        close: (ask, how, tell) => void this.#send(device, "access.close", { ask, how, tell }),
+      },
+    };
+  }
+
+  // ---- the conversation's environment
+
+  #conversation(session: string): AccessConversation {
+    const c = this.#o.conversation(session);
+    if (c === undefined) throw new ContractError("not_found", `there is no session ${session} here`);
+    return c;
+  }
+
+  #show(p: z.infer<typeof AskParams>, device: string): void {
+    const key = `${device} ${p.ask}`;
+    if (this.#shown.has(key)) return;
+    const who = this.#conversation(p.session);
+    const on = this.#o.nameOf(device);
+    const broker = this.#o.broker();
+    if (on === undefined || broker === undefined) throw new ContractError("busy", "no card can be shown here yet");
+    const shown: Shown = { device, ask: p.ask, session: p.session, ...(who.bot === undefined ? {} : { bot: who.bot }), id: p.id, name: p.name };
+    this.#shown.set(key, shown);
+    add(this.#asked, p.session, device);
+    if (who.bot !== undefined) add(this.#asked, `bot:${who.bot}`, device);
+    const cardId = broker.raiseHeld(accessRequest(p, { session: p.session, ...who }, on, on), (d) => {
+      if (this.#shown.get(key) !== shown) return;
+      this.#shown.delete(key);
+      this.#answer(shown, accessChoiceOf(d));
+    });
+    if (cardId === undefined) { this.#shown.delete(key); throw new ContractError("busy", "no card can be shown here now"); }
+    shown.cardId = cardId;
+  }
+
+  /** The person's answer goes to where the app is and is kept there; only then is the conversation told. */
+  #answer(shown: Shown, choice: AccessChoice | undefined): void {
+    const { device, ask, session } = shown;
+    if (choice === "once") add(this.#once, session, device);
+    void this.#send(device, "access.answer", { ask, session, choice: choice ?? null }, (r) => {
+      const a = AnswerResult.parse(r);
+      if (choice === undefined) return;
+      const name = this.#named(shown);
+      if (a.tell) this.#o.tell(session, lateAnswerText(name, choice !== "refuse", choice, shown.bot !== undefined));
+      else if (!a.open) this.#o.tell(session, `The person's answer about ${name} couldn't be kept there, because MOSS restarted there in the meantime. If you still need it, try again and they are asked again.`);
+    });
+  }
+
+  #close(p: z.infer<typeof CloseParams>, device: string): void {
+    const key = `${device} ${p.ask}`;
+    const shown = this.#shown.get(key);
+    if (shown === undefined) return;
+    this.#shown.delete(key);
+    if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
+    if (p.tell && p.how !== "cancel") this.#o.tell(shown.session, lateAnswerText(this.#named(shown), p.how !== "refuse", p.how, shown.bot !== undefined));
+  }
+
+  #named(s: Shown): string {
+    return `${toldName(s.id, s.name)} on ${this.#o.nameOf(s.device) ?? "that environment"}`;
+  }
+
+  /** A conversation's turn ended here. */
+  turnEnded(session: string): void {
+    for (const device of this.#once.get(session) ?? []) {
+      void this.#send(device, "access.ended", { session, turn: true }, (r) => {
+        if (EndedResult.parse(r).left !== true) this.#once.get(session)?.delete(device);
+      });
+    }
+  }
+
+  /** A conversation is over here: its cards go, and what it was allowed elsewhere ends. */
+  sessionEnded(session: string): void {
+    this.#drop((s) => s.session === session);
+    for (const device of this.#asked.get(session) ?? []) void this.#send(device, "access.ended", { session });
+    this.#asked.delete(session);
+    this.#once.delete(session);
+  }
+
+  /** A bot was removed, archived or deleted here. */
+  botGone(bot: string): void {
+    this.#drop((s) => s.bot === bot);
+    for (const device of this.#asked.get(`bot:${bot}`) ?? []) void this.#send(device, "access.ended", { bot });
+    this.#asked.delete(`bot:${bot}`);
+  }
+
+  #drop(which: (s: Shown) => boolean): void {
+    for (const [key, s] of [...this.#shown]) {
+      if (!which(s)) continue;
+      this.#shown.delete(key);
+      if (s.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: s.cardId });
+    }
+  }
+
+  // ---- the link
+
+  async #request(device: string, method: string, params: unknown): Promise<unknown> {
+    const link = await this.#o.transport.connect(device);
+    return link.request(method, params, { priority: "control" });
+  }
+
+  /** Sends it now, or once that environment is reached again; what waits goes in the order it was said. */
+  async #send(device: string, method: string, params: unknown, then?: (result: unknown) => void): Promise<void> {
+    const one = async () => {
+      const r = await this.#request(device, method, params);
+      try { then?.(r); } catch (err) { this.#log(`${method}'s answer from ${device} wasn't understood`, err); }
+    };
+    let owed = this.#owed.get(device);
+    if (owed === undefined) this.#owed.set(device, owed = []);
+    owed.push(one);
+    if (owed.length > OWED_MAX) owed.shift();
+    await this.#flush(device);
+  }
+
+  readonly #flushing = new Set<string>();
+  async #flush(device: string): Promise<void> {
+    if (this.#flushing.has(device)) return;
+    this.#flushing.add(device);
+    try {
+      for (let owed = this.#owed.get(device); owed !== undefined && owed.length > 0;) {
+        const next = owed[0]!;
+        try { await next(); } catch (err) {
+          // Away: it waits for the link. Anything else that environment refused is not said again.
+          if (!(err instanceof ContractError) || AWAY.has(err.code)) {
+            if (this.#o.transport.links().some((l) => l.peer === device && l.up)) (setTimeout(() => void this.#flush(device), AGAIN_MS) as { unref?: () => void }).unref?.();
+            return;
+          }
+          this.#log(`${device} refused what it was told`, err);
+        }
+        if (owed[0] === next) owed.shift();
+      }
+      this.#owed.delete(device);
+    } finally {
+      this.#flushing.delete(device);
+    }
+  }
+
+  #log(what: string, err: unknown): void {
+    this.#o.log?.(`[app access] ${what}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function add(map: Map<string, Set<string>>, key: string, device: string): void {
+  let at = map.get(key);
+  if (at === undefined) map.set(key, at = new Set());
+  at.add(device);
+}
+
+/** The link's own codes for an environment that can't be reached now. */
+const AWAY: ReadonlySet<string> = new Set(["offline", "computer_offline", "timeout", "closed", "busy"]);

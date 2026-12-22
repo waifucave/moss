@@ -276,7 +276,7 @@ jobs:
         run: |
           # through the repo's apt helper (apt's own retries, the image's third-party sources set aside; scripts/ci/apt-retry.sh)
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq >/dev/null
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq xvfb ffmpeg libopenh264-7 libopenh264-dev >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq xvfb xclip ffmpeg libopenh264-7 libopenh264-dev >/dev/null
           echo "[screen] $SCREEN_RUNNER libopenh264_package=$(dpkg-query -W -f='${Package} ${Version}' libopenh264-7)"
       - name: the lock file
         timeout-minutes: 5

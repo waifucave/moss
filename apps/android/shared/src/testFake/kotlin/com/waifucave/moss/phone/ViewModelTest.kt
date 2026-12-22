@@ -68,6 +68,27 @@ class ViewModelTest {
         assertEquals("keep me", m.draft); assertNotNull(m.errorText)
     }
 
+    /** The keyboard stays up after a send, so the next message can be begun while the first is on its way: its words stay, alone. */
+    @Test fun wordsTypedWhileAMessageIsOnItsWayStayForTheNextOne() = runTest {
+        val c = fake()
+        val arrives = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : com.waifucave.moss.phone.client.EngineClient by c {
+            override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+                arrives.await(); c.send(session, text, clientMessageId, images, files)
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        m.draft = "Hello"
+        val sending = backgroundScope.launch { m.send() }
+        testScheduler.runCurrent()
+        assertEquals("Hello", m.draft)
+        m.draft += " and the next"
+        arrives.complete(Unit)
+        sending.join()
+        assertEquals(" and the next", m.draft)
+        assertEquals(listOf("Hello"), c.sent.map { it.second })
+    }
+
     @Test fun resendIsNotASecondMessage() = runTest {
         val c = fake()
         c.send("s_alpha", "a", "x")
@@ -124,6 +145,20 @@ class ViewModelTest {
         assertEquals(0, m.waitingCount)
         m.dismiss(expired)
         assertEquals(1, m.cards.size)
+    }
+
+    /** A broken card with nothing to refuse it with: "Not now" puts it away, and it stays away when the cards are read again. */
+    @Test fun aBrokenCardPutAwayStaysAway() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val broken = Card("card_broken01", "tool", bot = "alpha", issuedAt = 0, expiresAt = Long.MAX_VALUE, hash = "h", fields = emptyMap(), options = emptyList())
+        c.raise(broken)
+        val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+        m.load()
+        assertEquals(listOf(broken), m.cards)
+        m.dismiss(broken)
+        m.load()
+        m.apply(EngineEvent.CardRequested(broken))
+        assertTrue(m.cards.isEmpty())
     }
 
     @Test fun answeringARaceLostCardSaysAnsweredElsewhere() = runTest {
@@ -351,14 +386,16 @@ class ViewModelTest {
         assertEquals(setOf(0, 1), d.toggle(0, 0).picked[1])
     }
 
-    /** Two questions that read the same would share one answer: never answered here, with the line that says so. */
-    @Test fun aCallWhoseQuestionsReadTheSameGoesToTheComputer() = runTest {
+    /** Two questions that read the same share the engine's one entry for that text: it holds both answers, each by its place or header. */
+    @Test fun aCallWhoseQuestionsReadTheSameIsAnsweredHere() = runTest {
         val twin = AskQuestion("ask_twin", listOf(
             AskQuestion.Part(null, "Which one?", listOf(AskQuestion.Option("A"))),
             AskQuestion.Part(null, "Which one?", listOf(AskQuestion.Option("B"))),
         ))
-        assertFalse(twin.answerableHere)
-        assertNull(QuestionDraft(twin).toggle(0, 0).toggle(0, 1).answers)
+        assertNull(QuestionDraft(twin).toggle(0, 0).answers)
+        assertEquals(mapOf("Which one?" to "Question 1: A\nQuestion 2: B"), QuestionDraft(twin).toggle(0, 0).toggle(0, 1).answers)
+        val named = twin.copy(questions = listOf(twin.questions[0].copy(header = "Saturday"), twin.questions[1].copy(header = "Sunday")))
+        assertEquals(mapOf("Which one?" to "Saturday: A\nSunday: B"), QuestionDraft(named).toggle(0, 0).toggle(0, 1).answers)
     }
 
     /** A bot's open question can be skipped; a coding agent's can't (it holds the agent until answered). */

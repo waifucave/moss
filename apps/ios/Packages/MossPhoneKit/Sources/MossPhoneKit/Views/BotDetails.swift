@@ -88,7 +88,7 @@ struct BotRoutines: View {
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } } }
             .alert("Couldn’t send the request", isPresented: $sendFailed) { Button("OK") {} }
             .task(id: bot.id) { await load() }
             .refreshable { await load() }

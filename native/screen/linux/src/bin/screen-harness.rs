@@ -344,6 +344,7 @@ fn open_helper(rows: &mut Rows, bin: &str, encoder: &str) -> (Helper, Value) {
     } else {
         rows.check("ready_video_no_note", ready["video"].get("note").is_none(), format!("{}", ready["video"]));
     }
+    rows.check("ready_says_the_clipboard", ready["clipboard"] == true, format!("{ready}"));
     rows.check("ready_has_no_responsible", ready.get("responsible").is_none(), format!("{ready}"));
     h.send(json!({"op": "displays"}));
     h.wait_for(Duration::from_secs(5), |h| h.event("displays").is_some());
@@ -491,6 +492,7 @@ fn h264(rows: &mut Rows, bin: &str) {
     low_rate_ordinary_content(rows, &mut screen, &mut h);
 
     input_rows(rows, &screen, &mut h);
+    clipboard_rows(rows, &mut h);
 
     // Held at the stop, let go by it.
     h.send(json!({"op": "input", "kind": "keyDown", "code": 0, "flags": []}));
@@ -515,10 +517,66 @@ fn h264(rows: &mut Rows, bin: &str) {
     h.send(json!({"op": "shutdown"}));
     let exited = wait_exit(&mut h, Duration::from_secs(4));
     rows.check("exit_on_shutdown", exited, "the helper did not exit");
+    rows.check("clipboard_a_paste_stays_when_the_helper_ends", xclip_out("UTF8_STRING") == PASTED.as_bytes(), "it is gone");
 
     held_across_shutdown(rows, bin, &screen);
     low_rate_fresh(rows, bin, &mut screen);
     stale_picture(rows, bin, &mut screen);
+}
+
+const PASTED: &str = "pasted from there, žlutý 🐎";
+
+/// What another program (xclip) gets from the clipboard as `target`.
+fn xclip_out(target: &str) -> Vec<u8> {
+    Command::new("timeout").args(["5", "xclip", "-o", "-selection", "clipboard", "-t", target]).output().map(|o| o.stdout).unwrap_or_default()
+}
+
+/// Another program copies something: xclip leaves a process of its own that gives it.
+fn xclip_in(target: &str, bytes: &[u8]) {
+    use std::io::Write;
+    let mut p = Command::new("xclip").args(["-i", "-selection", "clipboard", "-t", target]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("xclip starts");
+    p.stdin.take().unwrap().write_all(bytes).unwrap();
+    let _ = p.wait();
+}
+
+/// The clipboard both ways while a stream runs, with another program at the other end.
+fn clipboard_rows(rows: &mut Rows, h: &mut Helper) {
+    use moss_screen_core::clip::base64_decode;
+    use moss_screen_core::pictures::{base64_encode, png_encode, Image, PixelFormat};
+    let copied = |rows: &mut Rows, h: &mut Helper, name: &str, target: &str, bytes: &[u8], kind: &str| {
+        h.events.clear();
+        xclip_in(target, bytes);
+        h.wait_for(Duration::from_secs(3), |h| h.event("clipboardChanged").is_some());
+        let changed = h.event("clipboardChanged").is_some();
+        h.send(json!({"op": "clipboardRead"}));
+        h.wait_for(Duration::from_secs(5), |h| h.event("clipboard").is_some());
+        let c = h.event("clipboard").cloned().unwrap_or(Value::Null);
+        let same = c["type"] == kind && c["data"].as_str().and_then(base64_decode).is_some_and(|d| d == bytes);
+        rows.check(name, changed && same, format!("changed={changed} type={} none={}", c["type"], c["none"]));
+    };
+    let pasted = |rows: &mut Rows, h: &mut Helper, name: &str, target: &str, bytes: &[u8], kind: &str| {
+        h.events.clear();
+        h.send(json!({"op": "clipboard", "type": kind, "data": base64_encode(bytes)}));
+        h.pump(Duration::from_millis(1500));
+        let there = xclip_out(target);
+        rows.check(name, there == bytes, format!("{} bytes of {}, error {:?}", there.len(), bytes.len(), first_error(h)));
+        rows.check(&format!("{name}_and_is_no_change"), h.event("clipboardChanged").is_none(), "its own paste was said to be a change");
+    };
+    let large: String = (0..150_000).map(|i| format!("{i} ")).collect();
+    let noise: Vec<u8> = { let mut r = Rng(7); (0..200 * 150 * 4 / 8).flat_map(|_| r.next_u64().to_le_bytes()).collect() };
+    let png = png_encode(&Image::tight(200, 150, PixelFormat::Rgba, &noise)).unwrap();
+    copied(rows, h, "clipboard_a_copied_text_is_read", "UTF8_STRING", "copied here, žluť".as_bytes(), "text");
+    copied(rows, h, "clipboard_a_large_copied_text_is_read", "UTF8_STRING", large.as_bytes(), "text");
+    copied(rows, h, "clipboard_a_copied_picture_is_read", "image/png", &png, "png");
+    h.events.clear();
+    xclip_in("text/uri-list", b"file:///tmp/a\r\n");
+    h.send(json!({"op": "clipboardRead"}));
+    h.wait_for(Duration::from_secs(5), |h| h.event("clipboard").is_some());
+    rows.check("clipboard_files_are_not_read", h.event("clipboard").is_some_and(|c| c["none"] == "files" && c.get("data").is_none()), format!("{:?}", h.event("clipboard")));
+    pasted(rows, h, "clipboard_a_large_pasted_text_is_there", "UTF8_STRING", large.as_bytes(), "text");
+    pasted(rows, h, "clipboard_a_pasted_picture_is_there", "image/png", &png, "png");
+    pasted(rows, h, "clipboard_a_pasted_text_is_there", "UTF8_STRING", PASTED.as_bytes(), "text");
+    h.events.clear();
 }
 
 /// Repaints the screen with solid colour blocks 5 times a second while the helper's messages are read (what a desktop's windows,
