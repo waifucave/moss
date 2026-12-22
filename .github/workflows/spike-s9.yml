@@ -1,55 +1,78 @@
 name: Clover S9 layers
 on:
-  push:
-    branches: [main, lane/e-m0, lane/e-m1]
-    # The spike's own sources, and the one file its run reads outside them: apps/desktop/package.json (run.mjs fails when the app's Electron pin differs from
-    # the spike's: that guards the Electron the release ships, so it stays). Not the lockfiles or the desktop's other manifests (parked 2026-11-24): the spike
-    # installs from its own npm lockfile and reads no other file.
-    paths: ['spikes/s9-layers/**', '.github/workflows/spike-s9.yml', 'apps/desktop/package.json']
   workflow_dispatch:
 permissions:
   contents: read
+  packages: read
 jobs:
-  layers:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/e-m0' || github.ref == 'refs/heads/lane/e-m1'
+  packaged-app:
+    runs-on: macos-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun run build:app
+      - working-directory: apps/desktop
+        shell: bash
+        env:
+          MOSS_UI_TESTS: "1"
+        run: bun test test/ui-smoke.test.ts -t "the unsigned packaged app draws the same shell" --rerun-each 40
+  repeats:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: spikes/s9-layers/prototype
-        shell: bash
-    env:
-      CLOVER_S9_CI: '1'
+        runner: [ubuntu-24.04-arm, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node 24)
-      - name: Install isolated spike dependencies (no root workspace)
-        run: npm ci --ignore-scripts --workspaces=false
-      - name: Download pinned Electron binary (CI only)
-        run: node node_modules/electron/install.js
-      - name: Configure Chromium sandbox helper on Ubuntu
-        if: runner.os == 'Linux'
-        run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
-          sudo apt-get install -y xdotool
-          sudo chown root:root node_modules/electron/dist/chrome-sandbox
-          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-      - name: Typecheck and non-launching unit tests
-        run: npm run typecheck && npm test
-      - name: Run all four checks on Linux
-        if: runner.os == 'Linux'
-        run: xvfb-run -a npm run all
-      - name: Run all four checks on macOS and Windows
-        if: runner.os != 'Linux'
-        run: npm run all
-      - name: Upload measurements even on failure
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 (Node 24)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          name: clover-s9-${{ matrix.os }}
-          path: spikes/s9-layers/prototype/results/
-          retention-days: 14
-          if-no-files-found: error
+          bun-version-file: .bun-version
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Altered signatures
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cat > services/shared/repeat.ts <<'T'
+          import { verifyAccountToken } from "./account-token";
+          import { b64u, utf8 } from "./encoding";
+          const now = 1_800_000_000;
+          let altered = 0, taken = 0, refused = 0, constant = 0, constantTaken = 0, constantWrong = 0;
+          for (let k = 0; k < 2000; k++) {
+            const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+            const { x, y } = await crypto.subtle.exportKey("jwk", pair.publicKey);
+            const config = { jwks: JSON.stringify({ keys: [{ kty: "EC", crv: "P-256", kid: "k1", x, y }] }), issuer: "https://a.invalid", audience: "push", now };
+            const signed = `${b64u(utf8(JSON.stringify({ alg: "ES256", kid: "k1" })))}.${b64u(utf8(JSON.stringify({ iss: config.issuer, aud: "push", sub: "a", dev: "d", iat: now - 10, exp: now + 600 })))}`;
+            await Promise.all(Array.from({ length: 500 }, async (_, i) => {
+              const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, utf8(signed)));
+              const good = b64u(sig);
+              if (i === 0 && (await verifyAccountToken(`${signed}.${good}`, config)) === null) refused++;
+              const wrong = sig.slice(); wrong[i % 64]! ^= 1 << (i % 8);
+              altered++;
+              if ((await verifyAccountToken(`${signed}.${b64u(wrong)}`, config)) !== null) taken++;
+              const old = `${good.slice(0, -4)}AAAA`;
+              constant++;
+              if ((await verifyAccountToken(`${signed}.${old}`, config)) !== null) { constantTaken++; if (old !== good) constantWrong++; }
+            }));
+          }
+          console.log(JSON.stringify({ arch: process.arch, altered, taken, goodRefused: refused, constant, constantTaken, constantWrong }));
+          if (taken > 0 || refused > 0 || constantWrong > 0) process.exit(1);
+          T
+          bun services/shared/repeat.ts
+      - name: The catalog build's turns
+        if: always()
+        working-directory: packages/core
+        shell: bash
+        run: bun test test/runtime-sdk/model-plugins/service-off-loop.test.ts -t "gives the loop a turn between its pieces" --rerun-each 1500 | grep -v "^row:.*snapshot$\|^test/\|^$" | tail -60
+      - name: The archive's end
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: bun test scripts/release/release.test.ts -t "a known format must run to the file" --rerun-each 100 | tail -6
