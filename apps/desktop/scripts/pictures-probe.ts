@@ -911,7 +911,7 @@ export async function run(ctx: Ctx): Promise<void> {
         await shoot(cdp, "04", `settings-${String(k).padStart(2, "0")}-${slug(name)}`);
         // What a page opens in place, and a page longer than the window at its end.
         const file = `settings-${String(k).padStart(2, "0")}-${slug(name)}`;
-        const opens = ({ models: "[data-item='model.default'] button[aria-expanded]", tools: ".cl-settings__fold", plugins: "[data-plugin-settings='moss/web']" } as Record<string, string>)[slug(name)];
+        const opens = ({ models: "[data-item='model.default'] [data-pick-open]", tools: ".cl-settings__fold", plugins: "[data-plugin-settings='moss/web']" } as Record<string, string>)[slug(name)];
         if (opens !== undefined) {
           try {
             await press(cdp, `what ${name} opens`, opens, undefined, 10_000);

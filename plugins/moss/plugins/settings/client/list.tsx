@@ -52,14 +52,14 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
-  const now = value === "" ? S.notSet : all?.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
+  const now = value === "" ? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
   const words = query.trim().toLowerCase().split(/\s+/);
   const found = (all ?? []).filter((c) => words.every((w) => c.title.toLowerCase().includes(w)));
   const shown = [...found.filter((c) => c.value === value), ...found.filter((c) => c.value !== value)].slice(0, PICK_SHOWN);
   return (
     <>
       {children(now, (
-        <button type="button" className="cl-settings__button" aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); }}>{open ? S.cancel : S.change}</button>
+        <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); }}>{open ? S.cancel : S.change}</button>
       ))}
       {open ? (
         <div className="cl-settings__pick" data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>

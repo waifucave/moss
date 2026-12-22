@@ -424,9 +424,9 @@ describe("Settings", () => {
     const page = (section: string) => h(SettingsPage, { bots: engine.view().bots, section });
     const r = render(page("models"));
     const find = <T extends Element = HTMLButtonElement>(selector: string) => r.container.querySelector<T>(selector);
-    await until(() => find("[data-item='model.default'] button[aria-expanded]")?.disabled === false);
+    await until(() => find("[data-item='model.default'] [data-pick-open]")?.disabled === false);
     expect(find("[data-item='model.default']")!.textContent).toContain("Claude Sonnet · Anthropic");
-    await click(find("[data-item='model.default'] button[aria-expanded]"));
+    await click(find("[data-item='model.default'] [data-pick-open]"));
     // Only what can run is offered: no model of a provider with no key.
     expect([...r.container.querySelectorAll("[data-pick] [role=radio]")].map((b) => b.textContent)).toEqual(["Claude Sonnet · Anthropic", "Claude Haiku · Anthropic"]);
     await click(find("[data-pick] [data-value='anthropic/claude-haiku']"));

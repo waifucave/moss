@@ -612,7 +612,7 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-devices-environment", go: { page: "settings", section: "devices", strip: false }, run: SETTINGS_PRESS("[aria-label=\"Laptop's settings\"]") },
   { name: "settings-tab-keys-secret", go: { page: "settings", section: "keys", strip: false }, run: SETTINGS_PRESS("[data-item=secrets] .cl-settings__button--wide") },
   { name: "settings-tab-models", go: { page: "settings", section: "models", strip: false } },
-  { name: "settings-tab-models-open", go: { page: "settings", section: "models", strip: false }, run: SETTINGS_PRESS("[data-item='model.default'] button[aria-expanded]") },
+  { name: "settings-tab-models-open", go: { page: "settings", section: "models", strip: false }, run: SETTINGS_PRESS("[data-item='model.default'] [data-pick-open]") },
   { name: "settings-tab-menu-bar", go: { page: "settings", section: "menu-bar", strip: false } },
   { name: "settings-tab-voice", go: { page: "settings", section: "voice", strip: false } },
   { name: "settings-tab-plugins", go: { page: "settings", section: "plugins", strip: false } },

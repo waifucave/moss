@@ -1,6 +1,6 @@
 // The rows and controls every Settings page is made of: a label with its control at the end, a switch, a choice, and each
 // control's save (busy, or the line that says it wasn't kept).
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, useId, type KeyboardEvent, type ReactNode } from "react";
 import { S } from "./strings";
 
