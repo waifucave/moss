@@ -51,22 +51,28 @@ const MARGIN = 80;
 
 interface Size { w: number; h: number }
 /** The conversation as it was drawn before a change. */
-export interface Shot { tops: Map<Element, number>; line?: { bubble: HTMLElement; words: string; size: Size; bottom: number } }
+export interface Shot { tops: Map<Element, Map<number, number>>; line?: { bubble: HTMLElement; words: string; size: Size; bottom: number } }
 
 /** A line of the conversation, or one bubble or component of a bot's message; what only goes with the one before it (a time) counts for none. */
-interface Unit { el: HTMLElement; counts: boolean }
+interface Unit { el: HTMLElement; counts: boolean; row: Element; n: number }
+/** Where it stood before. By its row and its place in it: a component is built anew when its message grows, and is still the same one. */
+const topBefore = (before: Shot | undefined, u: Unit): number | undefined => before?.tops.get(u.row)?.get(u.n);
 
 /** From the end up, as far as something is in sight, or was in `before`. */
 function units(scroller: HTMLElement, before?: Shot): Unit[] {
   const out: Unit[] = [];
   let bottom = Infinity;
   for (let row = scroller.lastElementChild; row !== null && bottom >= -MARGIN; row = row.previousElementSibling) {
-    const parts = row.classList.contains("bubble-row--bot") ? [...row.children].reverse() : [row];
-    for (const el of parts as HTMLElement[]) {
+    const parts = (row.classList.contains("bubble-row--bot") ? [...row.children] : [row]) as HTMLElement[];
+    const isTime = (el: Element): boolean => el.classList.contains("bubble__time");
+    let n = parts.filter((el) => !isTime(el)).length;
+    for (const el of parts.reverse()) {
+      const counts = !isTime(el);
+      if (counts) n--;
       if (el.offsetHeight === 0) continue;
-      const counts = !el.classList.contains("bubble__time");
-      out.push({ el, counts });
-      bottom = Math.max(topOf(el, scroller), before?.tops.get(el) ?? -Infinity) + el.offsetHeight;
+      const u = { el, counts, row, n: counts ? n : -1 };
+      out.push(u);
+      bottom = Math.max(topOf(el, scroller), topBefore(before, u) ?? -Infinity) + el.offsetHeight;
     }
   }
   return out;
@@ -85,9 +91,13 @@ function sizeOf(el: HTMLElement): Size {
 const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line] > .bubble");
 
 export function shoot(scroller: HTMLElement): Shot {
-  const line = lineOf(scroller);
+  const line = lineOf(scroller), tops: Shot["tops"] = new Map();
+  for (const { el, row, n } of units(scroller)) {
+    if (!tops.has(row)) tops.set(row, new Map());
+    tops.get(row)!.set(n, topOf(el, scroller));
+  }
   return {
-    tops: new Map(units(scroller).map(({ el }) => [el, topOf(el, scroller)])),
+    tops,
     ...(line !== null ? { line: { bubble: line, words: line.textContent ?? "", size: sizeOf(line), bottom: topOf(line, scroller) + line.offsetHeight } } : {}),
   };
 }
@@ -152,12 +162,12 @@ function settle(el: HTMLElement): void {
 /** The conversation stands as it ends up: each bubble is drawn from where it was. `field`: where the text field is, for a message sent from it. */
 export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void {
   const now = units(scroller, before), line = lineOf(scroller);
-  const isNew = ({ el }: Unit): boolean => !before.tops.has(el);
+  const isNew = (u: Unit): boolean => topBefore(before, u) === undefined;
   // The thinking bubble that was there is the first message that came after it.
   const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
   let between = 0;
   for (const u of now) {
-    const { el, counts } = u, was = before.tops.get(el);
+    const { el, counts } = u, was = topBefore(before, u);
     if (was !== undefined) {
       push(el, 0, was - topOf(el, scroller), near(Math.max(0, counts ? between++ : between - 1)));
       continue;
