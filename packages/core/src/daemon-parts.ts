@@ -49,6 +49,7 @@ import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers }
 import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
+import type { BrowserPictureBridge } from "./browser/picture-bridge";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
@@ -282,6 +283,8 @@ export interface DaemonBrowserInput {
   /** The Browser tool's setting, judged by the daemon for the built-in browser attach (OpenSky's
    *  `builtin` browser): undefined leaves the attach to the browser's own rules alone. */
   attachGate?: BrowserAttachGate;
+  /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
+  browserDrives?: BrowserPictureBridge;
   /** The person's added dangerous domains, read at each attach request. */
   dangerousAdded?: () => readonly string[];
   /** The attach sockets to connect to instead of the plugin data folders' (tests). */
@@ -1051,6 +1054,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         service: () => br.service,
         botOf: (session) => botSide?.host.get(session)?.bot,
         ...(o.attachGate !== undefined ? { gate: o.attachGate } : {}),
+        ...(o.browserDrives !== undefined ? { drives: (session: string, pluginId: string, tabId: string) => o.browserDrives!.drive(session, pluginId, tabId) } : {}),
+        socketPlugins: ["moss/opensky", "moss/opensky-browser"],
         ...(o.dangerousAdded !== undefined ? { dangerousAdded: o.dangerousAdded } : {}),
         // The plugins' own `${data}` folders (pluginDataFolder: plugin-data/<top>/<child>), where their
         // manifests put OPENSKY_BUILTIN_SOCKET.

@@ -6537,6 +6537,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
             scratch: mossHome,
           }),
+          browserDrives,
           dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),
         },

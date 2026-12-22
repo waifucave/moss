@@ -36,6 +36,10 @@ export interface BrowserAttachDeps {
   dangerousAdded?: () => readonly string[];
   /** The plugin data folders' attach sockets to connect to, in order (the first that answers serves). */
   socketPaths: readonly string[];
+  /** The plugin serving each socket, by the same index (for the tab's live picture). */
+  socketPlugins?: readonly string[];
+  /** The session drove this tab (its live picture follows, as the Browser tool's did). */
+  drives?: (session: string, pluginId: string, tabId: string) => void;
   log?: (line: string) => void;
   retryMs?: number;
   /** How long one act's gate answer is kept for its remaining requests (tests scale it down). */
@@ -197,7 +201,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
     }
   };
 
-  const handle = async (req: Record<string, unknown>): Promise<unknown> => {
+  const handle = async (req: Record<string, unknown>, pluginId: string | undefined): Promise<unknown> => {
     const method = typeof req.method === "string" ? req.method : "";
     if (method === "ping") return {};
     const session = typeof req.session === "string" && req.session ? req.session : undefined;
@@ -218,6 +222,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
           ...(url !== undefined ? { url } : {}),
           ...(place !== svc().computerName ? { computer: place } : {}),
         });
+        if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
         return { tab: view.id, ...facts(view), viewport: view.viewport };
       }
       case "list":
@@ -237,6 +242,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         dangerous(url);
         await gate(session, bot, "navigate", hostOf(url));
         const view = await svc().navigate(caller, tabId ?? "", url);
+        if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
         return { tab: facts(view) };
       }
       case "back":
@@ -281,9 +287,11 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
           await gateAct(session, bot, hostOf(view.url), actId, actWord);
         }
         await svc().cdp(caller, tabId ?? "", cdpMethod, params);
+        if (pluginId !== undefined) deps.drives?.(session, pluginId, tabId ?? "");
         return { tab: facts(view) };
       }
       case "screenshot": {
+        if (pluginId !== undefined) deps.drives?.(session, pluginId, tabId ?? "");
         const shot = await svc().screenshot(caller, tabId ?? "", { format: "png" });
         return { data: shot.data, width: shot.width, height: shot.height, mimeType: "image/png" };
       }
@@ -292,7 +300,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
     }
   };
 
-  const serve = (conn: Socket): void => {
+  const serve = (conn: Socket, pluginId: string | undefined): void => {
     connectionGen++;
     socket = conn;
     conn.setEncoding("utf8");
@@ -309,7 +317,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
           try { req = JSON.parse(line) as Record<string, unknown>; } catch { return; }
           const id = req.id;
           try {
-            const result = await handle(req);
+            const result = await handle(req, pluginId);
             conn.write(`${JSON.stringify({ id, ok: true, result })}\n`);
           } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
@@ -327,7 +335,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
     while (!closed) {
       let served = false;
       let attempted = false;
-      for (const candidate of deps.socketPaths) {
+      for (const [index, candidate] of deps.socketPaths.entries()) {
         if (closed) return;
         // No plugin listening here costs a stat, not a connection attempt a second: only a socket
         // that is there is connected to (on Windows the pipe's refusal is the only signal there is).
@@ -341,7 +349,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         });
         if (conn === undefined) continue;
         served = true;
-        serve(conn);
+        serve(conn, deps.socketPlugins?.[index]);
         await new Promise<void>((resolve) => conn.once("close", () => resolve()));
         break;
       }
