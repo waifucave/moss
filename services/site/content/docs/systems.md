@@ -30,6 +30,6 @@ Both apps support pairing on all three systems. The OpenSky computer use plugin 
 
 - **On a Mac** with Apple silicon, it needs Accessibility and Screen Recording permission.
 - **On Windows** it needs nothing more.
-- **On Linux** it needs `python3-gi`, `gir1.2-atspi-2.0`, `xdotool` and `xclip` (Fedora: `python3-gobject`, `at-spi2-core`, `xdotool`, `xclip`). In a Wayland session without X11, a bot reads apps and uses their own buttons and fields; it takes no pictures of them there and has no free use of the mouse and keyboard.
+- **On Linux** it needs `python3-gi`, `gir1.2-atspi-2.0`, `gir1.2-gtk-3.0`, `xdotool` and `xclip` (Fedora: `python3-gobject`, `at-spi2-core`, `gtk3`, `xdotool`, `xclip`), which MOSS's packages bring along. In a Wayland session without X11, a bot reads apps and uses their own buttons and fields; it takes no pictures of them there and has no free use of the mouse and keyboard.
 
 Where something is missing, the bot is told in one line, and its browser tabs keep working.

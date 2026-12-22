@@ -166,6 +166,7 @@ deb:
     # What OpenSky's computer use works Linux's apps with (plugins/moss/plugins/opensky-browser).
     - python3-gi
     - gir1.2-atspi-2.0
+    - gir1.2-gtk-3.0
     - xdotool
     - xclip
 rpm:
