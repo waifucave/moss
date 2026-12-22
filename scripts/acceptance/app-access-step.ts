@@ -3,12 +3,13 @@
 // answered over the app's methods, the list in Settings is read back, and a change there counts at once. A coding session's call
 // waits for the answer; a bot's is told at once that the answer is open, and the bot hears it as a message. The person's
 // own browser is what is asked for, as every system has it and nothing has to be opened: refused, js says so; allowed once, js goes
-// on to a browser that isn't connected in this run. On a runner's Mac a real app too, TextEdit, by its own name and icon; it is
-// refused, so it never opens.
+// on to a browser that isn't connected in this run. On a runner's Mac a real app too, TextEdit: with macOS's
+// permissions for OpenSky's helper it is asked for by its own name and icon, and refused, so it never opens; without them js says which are
+// missing and nothing is asked. The row says which of the two it saw.
 import { callTurn, fail, pluginsListing, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
-export const APP_ACCESS_STEP = "OpenSky asks app by app: js asks for the person's own browser on one small card; refused, js is told and the next call asks nothing; the list in Settings has the answer, set back to Ask it asks again, and allowed once js goes on; a bot isn't held by the question and hears the answer; on a runner's Mac a real app is asked for by its own name and icon";
+export const APP_ACCESS_STEP = "OpenSky asks app by app: js asks for the person's own browser on one small card; refused, js is told and the next call asks nothing; the list in Settings has the answer, set back to Ask it asks again, and allowed once js goes on; a bot isn't held by the question and hears the answer; on a runner's Mac a real app is asked for by its own name and icon, or js names the macOS permission OpenSky's helper lacks";
 
 const BROWSER = "opensky:browser-extension";
 const TEXTEDIT = "opensky:com.apple.TextEdit";
@@ -82,6 +83,12 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
 
   if (realApp) {
     const app = await answer('const app = await cua.getApp("TextEdit"); await app.getAXState(); nodeRepl.write("OPENED");', "refuse");
+    if (/OpenSky Helper/.test(app.text) && /Accessibility|Screen Recording/.test(app.text)) {
+      if (app.asked.length > 0 || await kept(TEXTEDIT) !== undefined) fail(`TextEdit was asked for (${app.asked.length} card(s)) while macOS's permissions are missing: ${app.text.slice(0, 300)}`);
+      lines.push(`TextEdit: not asked for here, OpenSky's helper has no macOS permission on this Mac and js says so (${app.text.slice(0, 110)})`);
+      return lines.join("; ");
+    }
+    if (app.asked.length !== 1) fail(`TextEdit raised ${app.asked.length} card(s), and js said: ${app.text.slice(0, 400)}`);
     one("TextEdit", app.asked, TEXTEDIT, /^Allow .+ to use TextEdit\?$/);
     if (!/does not allow OpenSky/.test(app.text)) fail(`TextEdit refused, js said: ${app.text.slice(0, 300)}`);
     const row = await kept(TEXTEDIT);
