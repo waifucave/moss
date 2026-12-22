@@ -59,6 +59,23 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.messages.last?.role, .bot)
     }
 
+    /// The keyboard stays up after a send, so the next message can be begun while the first is on its way: its words stay, alone.
+    func testWordsTypedWhileAMessageIsOnItsWayStayForTheNextOne() async {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        m.draft = "Hello"
+        let sending = Task { await m.send() }
+        await Task.yield()
+        XCTAssertEqual(m.draft, "Hello", "still on its way")
+        m.draft += " and the next"
+        let went = await sending.value
+        XCTAssertTrue(went)
+        XCTAssertEqual(m.draft, " and the next")
+        let sent = await c.sent
+        XCTAssertEqual(sent.map(\.text), ["Hello"])
+    }
+
     // MARK: Read again (a set-aside, missed events)
 
     private func said(_ m: ConversationModel) -> [String] { m.messages.map(\.text) }

@@ -3591,7 +3591,11 @@ function syncSurfaces(): void {
     watchWindow(win);
     // `skipTransformProcessType`: without it Electron hides the Dock icon while the window shows, which fights
     // `syncActivation`.
-    if (process.platform === "darwin" && floats) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    if (process.platform === "darwin" && floats) {
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      // It belongs to the screen, not to the windows: Mission Control would lay it out among them, away from the camera.
+      win.setHiddenInMissionControl(true);
+    }
     if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" ? "status" : "floating");
     const placement = w.window.placement?.[os];
     const s: Surface = {

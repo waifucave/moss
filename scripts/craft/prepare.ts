@@ -28,6 +28,7 @@ import { commonControls, disclosurePainter, editorIcons, namedPainter } from "./
 import { checkBundledRegistry, enumPanel, panelControls, panelSource, registryPanel } from "./panel-icons";
 import { FORBIDDEN } from "./names";
 import { symbolModule } from "./ui-symbols";
+import { putQuiet } from "./quiet";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -433,6 +434,7 @@ export async function prepareCraft(argv: string[]): Promise<void> {
   translationsWithoutNames(src);
   // A control written as a character (▲, ✓) shows the kit's drawing too: the web shell installs this once.
   writeFileSync(join(dir, `apps/${id}-web/src/moss_symbols.rs`), symbolModule());
+  putQuiet(id, dir, join(ROOT, "vendor/craft/quiet"));
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   if (editor.i18n !== undefined) {
     const i18n = join(into, "craft-i18n");

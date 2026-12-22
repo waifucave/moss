@@ -575,7 +575,8 @@ export function testHomes(path: string, named: { mac: boolean; windows: boolean 
     if (set === undefined || !ran(s)) continue; // a build's or a package's step, or a leg of a system the file does not name
     homes.push(...set);
   }
-  // The runners that pick their files themselves (scripts/platform-tests.ts, scripts/workspaces.ts).
+  // The runners that pick their files themselves (scripts/platform-tests.ts, scripts/workspaces.ts, scripts/ci/link-tests.ts).
+  if (path.startsWith("packages/core/src/links/")) homes.push("link", ...(named.windows ? ["windows_legs" as const] : []), ...(named.mac ? ["macos_legs" as const] : []));
   if (path.startsWith("packages/core/")) {
     const darwin = path.endsWith(".darwin.test.ts") || /helpers\/darwin-only/.test(read(path) ?? "helpers/darwin-only");
     if (path.startsWith("packages/core/test/parity/")) homes.push("parity_rows");
