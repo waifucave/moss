@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -212,11 +213,11 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
         val turn = { activity?.requestedOrientation = if (wide) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         WholePhone(wide)
         // The picture keeps its place in the page when the phone is turned, so its surface and the keyboard stay.
-        val room = remember(model) { movableContentOf<Boolean> { keys -> ScreenRoom(model, computerName, keys) } }
+        val room = remember(model) { movableContentOf<Boolean, Color> { keys, ground -> ScreenRoom(model, computerName, keys, ground) } }
         if (wide) MossTheme(dark = true) {
             Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    room(typing)
+                    room(typing, Color.Black)
                     // Beside the picture, or in one row while the keyboard leaves no height for them.
                     val controls: @Composable () -> Unit = {
                         RoundButton(MossIcon.Close.vector, "Done", onClick = onDone)
@@ -240,7 +241,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                 model.computerNotice?.let {
                     Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp))) { room(typing) }
+                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp))) { room(typing, c.softButton) }
                 ScreenStatus(model)
                 if (model.canControl) {
                     if (typing) ScreenKeyRow(model) else ScreenHelp(model)
@@ -275,16 +276,16 @@ private fun WholePhone(on: Boolean) {
 
 /** The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too. */
 @Composable
-private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean) {
+private fun ScreenRoom(model: ScreenWatchModel, computerName: String, typing: Boolean, ground: Color) {
     var zoom by remember { mutableStateOf(ScreenZoom()) }
     val margin = with(LocalDensity.current) { 80.dp.toPx() }.toDouble()
     val display = model.display.size
-    Box(Modifier.fillMaxSize().clipToBounds().background(Color.Black).onSizeChanged { zoom = zoom.lay(Dim(it.width.toDouble(), it.height.toDouble()), display) }) {
+    Box(Modifier.fillMaxSize().clipToBounds().background(ground).onSizeChanged { zoom = zoom.lay(Dim(it.width.toDouble(), it.height.toDouble()), display) }) {
         Box(
             Modifier.layout { measurable, room ->
                 val picture = measurable.measure(Constraints.fixed(max(1, zoom.size.width.roundToInt()), max(1, zoom.size.height.roundToInt())))
                 layout(room.maxWidth, room.maxHeight) { picture.place(zoom.origin.x.roundToInt(), zoom.origin.y.roundToInt()) }
-            }.testTag("screen-picture"),
+            }.background(Color.Black).testTag("screen-picture"),
             contentAlignment = Alignment.Center,
         ) {
             ScreenPictureArea(model, computerName)
@@ -469,6 +470,7 @@ private fun ScreenKeyRow(model: ScreenWatchModel) {
             for (m in ScreenKeys.modifiers(model.display.os)) OutlinedIconToggleButton(
                 checked = m.modifier in model.heldForNext, onCheckedChange = { model.toggle(m.modifier) },
                 colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = c.text, checkedContainerColor = c.inverse, checkedContentColor = c.onInverse),
+                border = ButtonDefaults.outlinedButtonBorder(),
                 modifier = Modifier.width(56.dp).height(48.dp).testTag("screen-key-${m.modifier.name}").semantics { contentDescription = m.name },
             ) { Text(m.label, maxLines = 1) }
             ScreenKeys.Soft.entries.drop(2).forEach { key(it) }

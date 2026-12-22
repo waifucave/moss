@@ -92,7 +92,7 @@ public struct ScreenWatchScreen: View {
         VStack(spacing: 10) {
             if model.relayed { note(ScreenWatchModel.relayWords, "screen-relay-note") }
             if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
-            room.clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            room(on: Theme.softButton).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             status
             if model.canControl {
                 if typing { keys } else {
@@ -108,7 +108,7 @@ public struct ScreenWatchScreen: View {
     /// The picture has the whole phone; what the person needs lies over its edge.
     private var lying: some View {
         VStack(spacing: 6) {
-            room.ignoresSafeArea(.container, edges: .vertical)
+            room(on: .black).ignoresSafeArea(.container, edges: .vertical)
                 .overlay(alignment: .topTrailing) {
                     // Beside the picture, or in one row while the keyboard leaves no height for them.
                     (typing ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))) {
@@ -143,12 +143,13 @@ public struct ScreenWatchScreen: View {
     // MARK: The picture
 
     /// The room for the picture, and in it the picture as large as the person made it. The whole room takes touches, beside the picture too.
-    private var room: some View {
+    private func room(on ground: Color) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                Color.black
+                ground
                 screen
                     .frame(width: max(1, zoom.size.width), height: max(1, zoom.size.height))
+                    .background(Color.black)
                     .overlay { cursorLayer }
                     .offset(x: zoom.origin.x, y: zoom.origin.y)
                     .accessibilityIdentifier("screen-picture")
