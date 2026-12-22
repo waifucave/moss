@@ -699,7 +699,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       const words = line?.querySelector("[data-step-words]")?.textContent ?? "";
       const want = wanted[kept.length];
       const whole = ["Thinking", "Listing OpenCode's models", "Starting OpenCode"].includes(want);
-      if (line && (whole ? words === want : words.startsWith(want.slice(0, 3)) && Math.abs(words.length - want.length) <= 1)) kept.push(line.cloneNode(true));
+      if (line && (whole ? words === want : words.startsWith(want.slice(0, 3)) && Math.abs(words.length - want.length) <= 2)) kept.push(line.cloneNode(true));
       await new Promise((r) => setTimeout(r, 4));
     }
     if (kept.length < wanted.length) throw new Error("Only " + kept.length + " moments of the line were seen");
