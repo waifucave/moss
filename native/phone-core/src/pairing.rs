@@ -52,6 +52,13 @@ pub struct Offer {
     pub expires_at: f64,
 }
 
+impl Offer {
+    /// Its addresses, the computer's own network's first.
+    pub fn addrs(&self) -> Vec<String> {
+        self.lan.iter().chain(&self.direct).cloned().collect()
+    }
+}
+
 impl std::fmt::Debug for Offer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Offer({})", self.id)
@@ -317,19 +324,19 @@ fn reason_of(m: &Cbor) -> String {
 }
 
 /// Dials the computer the QR names and runs the exchange up to the words.
-pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, open: OpenPairing) -> Result<Pairing, CoreError> {
-    begin_offer(ep, identity, storage, parse_qr(qr)?, app, open).await
+pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, relays: Vec<String>, open: OpenPairing) -> Result<Pairing, CoreError> {
+    begin_offer(ep, identity, storage, parse_qr(qr)?, app, relays, open).await
 }
 
-pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, offer: Offer, app: PhoneApp, open: OpenPairing) -> Result<Pairing, CoreError> {
+pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, offer: Offer, app: PhoneApp, relays: Vec<String>, open: OpenPairing) -> Result<Pairing, CoreError> {
     if !(offer.expires_at > now_ms()) {
         return Err(CoreError::refused("the pairing has expired"));
     }
     if offer.host_key == identity.device.public() {
         return Err(CoreError::invalid("this is this device's own pairing"));
     }
-    let target = Target { key: offer.host_key, relay: offer.relay.clone(), addrs: offer.lan.iter().chain(&offer.direct).cloned().collect() };
-    let conn = net::dial(ep, &target, ALPN_PAIR, STEP).await?;
+    let target = Target { key: offer.host_key, relay: offer.relay.clone(), addrs: offer.addrs(), others: relays };
+    let conn = net::dial(ep, &target, ALPN_PAIR, STEP, false).await?;
     let fail = |conn: &Connection, code: u32, why: &'static str| {
         conn.close(VarInt::from_u32(code), why.as_bytes());
     };
@@ -530,12 +537,17 @@ async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<I
     if group_exchange {
         items.push((computers::group_key_item(&s.group), s.group_key.seed()));
     }
+    // Where it is dialled from now on: what its code said, and where this pairing reached it (a code shown before the
+    // computer had its relay names none).
+    let mut at = Target { key: s.offer.host_key, relay: s.offer.relay.clone(), addrs: s.offer.addrs(), others: vec![] };
+    let (relay, addrs) = net::routes_of(&s.conn);
+    at.learn(relay, addrs);
     let computer = PairedComputer {
         id: s.host.record.id.clone(),
         name: s.host.record.name.clone(),
         public_key: b64(&s.offer.host_key),
-        relay: s.offer.relay.clone(),
-        addrs: s.offer.lan.iter().chain(&s.offer.direct).cloned().collect(),
+        relay: at.relay,
+        addrs: at.addrs,
         pair_id: Some(pair_id),
         group: group_exchange.then(|| s.group.clone()),
         app,

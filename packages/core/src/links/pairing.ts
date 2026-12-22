@@ -49,6 +49,7 @@ import {
 import { type AnswerKeyRecord, answerKeyStatement, type FileDeviceRegistry, type GroupRecord } from "../devices/registry";
 import { decode, encode } from "./codec";
 import { FrameReader, frame } from "./frames";
+import { saySeldom } from "./seldom";
 import {
   admitStatement, groupKeyRef, groupStatement, type HandshakeClient, joinStatement, openPairBox, pairKeyRef, pairSecretRef, STATEMENT_FRESH_MS,
   pairStatement, sealPairBox,
@@ -191,7 +192,7 @@ export interface PairingServiceOptions {
   clock: Pick<Clock, "now" | "setTimeout" | "clearTimeout">;
   store: Pick<SecretStore, "get" | "set" | "delete">;
   /** Where this device is reached, for the QR and the code's slot. */
-  selfTarget(): Omit<DialTarget, "key">;
+  selfTarget(): Omit<DialTarget, "key"> | Promise<Omit<DialTarget, "key">>;
   /** The account this device is signed in with, as an opaque hash both sides compare; null without one. */
   account(): string | null;
   handshake?: HandshakeClient;
@@ -202,7 +203,8 @@ export interface PairingServiceOptions {
   /** This device moved from its group into the host's in a confirmed pairing (R18): the old group's record, for the
    *  group keeper to ask the old group's computers to follow, each by its own card. */
   onMerged?(old: GroupRecord, via: string): void;
-  /** A plain line for the daemon's log (the links' own `console.error` when left out). */
+  /** A plain line for the daemon's log: that a device came to pair, and what became of it. Fixed words only: never a
+   *  code, a key, a name or anything the other device sent. None said when left out. */
   log?(line: string): void;
 }
 
@@ -211,10 +213,12 @@ export class PairingService {
   readonly #pending = new Map<string, Pending>();
   readonly #listeners = new Listeners<PairingChange>();
   readonly #off: Unsubscribe;
+  readonly #say: (line: string) => void;
   #doorAttempts = 0;
 
   constructor(opts: PairingServiceOptions) {
     this.#o = opts;
+    this.#say = saySeldom((line) => opts.log?.(`[pairing] ${line}`));
     const accept = (conn: WireConn) => void this.#accept(conn).catch(() => conn.close(CLOSE_PROTOCOL, "pairing failed"));
     const pair = opts.wire.onIncoming(ALPN_PAIR, accept);
     const phone = opts.wire.onIncoming(ALPN_PHONE_APP, accept);
@@ -240,7 +244,7 @@ export class PairingService {
   async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean } = {}): Promise<PairingView> {
     const id = toBase64Url(randomBytes(16));
     const expiresAt = this.#o.clock.now() + (opts.ttlMs ?? this.#o.ttlMs ?? PAIRING_TTL_MS);
-    const target = this.#o.selfTarget();
+    const target = await this.#o.selfTarget();
     let secret: Bytes;
     let code: string | undefined;
     let slot: string | undefined;
@@ -479,6 +483,7 @@ export class PairingService {
     if (conn.alpn === ALPN_PHONE_APP) {
       const intro = await phoneIntroduction(this.#o.registry, conn.peerKey, first);
       if (!intro || [...this.#pending.values()].some((p) => p.companion?.parent === intro.parent)) {
+        this.#say("a phone's other app asked to join and was turned away: it doesn't come from an app paired here, or one is joining already");
         conn.close(CLOSE_PROTOCOL, "phone app not authorized");
         return;
       }
@@ -488,7 +493,7 @@ export class PairingService {
       const expiresAt = this.#o.clock.now() + 60_000;
       const pending = this.#newPending(id, "host", secret, expiresAt, { pairingId: id, expiresAt });
       pending.companion = intro;
-      const target = this.#o.selfTarget();
+      const target = await this.#o.selfTarget();
       const offer = QR_PREFIX + toBase64Url(encode([id, secret, this.#o.self.publicKey, target.relay ?? null, [...(target.direct ?? [])], [...(target.lan ?? [])], expiresAt]));
       await stream.write(frame(encode(offer)));
       stream.finish();
@@ -496,6 +501,7 @@ export class PairingService {
       return;
     }
     const refuse = (reason: string, code?: PairRefusal) => {
+      this.#say(`a device came to pair and was turned away: ${reason}`);
       void stream.write(frame(encode(["refused", { reason, ...(code ? { code } : {}) }]))).catch(() => undefined);
       stream.finish();
       setTimeout(() => conn.close(CLOSE_NORMAL, reason), 50);
@@ -549,6 +555,7 @@ export class PairingService {
       this.#fail(p, UPDATE_PAIRING);
       return refuse(UPDATE_PAIRING);
     }
+    this.#say(`a ${joiner.record.kind === "phone" ? "phone" : "device"} came to pair with the code shown here`);
     p.conn = conn;
     this.#bind(p, stream, reader, early);
     p.peer = joiner;
@@ -783,6 +790,7 @@ export class PairingService {
       // Paired only while the device still is: the service's answers above are waited for while requests are served.
       if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       p.status = "paired";
+      this.#say(`paired with a ${p.peer?.record.kind === "phone" ? "phone" : "device"}`);
       this.#emit(p);
       p.stream?.finish();
       setTimeout(() => p.conn?.close(CLOSE_NORMAL, "paired"), 100);
@@ -1060,6 +1068,7 @@ export class PairingService {
     this.#stopExpiry(p);
     p.status = "failed";
     p.error = reason;
+    if (p.role === "host") this.#say(`a pairing shown here ended: ${reason}`);
     if (p.slot) void this.#o.rendezvous?.remove(p.slot).catch(() => undefined);
     this.#emit(p);
   }

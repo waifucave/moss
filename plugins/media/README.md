@@ -2,7 +2,7 @@
 
 Two panels beside a session in MOSS Code: Video, for video projects (.fcproj), and Motion, for motion graphics projects (.ecproj).
 
-Video runs FilmCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release. Motion runs EffectCraft by the ArtCraft team (MIT or Apache-2.0), also downloaded unmodified from its GitHub release. Both licences and notice texts are in `LICENSES/`, one folder each.
+Video runs MOSS's own build of FilmCraft by the ArtCraft team (MIT or Apache-2.0), from its pinned source with MOSS's changes, downloaded from the moss-craft releases. Motion runs MOSS's own build of EffectCraft by the ArtCraft team (MIT or Apache-2.0), made and downloaded the same way. Both licences and notice texts are in `LICENSES/`, one folder each.
 
 Both panels:
 

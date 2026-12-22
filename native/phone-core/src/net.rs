@@ -29,12 +29,90 @@ pub enum RelayChoice {
     Custom { url: String },
 }
 
-/// Where a computer is dialled: its key, and the hints the pairing gave.
+/// Where a computer is dialled: its key, and where it was last known to be. Every place here is only somewhere to knock:
+/// a connection counts only when the far side proves the computer's key.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub key: [u8; 32],
     pub relay: Option<String>,
     pub addrs: Vec<String>,
+    /// The other relays the computer may be on (`relays_of`): it chooses its own, and may be on another than the one
+    /// last known, or none may be known (a pairing code shown before the computer had one).
+    pub others: Vec<String>,
+}
+
+/// The relays a computer may be on, for this choice of relays: the ones the desktop's own endpoint chooses from.
+pub fn relays_of(choice: &RelayChoice) -> Vec<String> {
+    match choice {
+        RelayChoice::Default => iroh::defaults::prod::default_relay_map().urls::<Vec<_>>().into_iter().map(|u| u.to_string()).collect(),
+        RelayChoice::Disabled => vec![],
+        RelayChoice::Custom { url } => vec![url.clone()],
+    }
+}
+
+/// How long a dial waits on the places last known before it tries the other relays too.
+const SPREAD: Duration = Duration::from_millis(1_500);
+
+impl Target {
+    /// The places to knock: those last known, and with `wide` the other relays too.
+    fn places(&self, wide: bool) -> Vec<iroh::TransportAddr> {
+        let mut v: Vec<iroh::TransportAddr> = self.addrs.iter().filter_map(|a| SocketAddr::from_str(a).ok()).map(iroh::TransportAddr::Ip).collect();
+        let others = if wide { self.others.as_slice() } else { &[] };
+        for url in self.relay.iter().chain(others) {
+            if let Ok(url) = url.parse() {
+                let a = iroh::TransportAddr::Relay(url);
+                if !v.contains(&a) {
+                    v.push(a);
+                }
+            }
+        }
+        v
+    }
+
+    /// Takes in where a computer was reached: the relay it is on, and addresses not held yet (newest first, bounded).
+    /// Whether anything changed.
+    pub fn learn(&mut self, relay: Option<String>, addrs: Vec<String>) -> bool {
+        let mut changed = false;
+        if relay.is_some() && relay != self.relay {
+            self.relay = relay;
+            changed = true;
+        }
+        for a in addrs.into_iter().rev() {
+            if !self.addrs.contains(&a) {
+                self.addrs.insert(0, a);
+                changed = true;
+            }
+        }
+        self.addrs.truncate(ADDRS_MAX);
+        changed
+    }
+}
+
+/// Addresses kept for one computer.
+pub const ADDRS_MAX: usize = 8;
+
+/// Where the far side of a connection is reached on its open paths: a relay, and `ip:port`s.
+pub fn routes_of(c: &Connection) -> (Option<String>, Vec<String>) {
+    let (mut relay, mut addrs) = (None, vec![]);
+    for p in c.paths().iter() {
+        match p.remote_addr() {
+            iroh::TransportAddr::Relay(url) => relay = Some(url.to_string()),
+            // A link-local address means nothing without its interface.
+            iroh::TransportAddr::Ip(SocketAddr::V6(a)) if a.ip().segments()[0] & 0xffc0 == 0xfe80 => {}
+            iroh::TransportAddr::Ip(a) => addrs.push(a.to_string()),
+            _ => {}
+        }
+    }
+    (relay, addrs)
+}
+
+/// How a connection reaches the computer now, for the phone's own log: never an address.
+pub fn path_words(c: &Connection) -> &'static str {
+    match c.paths().iter().find(|p| p.is_selected()).map(|p| matches!(p.remote_addr(), iroh::TransportAddr::Relay(_))) {
+        Some(true) => "over a relay",
+        Some(false) => "directly",
+        None => "on no path yet",
+    }
 }
 
 pub async fn bind(seed: &[u8], relay: &RelayChoice, bind_addr: Option<&str>) -> Result<iroh::Endpoint, CoreError> {
@@ -60,15 +138,34 @@ pub async fn bind(seed: &[u8], relay: &RelayChoice, bind_addr: Option<&str>) -> 
     b.bind().await.map_err(|e| CoreError::offline(format!("the endpoint didn't bind: {e}")))
 }
 
-pub async fn dial(ep: &iroh::Endpoint, t: &Target, alpn: &str, timeout: Duration) -> Result<Connection, CoreError> {
+/// Dials the computer. The places last known are tried first and the other relays join after `SPREAD`, on a connection of
+/// their own: the first to be answered wins and the other is dropped. With no relay known, or with `wide` (a dial after one
+/// nothing answered), everything is tried at once.
+pub async fn dial(ep: &iroh::Endpoint, t: &Target, alpn: &str, timeout: Duration, wide: bool) -> Result<Connection, CoreError> {
     let key = iroh::PublicKey::from_bytes(&t.key).map_err(|_| CoreError::invalid("not a computer's key"))?;
-    let mut addrs: Vec<iroh::TransportAddr> = t.addrs.iter().filter_map(|a| SocketAddr::from_str(a).ok()).map(iroh::TransportAddr::Ip).collect();
-    if let Some(url) = &t.relay {
-        if let Ok(url) = url.parse() {
-            addrs.push(iroh::TransportAddr::Relay(url));
+    let connect = |wide: bool| ep.connect(iroh::EndpointAddr::from_parts(key, t.places(wide)), alpn.as_bytes());
+    let wide = wide || t.relay.is_none();
+    let raced = async {
+        let first = connect(wide);
+        if wide || t.places(true).len() == t.places(false).len() {
+            return first.await;
         }
-    }
-    match tokio::time::timeout(timeout, ep.connect(iroh::EndpointAddr::from_parts(key, addrs), alpn.as_bytes())).await {
+        tokio::pin!(first);
+        // An answer, or a failure, before the others are asked: a failure asks them at once.
+        if let Ok(r) = tokio::time::timeout(SPREAD, &mut first).await {
+            return match r {
+                Ok(c) => Ok(c),
+                Err(_) => connect(true).await,
+            };
+        }
+        let second = connect(true);
+        tokio::pin!(second);
+        tokio::select! {
+            r = &mut first => if r.is_ok() { r } else { second.await },
+            r = &mut second => if r.is_ok() { r } else { first.await },
+        }
+    };
+    match tokio::time::timeout(timeout, raced).await {
         Err(_) => Err(CoreError::offline("no path answered in time")),
         Ok(Err(e)) => Err(CoreError::offline(format!("the computer can't be reached: {e}"))),
         Ok(Ok(c)) => {
@@ -161,5 +258,41 @@ pub fn close_of(e: &iroh::endpoint::ConnectionError) -> (u32, String) {
         }
         iroh::endpoint::ConnectionError::LocallyClosed => (CLOSE_NORMAL, "closed here".into()),
         other => (5, other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(relay: Option<&str>, addrs: &[&str]) -> Target {
+        Target { key: [1; 32], relay: relay.map(Into::into), addrs: addrs.iter().map(|a| a.to_string()).collect(), others: relays_of(&RelayChoice::Default) }
+    }
+
+    #[test]
+    fn a_dial_with_everything_names_each_relay_once() {
+        let relays = relays_of(&RelayChoice::Default);
+        assert!(relays.len() > 1);
+        let t = target(Some(&relays[0]), &["192.0.2.1:4000", "not an address"]);
+        assert_eq!(t.places(false).len(), 2);
+        assert_eq!(t.places(true).len(), 1 + relays.len());
+        assert!(relays_of(&RelayChoice::Disabled).is_empty());
+        assert_eq!(relays_of(&RelayChoice::Custom { url: "https://relay.example".into() }), ["https://relay.example"]);
+    }
+
+    #[test]
+    fn what_a_connection_showed_is_kept_newest_first_and_bounded() {
+        let mut t = target(None, &["192.0.2.1:4000"]);
+        assert!(t.learn(Some("https://relay.example".into()), vec!["192.0.2.2:4000".into(), "192.0.2.1:4000".into()]));
+        assert_eq!(t.addrs, ["192.0.2.2:4000", "192.0.2.1:4000"]);
+        assert_eq!(t.relay.as_deref(), Some("https://relay.example"));
+        // Nothing new, in whatever order: nothing to save. A connection with no relay keeps the relay known.
+        assert!(!t.learn(None, vec!["192.0.2.1:4000".into(), "192.0.2.2:4000".into()]));
+        assert_eq!(t.relay.as_deref(), Some("https://relay.example"));
+        for n in 0..20 {
+            t.learn(None, vec![format!("192.0.2.9:{}", 5000 + n)]);
+        }
+        assert_eq!(t.addrs.len(), ADDRS_MAX);
+        assert_eq!(t.addrs[0], "192.0.2.9:5019");
     }
 }

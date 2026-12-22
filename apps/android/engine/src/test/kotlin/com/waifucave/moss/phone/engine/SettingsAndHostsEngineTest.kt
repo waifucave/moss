@@ -38,6 +38,41 @@ class SettingsAndHostsEngineTest {
         override fun hasKey(): Boolean = keyPresent
     }
 
+    @Test fun pairingAnEnvironmentAgainTakesItsEarlierEntrysPlace() {
+        val index = HostIndex(listOf(HostSlot("default", "", "Studio", "Pixel", "env_a"), HostSlot("h2", "host:h2:", "Laptop", "Pixel", "env_b")), "h2")
+        val (now, gone) = index.withPairing(HostSlot("h3", "host:h3:", "Studio", "Pixel", "env_a"))
+        assertEquals(listOf("h2", "default"), now.slots.map { it.id })
+        assertEquals("host:h3:", now.slots.last().prefix)
+        assertEquals("default", now.activeId)
+        assertEquals(listOf(""), gone.map { it.prefix })
+        // Another environment, whatever its name, replaces nothing.
+        val (more, none) = now.withPairing(HostSlot("h4", "host:h4:", "Studio", "Pixel", "env_c"))
+        assertEquals(3, more.slots.size)
+        assertTrue(none.isEmpty())
+        assertEquals(listOf("Laptop", "Studio", "Studio 2"), more.slots.map { more.shownName(it) })
+        // An entry from before environments were named by id is left alone.
+        val (old, kept) = HostIndex(listOf(HostSlot("default", "", "Studio", "Pixel", null)), "default").withPairing(HostSlot("h5", "host:h5:", "Studio", "Pixel", "env_a"))
+        assertEquals(listOf("default", "h5"), old.slots.map { it.id })
+        assertTrue(kept.isEmpty())
+    }
+
+    @Test fun anEnvironmentPairedTwiceBecomesItsNewestPairing() {
+        val index = HostIndex(listOf(
+            HostSlot("default", "", "Studio", "Pixel", null),
+            HostSlot("b", "host:b:", "Studio", "Pixel", "env_b"),
+            HostSlot("c", "host:c:", "Studio", "Pixel", "env_a"),
+        ), "default")
+        val (now, gone) = index.tidied { mapOf("default" to ("env_a" to 1L), "b" to ("env_b" to 2L), "c" to ("env_a" to 3L))[it.id] }!!
+        assertEquals(listOf("b", "c"), now.slots.map { it.id })
+        assertEquals("c", now.activeId)
+        assertEquals(listOf("default"), gone.map { it.id })
+        assertNull("tidy already", now.tidied { error("not read") })
+        // One that can't be read now drops nothing.
+        val (same, none) = index.tidied { if (it.id == "c") null else mapOf("default" to ("env_a" to 1L), "b" to ("env_b" to 2L))[it.id] }!!
+        assertEquals(3, same.slots.size)
+        assertTrue(none.isEmpty())
+    }
+
     @Test fun settingsListMappingCoversAllKindsChangesAndStripsSecretValue() {
         val coreList = CComputerList(
             computer = "Studio",

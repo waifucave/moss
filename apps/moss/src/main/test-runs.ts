@@ -721,6 +721,10 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
     { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
   ];
+  // The start page in its states, and at five moments of its leaving, over the window as it opens.
+  if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
+    name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },
+  }));
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
@@ -1380,6 +1384,32 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   // Let mount transitions settle before measuring idle.
   await sleep(1_500);
 
+  // Phase 0: the start page breathing over the window, then the same page in a window that is put away. Whole-window paints: the
+  // logo's light is the compositor's own, and no canvas counts it.
+  let paints = 0;
+  const painted = (): void => { paints++; };
+  await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: true, start: "live" })`);
+  await sleep(1_000);
+  // Where the logo's light stands in its rise and fall, in ms.
+  const light = async (): Promise<number> => Number(await win.webContents.executeJavaScript(`document.querySelector("#moss-start-still .start-grey").getAnimations()[0]?.currentTime ?? -1`));
+  const reduced = await win.webContents.executeJavaScript(`matchMedia("(prefers-reduced-motion: reduce)").matches`) as boolean;
+  const shownFrom = await light();
+  win.webContents.on("paint", painted);
+  const startBefore = snapshotCpu();
+  await sleep(5_000);
+  const startCpu = diffCpu(startBefore, snapshotCpu());
+  const startPaints = paints;
+  const shownLightMs = await light() - shownFrom;
+  win.emit("hide");
+  await sleep(400);
+  const rested = await light();
+  await sleep(2_000);
+  const start = { seconds: 5, framesPerSec: startPaints / 5, cpuByType: startCpu.byType, reduced, shownLightMs, hiddenLightMs: await light() - rested, light: rested };
+  win.webContents.removeListener("paint", painted);
+  win.emit("show");
+  await win.webContents.executeJavaScript(`window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: false })`);
+  await sleep(1_000);
+
   // Phase 1: visible, all bots idle/asleep, 20 s (measures frame rate AND 20 s cumulative Electron CPU seconds).
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const cpuBefore = snapshotCpu();
@@ -1441,6 +1471,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     ok: true,
     platform: process.platform,
     visibleWindows: win.isVisible() ? 1 : 0,
+    start,
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },

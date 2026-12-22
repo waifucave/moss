@@ -8,8 +8,14 @@
 //!   JSON-RPC message per frame each way. The first call is `protocol.hello` with role `remote`; the link proved the
 //!   device, so the engine mints the role's token itself. What the phone may call and which events it gets is the
 //!   engine's fixed list for `remote` (`allowlists.json`).
-//! * The phone dials; the computer never dials a phone back. So the phone re-dials with backoff after a loss, at once
-//!   on `network_changed`, and stops for good only when the computer says it revoked this phone.
+//! * The phone dials; a computer can't count on reaching a phone (it is put away, and behind a mobile network). So the
+//!   phone re-dials with backoff after a loss, at once on `network_changed`, never more than `FRONT_WAIT` apart while the
+//!   app is in front, and stops for good only when the computer says it revoked this phone.
+//! * It dials where the computer was last reached, then every relay it may be on (`net::dial`), and keeps where each
+//!   connection reached it for the next dial and the next start: a computer changes its addresses and its relay as it
+//!   restarts and moves. A place is only somewhere to knock; the computer's key is what lets it in.
+//! * Dials nothing answered may mean the phone's own endpoint is dead (`endpoint.rs`): the next goes out on a fresh one.
+//! * What it did is kept as a few plain lines for the app's log (`take_log`), with no address, key or code in them.
 //! * On every connect: the link's hello, then `protocol.hello`, `events.subscribe` and `card.list`, in that order, so a
 //!   card raised during the connect is heard as an event and one already waiting comes in the list.
 //!
@@ -44,11 +50,13 @@ pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
 use crate::{
-    bytes, cards,
+    bytes, cards, computers,
     cbor::{decode_with, encode, Cbor, LANE_LIMITS},
     computers::PairedComputer,
     error::CoreError,
     identity::Identity,
+    endpoint::Endpoints,
+    identity::SecretStorage,
     net::{self, Target, ALPN_LINK, CLOSE_PROTOCOL, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED},
     pairing::now_ms,
 };
@@ -57,6 +65,25 @@ pub const REMOTE_RPC_LABEL: &str = "clover/rpc/1";
 const PROTOCOL_VERSION: u64 = 1;
 const MOSS_PROTOCOL_VERSION: u64 = 1;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
+/// The first dial after the app was away: shorter, since an endpoint that died meanwhile answers nothing.
+const DIAL_TIMEOUT_BACK: Duration = Duration::from_secs(3);
+/// A wake that comes this soon after a dial began doesn't throw that dial away: a phone reports its network in several
+/// steps as an app opens, and the connection may be about to be answered. A new dial goes out beside it, and the first to
+/// be answered wins: a dial begun just before the computer came back is seldom answered at all.
+const WAKE_SPARES: Duration = Duration::from_secs(1);
+/// Dials out at once, at most.
+const DIALS_AT_ONCE: usize = 3;
+/// Dials in a row that nothing answered before the next goes out on a fresh endpoint; one is enough after a return.
+const DEAD_AFTER: u32 = 2;
+/// The longest wait between two dials while the app is in front: the person is looking at it.
+const FRONT_WAIT: Duration = Duration::from_secs(5);
+/// The computer "can't be reached" once this many dials in a row failed, and at least this long after the first began.
+const LOST_AFTER_DIALS: u32 = 2;
+const LOST_AFTER_MS: u64 = 8_000;
+/// A computer that answers "not paired" is believed after this long: just after a pairing it may not know the phone yet.
+const UNKNOWN_AFTER_MS: u64 = 8_000;
+/// Lines kept for the app's log.
+const LOG_LINES: usize = 64;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(20);
@@ -180,6 +207,20 @@ pub enum LinkState {
     /// The computer revoked this phone: pair again.
     Revoked,
     Closed,
+}
+
+/// How it stands with reaching the computer, for the screen that waits for it: what is true, not how long it took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Reach {
+    Up,
+    /// Dialling; too soon to say it can't be reached.
+    Trying,
+    /// Several dials in a row, over every way the core knows, reached nothing. It goes on trying.
+    CantReach,
+    /// The computer answers, and says it isn't paired with this phone: pairing again is what helps.
+    NotPaired,
+    /// The computer removed this phone.
+    Removed,
 }
 
 impl PartialEq for CardView {
@@ -434,10 +475,36 @@ impl Session {
     }
 }
 
+/// What the link's dials came to since it was last up, or since the person asked again.
+#[derive(Default)]
+struct Tries {
+    /// Dials that failed in a row.
+    failed: u32,
+    /// Of those, the ones nothing answered since the endpoint was opened.
+    unanswered: u32,
+    /// Fresh endpoints these tries were given: each doubles how many unanswered dials the next one takes, so a computer
+    /// that is simply off doesn't have the phone open a new one every few seconds.
+    renewed: u32,
+    /// When these tries began, on the link's clock.
+    since_ms: u64,
+    /// Since when the computer has answered "not paired".
+    unknown_since_ms: Option<u64>,
+    /// The app came back, or the last connection went silent: the next dial is a short one, and if nothing answers it
+    /// the endpoint is replaced.
+    back: bool,
+    /// The person asked to try again: the next dial goes out on a fresh endpoint.
+    fresh: bool,
+}
+
 struct Inner {
     computer: PairedComputer,
-    target: Target,
-    ep: iroh::Endpoint,
+    target: StdMutex<Target>,
+    endpoints: Arc<Endpoints>,
+    storage: Arc<dyn SecretStorage>,
+    tries: StdMutex<Tries>,
+    /// The app is in front of the person (`in_front`).
+    front: AtomicBool,
+    log: StdMutex<VecDeque<String>>,
     identity: Arc<Identity>,
     options: ConnectOptions,
     session: watch::Sender<Option<Arc<Session>>>,
@@ -579,12 +646,16 @@ impl CardTable {
     }
 }
 
-pub fn start(ep: iroh::Endpoint, identity: Arc<Identity>, computer: PairedComputer, options: ConnectOptions) -> Result<Arc<Connection>, CoreError> {
+pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, computer: PairedComputer, options: ConnectOptions) -> Result<Arc<Connection>, CoreError> {
     let key: [u8; 32] = bytes::from_b64(&computer.public_key).and_then(|k| k.try_into().ok()).ok_or_else(|| CoreError::storage("the computer's key isn't 32 bytes"))?;
     let inner = Arc::new(Inner {
-        target: Target { key, relay: computer.relay.clone(), addrs: computer.addrs.clone() },
+        target: StdMutex::new(Target { key, relay: computer.relay.clone(), addrs: computer.addrs.clone(), others: endpoints.relays() }),
         computer,
-        ep,
+        endpoints,
+        storage,
+        tries: StdMutex::new(Tries { since_ms: crate::clock::now_ms(), ..Tries::default() }),
+        front: AtomicBool::new(true),
+        log: StdMutex::default(),
         identity,
         options,
         session: watch::channel(None).0,
@@ -668,6 +739,7 @@ impl Inner {
             self.emit(ConnEvent::Connecting { attempt });
             let began = Instant::now();
             let end = self.clone().session_once().await;
+            self.count(&end, began.elapsed());
             let _ = self.session.send_replace(None);
             match end {
                 // Woken mid-attempt: dial again now, from the start of the backoff.
@@ -687,10 +759,11 @@ impl Inner {
             if began.elapsed() > IDLE {
                 attempt = 0;
             }
-            let ms = BACKOFF_MS[(attempt as usize).min(BACKOFF_MS.len() - 1)];
+            let wait = Duration::from_millis(BACKOFF_MS[(attempt as usize).min(BACKOFF_MS.len() - 1)]);
             attempt = attempt.saturating_add(1);
+            let wait = if self.front.load(Ordering::Acquire) { wait.min(FRONT_WAIT) } else { wait };
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(ms)) => {}
+                _ = tokio::time::sleep(wait) => {}
                 _ = self.wake.notified() => { attempt = 0; }
             }
         }
@@ -712,17 +785,154 @@ impl Inner {
         }
     }
 
+    fn tries(&self) -> std::sync::MutexGuard<'_, Tries> {
+        self.tries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn target(&self) -> Target {
+        self.target.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// A line for the app's log.
+    fn note(&self, line: String) {
+        let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        if log.len() >= LOG_LINES {
+            log.pop_front();
+        }
+        log.push_back(line);
+    }
+
+    /// What a try's end says about reaching the computer. A link that was up starts the count again (`serve`).
+    fn count(&self, end: &End, took: Duration) {
+        let mut t = self.tries();
+        match end {
+            End::Lost(why) => {
+                t.failed = t.failed.saturating_add(1);
+                t.unknown_since_ms = None;
+                let n = t.failed;
+                drop(t);
+                // Each of the first few, then every tenth: a computer that stays away doesn't push the start out of the log.
+                if n <= 6 || n % 10 == 0 {
+                    self.note(format!("link: {why} (try {n}, {:.1} s)", took.as_secs_f64()));
+                }
+            }
+            End::Unpaired => {
+                let first = t.unknown_since_ms.is_none();
+                t.unknown_since_ms.get_or_insert_with(crate::clock::now_ms);
+                drop(t);
+                if first {
+                    self.note("link: the computer answered, and says it isn't paired with this phone".into());
+                }
+            }
+            End::Revoked => {
+                drop(t);
+                self.note("link: the computer answered, and says it removed this phone".into());
+            }
+            End::Shutdown | End::Retry => {}
+        }
+    }
+
+    fn reach(&self) -> Reach {
+        let state = *self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (t, now) = (self.tries(), crate::clock::now_ms());
+        match state {
+            LinkState::Up => Reach::Up,
+            LinkState::Revoked => Reach::Removed,
+            _ if t.unknown_since_ms.is_some_and(|s| now.saturating_sub(s) >= UNKNOWN_AFTER_MS) => Reach::NotPaired,
+            _ if t.failed >= LOST_AFTER_DIALS && now.saturating_sub(t.since_ms) >= LOST_AFTER_MS => Reach::CantReach,
+            _ => Reach::Trying,
+        }
+    }
+
+    /// The endpoint the next dial goes out on: a fresh one when the present one is closed, when dials on it went
+    /// unanswered, or when the person asked again.
+    async fn endpoint(&self) -> Option<iroh::Endpoint> {
+        let (n, ep) = self.endpoints.current(&self.identity).await?;
+        let why = {
+            let t = self.tries();
+            if ep.is_closed() {
+                Some("the phone's own had closed")
+            } else if t.fresh {
+                Some("asked to try again")
+            } else if t.unanswered >= if t.back { 1 } else { DEAD_AFTER << t.renewed.min(4) } {
+                Some("nothing answered on the last one")
+            } else {
+                None
+            }
+        };
+        let Some(why) = why else { return Some(ep) };
+        if !self.endpoints.renew(&self.identity, n).await {
+            return Some(self.endpoints.current(&self.identity).await?.1);
+        }
+        {
+            let mut t = self.tries();
+            (t.unanswered, t.back, t.fresh) = (0, false, false);
+            t.renewed += 1;
+        }
+        self.note(format!("link: a fresh network endpoint ({why})"));
+        Some(self.endpoints.current(&self.identity).await?.1)
+    }
+
+    /// Keeps where this connection reaches the computer, as it finds its paths, for the next dial and the next start.
+    async fn learn(self: Arc<Self>, conn: QuicConn) {
+        use n0_future::StreamExt;
+        let mut paths = conn.paths_stream();
+        while paths.next().await.is_some() {
+            let (relay, addrs) = net::routes_of(&conn);
+            let (relay_was, now) = {
+                let mut t = self.target.lock().unwrap_or_else(PoisonError::into_inner);
+                let was = t.relay.clone();
+                if self.closed.load(Ordering::Acquire) || !t.learn(relay, addrs) {
+                    continue;
+                }
+                (was, t.clone())
+            };
+            if relay_was != now.relay {
+                self.note(format!("link: the computer's relay is {}", if relay_was.is_none() { "known now" } else { "another one now" }));
+            }
+            let (storage, id) = (self.storage.clone(), self.computer.id.clone());
+            let _ = tokio::task::spawn_blocking(move || computers::keep_routes(&storage, &id, now.relay, now.addrs)).await;
+        }
+    }
+
     async fn session_once(self: Arc<Self>) -> End {
+        let Some(ep) = self.endpoint().await else { return End::Lost("the phone's network is closed".into()) };
+        let target = self.target();
+        let (window, wide) = {
+            let t = self.tries();
+            (if t.back { DIAL_TIMEOUT_BACK } else { DIAL_TIMEOUT }, t.failed > 0)
+        };
         // Until the session is up, a wake (`network_changed`) ends the attempt at once: a dial started against a computer
         // that was unreachable burns its whole timeout otherwise (the hello's stages theirs), and the return to the front
         // waits for it. Once serving, a wake is the probe's business, not this race's.
-        let conn = tokio::select! {
-            _ = self.wake.notified() => return End::Retry,
-            r = net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT) => match r {
-                Ok(c) => c,
-                Err(_) => return End::Lost("the computer can't be reached".into()),
-            },
+        let began = Instant::now();
+        let mut dials = n0_future::FuturesUnordered::new();
+        dials.push(net::dial(&ep, &target, ALPN_LINK, window, wide));
+        let dialled = loop {
+            use n0_future::StreamExt;
+            tokio::select! {
+                _ = self.wake.notified() => {
+                    // The app came back, or the person asked again: from the start, on a fresh endpoint if need be.
+                    let anew = { let t = self.tries(); t.back || t.fresh };
+                    if anew || self.closed.load(Ordering::Acquire) || began.elapsed() >= WAKE_SPARES || dials.len() >= DIALS_AT_ONCE {
+                        return End::Retry;
+                    }
+                    dials.push(net::dial(&ep, &target, ALPN_LINK, window, wide));
+                }
+                Some(r) = dials.next() => if r.is_ok() || dials.is_empty() { break r },
+            }
         };
+        drop(dials);
+        let conn = match dialled {
+            Ok(c) => c,
+            Err(_) => {
+                self.tries().unanswered += 1;
+                let relays = target.others.len() + usize::from(target.relay.as_ref().is_some_and(|r| !target.others.contains(r)));
+                return End::Lost(format!("the computer can't be reached ({} addresses, its relay {}, {relays} relays tried)", target.addrs.len(), if target.relay.is_some() { "known" } else { "not known" }));
+            }
+        };
+        let answered = began.elapsed();
+        self.tries().unanswered = 0;
         let failure: Arc<StdMutex<Option<&'static str>>> = Arc::default();
         let hello = self.clone().hello(&conn, failure.clone());
         tokio::pin!(hello);
@@ -734,7 +944,11 @@ impl Inner {
             r = &mut hello => r,
         };
         match helloed {
-            Ok(s) => self.serve(s).await,
+            Ok(s) => {
+                let failed = self.tries().failed;
+                self.note(format!("link: up {} in {:.1} s (answered after {:.1} s, {failed} failed tries before)", net::path_words(&conn), began.elapsed().as_secs_f64(), answered.as_secs_f64()));
+                self.serve(s).await
+            }
             Err(e) => {
                 // The computer's door closes an unknown or revoked key at once: that close is the answer.
                 let _ = tokio::time::timeout(Duration::from_millis(500), conn.closed()).await;
@@ -864,9 +1078,26 @@ impl Inner {
     }
 
     async fn serve(self: Arc<Self>, s: Arc<Session>) -> End {
+        // The endpoint works while this link is up on it: it isn't replaced under it.
+        struct Live(Arc<Endpoints>);
+        impl Drop for Live {
+            fn drop(&mut self) {
+                self.0.live.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        self.endpoints.live.fetch_add(1, Ordering::AcqRel);
+        let _live = Live(self.endpoints.clone());
+        *self.tries() = Tries::default();
         let _ = self.session.send_replace(Some(s.clone()));
         self.emit(ConnEvent::Up);
+        tokio::spawn(self.clone().learn(s.conn.clone()));
         let why = s.conn.closed().await;
+        {
+            // The tries count from here. A connection this side gave up on for its silence may mean a dead endpoint.
+            let mut t = self.tries();
+            t.since_ms = crate::clock::now_ms();
+            t.back = matches!(why, iroh::endpoint::ConnectionError::LocallyClosed | iroh::endpoint::ConnectionError::TimedOut);
+        }
         s.fail_all("the link dropped");
         let failure = *s.failure.lock().unwrap_or_else(PoisonError::into_inner);
         self.end_of(&s.conn, failure, close_words(net::close_of(&why).0).to_string())
@@ -1704,6 +1935,35 @@ impl Connection {
         *self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// How it stands with reaching the computer, for the screen that waits for it.
+    pub fn reach(&self) -> Reach {
+        self.inner.reach()
+    }
+
+    /// The app is in front of the person, or was put away. In front, two dials are never more than 5 s apart, so a
+    /// computer that comes back is found by itself; away, the wait grows to minutes. True until the app says otherwise.
+    /// Coming back starts the tries again; `network_changed` is what dials.
+    pub fn in_front(&self, front: bool) {
+        if !self.inner.front.swap(front, Ordering::AcqRel) && front {
+            let mut t = self.inner.tries();
+            *t = Tries { since_ms: crate::clock::now_ms(), unanswered: t.unanswered, back: true, ..Tries::default() };
+        }
+    }
+
+    /// The person asked to try again: everything from the start, on a fresh network endpoint, as when the app opens. A
+    /// link that is up is only checked (`network_changed`).
+    pub fn try_again(&self) {
+        if self.inner.session.borrow().is_none() {
+            *self.inner.tries() = Tries { since_ms: crate::clock::now_ms(), fresh: true, ..Tries::default() };
+        }
+        self.network_changed();
+    }
+
+    /// The link's own log since this was last asked: plain lines, with no address, key or code in them.
+    pub fn take_log(&self) -> Vec<String> {
+        self.inner.log.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect()
+    }
+
     /// The OS reported a network change or a wake, or the app came back to the front: re-dial now instead of waiting out
     /// the backoff — an attempt still dialling or saying its hello is given up at once and dialled again. A connection
     /// that has heard nothing for two keep-alive intervals is closed at once; one that has is probed: the computer is
@@ -1718,6 +1978,13 @@ impl Connection {
                 crate::runtime::handle().spawn(async move { inner.probe(s).await });
             }
         }
+        // iroh looks at the phone's network again: its own check for a sleep is off on phones.
+        let inner = self.inner.clone();
+        crate::runtime::handle().spawn(async move {
+            if let Some((_, ep)) = inner.endpoints.current(&inner.identity).await {
+                ep.network_change().await;
+            }
+        });
         self.inner.wake.notify_one();
     }
 

@@ -1107,6 +1107,13 @@ public actor FakeEngineClient: EngineClient {
     /// Each time the link came back: the sessions followed again, each from the last event the phone had seen in it.
     public private(set) var attachPasses: [[(session: String, since: Int)]] = []
     public private(set) var networkChangedCount = 0
+    /// What the link says of its tries (`linkReach`), when a test sets it.
+    private var reach: LinkReach?
+    public func setReach(_ r: LinkReach?) { reach = r }
+    public func linkReach() async -> LinkReach {
+        if let reach { return reach }
+        return await connectionState() == .connected ? .up : .cantReach
+    }
     private var seqs: [String: Int] = [:]
     private var followedSeq: [String: Int] = [:]
     private var followOrder: [String] = []

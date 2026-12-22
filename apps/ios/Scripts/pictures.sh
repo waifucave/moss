@@ -131,13 +131,24 @@ for AP in light dark; do
   shoot $AP moss $MOSS daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
   shoot $AP moss $MOSS daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
   shoot $AP moss $MOSS daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP moss $MOSS daybreak-unpaired -screen home -scenario threeHosts -settingsTab daybreak-unpaired
   shoot $AP moss $MOSS daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
   shoot $AP code $CODE daybreak-welcome -screen home -scenario unpaired
   shoot $AP code $CODE daybreak-pair -screen pairScan
   shoot $AP code $CODE daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
   shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
   shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP code $CODE daybreak-unpaired -screen home -scenario threeHosts -settingsTab daybreak-unpaired
   shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  # The way from the connecting screen into the app: five held moments, and a film of the breathing and the whole leaving.
+  if [ "$LABEL" = after ]; then
+    for ms in 300 480 580 720 920; do
+      shoot $AP moss $MOSS "daybreak-connect-$ms" -screen home -scenario quiet -settingsTab "daybreak-connect-$ms"
+      shoot $AP code $CODE "daybreak-connect-$ms" -screen home -scenario quiet -settingsTab "daybreak-connect-$ms"
+    done
+    record $AP moss $MOSS daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
+    record $AP code $CODE daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
+  fi
   for part in choices links session photos map; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
   done
