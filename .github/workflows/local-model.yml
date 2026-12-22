@@ -7,7 +7,7 @@ name: local-model
 # Publishes nothing and pushes nothing. No model or engine goes into an artifact or a cache of this repository's.
 on:
   push:
-    branches: ["lane/**", "lane-int/**"]
+    branches: ["lane/**"]
     paths:
       - ".github/workflows/local-model.yml"
       - "scripts/local-model.ts"
