@@ -9,6 +9,8 @@ export class FakeApp implements AppTabPort {
   readonly commands: { id: string; command: AppTabCommand }[] = [];
   readonly tabs = new Map<string, TabView>();
   answers: Partial<Record<AppTabCommand["kind"], unknown>> = {};
+  /** Answers one DevTools call by method, when a test drives several (the attach broker's world). */
+  cdpAnswer?: (method: string, params: Record<string, unknown> | undefined) => unknown;
   fail?: Error;
 
   async open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace }): Promise<TabView> {
@@ -25,6 +27,7 @@ export class FakeApp implements AppTabPort {
     if (this.fail) throw this.fail;
     this.commands.push({ id, command });
     if (command.kind === "close") this.tabs.delete(id);
+    if (command.kind === "cdp" && this.cdpAnswer !== undefined) return this.cdpAnswer(command.method, command.params);
     return this.answers[command.kind] ?? null;
   }
 
