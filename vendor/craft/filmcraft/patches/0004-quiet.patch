@@ -256,6 +256,45 @@ index 8a8ee76..24d74d7 100644
                  );
                  elems.push(("deleteTracks.ok".into(), o.rect, "OK".into()));
                  if o.clicked() {
+diff --git a/crates/ui-egui/src/panels/export_mode.rs b/crates/ui-egui/src/panels/export_mode.rs
+index 9b38ec9..8dfaad0 100644
+--- a/crates/ui-egui/src/panels/export_mode.rs
++++ b/crates/ui-egui/src/panels/export_mode.rs
+@@ -208,19 +208,29 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+     let left = Rect::from_min_size(rect.min, vec2(300.0, rect.height()));
+     let right = Rect::from_min_max(pos2(rect.max.x - (rect.width() * 0.4).clamp(360.0, 640.0), rect.min.y), rect.max);
+     let mid = Rect::from_min_max(pos2(left.max.x + 4.0, rect.min.y), pos2(right.min.x - 4.0, rect.max.y));
++    // MOSS: in a panel too narrow for three columns, one at a time.
++    let (left, mid, right) = crate::quiet::export_columns(ui, rect).unwrap_or((left, mid, right));
+     for r in [left, mid, right] {
+         ui.painter().rect_filled(r, t.radius, t.panel_bg);
+     }
+     let Some(seq_id) = app.session.state.active_sequence else {
+-        crate::dock::placeholder(ui, mid, &t, tl!("Open a sequence to export"));
+-        queue_column(app, ui, left);
++        crate::dock::placeholder(ui, if mid.is_positive() { mid } else { rect }, &t, tl!("Open a sequence to export"));
++        if left.is_positive() {
++            queue_column(app, ui, left);
++        }
+         return;
+     };
+     sync_sequence(app);
+     let before = settings_json(&app.ui.export.settings);
+-    queue_column(app, ui, left);
+-    settings_column(app, ui, mid);
+-    preview_column(app, ui, right, seq_id);
++    if left.is_positive() {
++        queue_column(app, ui, left);
++    }
++    if mid.is_positive() {
++        settings_column(app, ui, mid);
++    }
++    if right.is_positive() {
++        preview_column(app, ui, right, seq_id);
++    }
+     // editing any setting turns the preset into "Custom"
+     if settings_json(&app.ui.export.settings) != before
+         && app.ui.export.preset != CUSTOM
 diff --git a/crates/ui-egui/src/panels/export_mode/preview.rs b/crates/ui-egui/src/panels/export_mode/preview.rs
 index 8cbc4b4..5744cec 100644
 --- a/crates/ui-egui/src/panels/export_mode/preview.rs
@@ -928,10 +967,10 @@ index 4be3455..5dbb6a1 100644
                  apply = true;
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..4ba6575
+index 0000000..abbfe75
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,854 @@
+@@ -0,0 +1,899 @@
 +//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
 +//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
 +//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -964,6 +1003,8 @@ index 0000000..4ba6575
 +    static STARTED: Cell<bool> = const { Cell::new(false) };
 +    /// The timeline with its track headers, ruler, mix row and scroll bars.
 +    static WHOLE_TIMELINE: Cell<bool> = const { Cell::new(false) };
++    /// The column of the export page a narrow panel shows.
++    static EXPORT_PART: Cell<usize> = const { Cell::new(0) };
 +    /// The panel in the right card, in place of the options.
 +    static PANEL: Cell<Option<PanelKind>> = const { Cell::new(None) };
 +    /// The card with the picture's own controls.
@@ -1099,6 +1140,34 @@ index 0000000..4ba6575
 +    panels::file_dialogs::show_overwrite(app, &ctx);
 +    crate::updates_ui::show(app, ui);
 +}
++
++/// The export page in a panel too narrow for its three columns: one of them at a time, with a row over it that says
++/// which. The columns' places (queue, settings, picture and Export); the ones that don't show are empty.
++pub(crate) fn export_columns(ui: &mut Ui, page: Rect) -> Option<(Rect, Rect, Rect)> {
++    if !parts::hosted() || page.width() >= 1000.0 {
++        return None;
++    }
++    let p = parts::palette();
++    let width = (page.width() - 2.0 * parts::GAP).min(560.0);
++    let row = Rect::from_center_size(pos2(page.center().x, page.min.y + parts::FIELD / 2.0 + 2.0), vec2(width, parts::FIELD));
++    let names = ["Export", "Settings", "Queue"];
++    let mut child = ui.new_child(egui::UiBuilder::new().id_salt("quiet_export_part").max_rect(row));
++    let part = EXPORT_PART.get();
++    let pressed = parts::segments(&mut child, egui::Id::unique("quiet-export-part"), &names, |i| i == part, &p, |painter, r, i| {
++        painter.text(r.center(), Align2::CENTER_CENTER, names.get(i).copied().unwrap_or_default(), Tokens::ui(13.0), p.text);
++    });
++    if let Some(i) = pressed {
++        EXPORT_PART.set(i);
++        ui.ctx().request_repaint();
++    }
++    let column = Rect::from_min_max(pos2(row.min.x, row.max.y + parts::GAP), pos2(row.max.x, page.max.y));
++    let none = Rect::from_min_size(page.min, vec2(0.0, 0.0));
++    Some(match part {
++        0 => (none, none, column),
++        1 => (none, column, none),
++        _ => (column, none, none),
++    })
++}}
 +
 +/// One of the editor's panels in `rect`, taking the keyboard's scope when it is pressed as in the dock.
 +fn panel(app: &mut FilmcraftApp, ui: &mut Ui, kind: PanelKind, rect: Rect) {
@@ -1323,8 +1392,23 @@ index 0000000..4ba6575
 +        } else {
 +            own.to_string()
 +        };
-+        inside.text(pos2(from + 33.0, r.center().y), Align2::LEFT_CENTER, name, Tokens::ui(12.5), ink);
++        let at = inside.text(pos2(from + 33.0, r.center().y), Align2::LEFT_CENTER, name, Tokens::ui(12.5), ink);
++        if at.max.x > r.max.x - 6.0 {
++            fade(&inside, Rect::from_min_max(pos2(r.max.x - 28.0, r.min.y + 3.0), pos2(r.max.x - 4.0, r.max.y - 3.0)), fill);
++        }
 +    }
++}
++
++/// A name that is cut fades into its ground.
++fn fade(p: &egui::Painter, r: Rect, ground: Color32) {
++    let clear = Color32::from_rgba_unmultiplied(ground.r(), ground.g(), ground.b(), 0);
++    let mut mesh = egui::Mesh::default();
++    for (at, colour) in [(r.left_top(), clear), (r.right_top(), ground), (r.right_bottom(), ground), (r.left_bottom(), clear)] {
++        mesh.colored_vertex(at, colour);
++    }
++    mesh.add_triangle(0, 1, 2);
++    mesh.add_triangle(0, 2, 3);
++    p.add(mesh);
 +}
 +
 +fn mix(a: Color32, b: Color32, f: f32) -> Color32 {
@@ -1788,10 +1872,10 @@ index 0000000..4ba6575
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..2b2685f
+index 0000000..3c472c9
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,187 @@
 +//! MOSS: Video in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1969,6 +2053,15 @@ index 0000000..2b2685f
 +    assert!(now > long * 1.9, "{long} -> {now}");
 +    let v = &p.app.ui.timeline;
 +    assert!(v.target_scroll == 0.0 && v.target_pps * now <= f64::from(p.app.last_timeline_width) + 1.0, "{} a second for {now} s", v.target_pps);
++}
++
++#[test]
++fn a_narrow_panel_shows_the_export_page_a_column_at_a_time() {
++    let mut p = Panel::new(470.0);
++    parts::ask("page:export".into());
++    p.frames(3);
++    let go = p.at("export.button").expect("the picture and Export come first");
++    assert!(go.min.x >= 0.0 && go.max.x <= 470.0, "{go:?} is not in the panel");
 +}
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
 index e4e494e..f720943 100644
