@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationPage, MossBridge, MossView } from "../src/shared/view";
+import { THINKING } from "../src/window/conversation/thinkingLine";
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
@@ -226,9 +227,7 @@ describe("MOSS's window", () => {
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
-    const written = () => r.container.querySelector("[data-status-line] [data-step-words]")?.textContent;
-    await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
-    expect(written()).toBe("Reading notes.txt");
+    expect(r.container.querySelector("[data-status-line] [data-step]")?.textContent).toBe("Reading notes.txt");
     // One line and nothing beside it: no tool's icon, no second row.
     expect(r.container.querySelector("[data-status-line] .bubble--bot")!.children).toHaveLength(1);
     expect(r.container.querySelector("[data-status-line] [data-moss-icon]")).toBeNull();
@@ -249,25 +248,64 @@ describe("MOSS's window", () => {
     idle.unmount();
   });
 
-  test("the answer has priority: in the middle of writing or deleting, the line is gone the moment the answer is there", async () => {
-    for (const [wait, middle] of [[120, "writing"], [860, "deleting"]] as const) {
-      viewTo = []; messageTo = [];
-      const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
-      const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
-      await act(async () => { for (const f of viewTo) f(at("Starting OpenCode")); });
-      await act(async () => { await new Promise((done) => setTimeout(done, wait)); });
-      const shown = r.container.querySelector("[data-step-words]")!.textContent!;
-      expect(shown.length, middle).toBeLessThan("Starting OpenCode".length);
-      await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
-      expect(r.container.querySelector("[data-status-line]"), middle).toBeNull();
-      expect(r.container.textContent).toContain("It is running.");
-      // The engine's word that it answered keeps it away; work after it has its line again.
-      await act(async () => { for (const f of viewTo) f(at(null)); });
-      expect(r.container.querySelector("[data-status-line]")).toBeNull();
-      await act(async () => { for (const f of viewTo) f(at("Checking the environments")); });
-      expect(r.container.querySelector("[data-status-line]")).not.toBeNull();
-      r.unmount();
-    }
+  const later = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+
+  test("the answer takes the thinking bubble at once, whatever it says; work after it has its bubble again, a moment later", async () => {
+    viewTo = []; messageTo = [];
+    const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+    const go = (step: string | null) => act(async () => { for (const f of viewTo) f(at(step)); });
+    const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+    const words = () => r.container.querySelector("[data-step]")?.textContent;
+    await go("Starting OpenCode");
+    expect(words()).toBe("Thinking"); // It stands long enough to be read.
+    await later(THINKING.reads + 60);
+    expect(words()).toBe("Starting OpenCode");
+    await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
+    expect(r.container.querySelector("[data-status-line]")).toBeNull();
+    expect(r.container.textContent).toContain("It is running.");
+    // The engine's word that it answered keeps it away.
+    await go(null);
+    await later(THINKING.soon + 60);
+    expect(r.container.querySelector("[data-status-line]")).toBeNull();
+    await go("Checking the environments");
+    expect(words()).toBe("Checking the environments");
+    r.unmount();
+  });
+
+  test("an answer comes bubble by bubble: the thinking bubble is the first, none stands between messages that come soon, and what stands stays the same", async () => {
+    viewTo = []; messageTo = [];
+    const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+    const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "0", from: "bot" as const, text: "Hello.\n\nWhat's for dinner?", at: 1 }, { id: "1", from: "user" as const, text: "an idea?", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
+    const row = () => [...r.container.querySelectorAll(".messages > .bubble-row--bot")].at(-1)!;
+    const bubbles = () => [...row().querySelectorAll("[data-bubble=bot]")].map((b) => b.textContent!.trim());
+    const line = () => r.container.querySelector("[data-status-line]");
+    // What was there when the conversation opened doesn't move in.
+    expect(row().hasAttribute("data-live")).toBe(false);
+    expect(line()).not.toBeNull();
+    await say({ id: "c", text: "Egg fried rice.\n\n", coming: true });
+    const first = row().querySelector("[data-bubble=bot]")!;
+    expect(row().hasAttribute("data-live")).toBe(true);
+    expect(row().querySelector(".bubble__time")).toBeNull();
+    expect(line()).toBeNull();
+    await act(async () => { for (const f of viewTo) f(at("Writing")); });
+    expect(line()).toBeNull();
+    await say({ id: "c", text: "Egg fried rice.\n\nBeat two eggs.\n\n", coming: true });
+    expect(bubbles()).toEqual(["Egg fried rice.", "Beat two eggs."]);
+    // Nothing comes for a while: the next thinking bubble, under the last message.
+    await later(THINKING.soon + 60);
+    expect(line()?.textContent).toContain("Writing");
+    expect(row().compareDocumentPosition(line()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await say({ id: "2", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?", came: true });
+    expect(bubbles()).toEqual(["Egg fried rice.", "Beat two eggs.", "Want a list?"]);
+    // The very same bubble on the page: nothing that stood was drawn anew.
+    expect(row().querySelector("[data-bubble=bot]")).toBe(first);
+    expect(r.container.querySelectorAll(".messages > .bubble-row--bot")).toHaveLength(2);
+    expect(line()).toBeNull();
+    // Bubbles that were there before the window followed the turn stand at once.
+    await say({ id: "d", text: "One more.\n\n", coming: true, stood: true });
+    expect(row().hasAttribute("data-live")).toBe(false);
+    r.unmount();
   });
 
   test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
@@ -337,6 +375,7 @@ describe("MOSS's window", () => {
     await act(async () => { for (const f of viewTo) f(running("idle")); });
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(running("thinking")); });
+    await later(THINKING.soon + 60);
     expect(r.container.querySelector("[data-status-text]")?.textContent).toBe("Thinking");
     const before = replies().length;
     expect(before).toBe(1);

@@ -477,11 +477,15 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   .bubble-row { max-width: 88%; }
 }
 
-/* A bot's step: one line, as wide as its letters up to the bubble's widest; nothing about it moves on its own. */
-.step { display: flex; align-items: center; min-height: 1.4em; color: var(--muted); white-space: nowrap; }
-.step__words { min-width: 0; overflow: hidden; white-space: pre; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-/* The bot's own colour, as a card in its reply has it. */
-.step > .step__cursor { display: block; flex: none; width: 2px; height: 1.05em; margin: 0 0 0 2px; padding: 0; border-radius: 1px; background: var(--cl-conv-ui-accent, var(--bot-text)); }
+/* A bot's step: one line, as wide as its words up to the bubble's widest. */
+.step { display: block; overflow: hidden; color: var(--muted); white-space: pre; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+/* The thinking bubble on its way to its next words or to the message it becomes (motion.ts): the ground it has on that way, and its old
+   words. A component that follows it stands over the ground as it goes. */
+.messages [data-becomes], .messages [data-gives] { position: relative; isolation: isolate; }
+.messages .bubble[data-becomes] { background: none; }
+.messages :is([data-becomes], [data-gives])::before { content: ""; position: absolute; z-index: -1; left: 0; bottom: 0; width: var(--ground-w); height: var(--ground-h); background: var(--bot-bg); }
+.messages [data-gives]::before { border-radius: 18px 18px 18px 6px; }
+.messages :is([data-becomes], [data-gives])::after { content: attr(data-was); position: absolute; left: var(--bubble-x, 13px); bottom: var(--bubble-y, 9px); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; color: var(--muted); white-space: pre; pointer-events: none; }
 
 .status-line { position: relative; align-self: flex-start; max-width: min(620px, 78%); margin: 6px 0 2px; user-select: none; pointer-events: none; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

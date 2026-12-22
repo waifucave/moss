@@ -243,9 +243,9 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking"): stri
       moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
     }));
-    // The step is written out by now, on one line inside its bubble.
+    // The step stands on one line inside its bubble.
     if ("${mood}" !== "asking") {
-      const words = line.querySelector("[data-step-words]");
+      const words = line.querySelector("[data-step]");
       for (let i = 0; i < 40 && !line.querySelector("[role=status]").textContent.startsWith(words?.textContent || "-"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       if (!words?.textContent || words.getClientRects().length !== 1) throw new Error("No step on one line: " + words?.textContent);
     }
@@ -690,26 +690,6 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 export function scenesFor(only: string | undefined): readonly Scene[] {
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
   // settings, and in the menu bar's panel.
-  // A bot's steps as one strip: the line as it stood at each of these moments of the same turn, then the answer under them.
-  if (only === "bot-steps") return [{ name: "bot-steps", go: { bot: "brook", panel: false, strip: false, calm: false }, run: `(async () => {
-    const wanted = ["Think", "Thinking", "Thin", "Listing Open", "Listing OpenCode's models", "Listing", "Starting OpenCode"];
-    const kept = [];
-    for (let i = 0; i < 4000 && kept.length < wanted.length; i++) {
-      const line = document.querySelector(".messages [data-status-line]");
-      const words = line?.querySelector("[data-step-words]")?.textContent ?? "";
-      const want = wanted[kept.length];
-      const whole = ["Thinking", "Listing OpenCode's models", "Starting OpenCode"].includes(want);
-      if (line && (whole ? words === want : words.startsWith(want.slice(0, 3)) && Math.abs(words.length - want.length) <= 2)) kept.push(line.cloneNode(true));
-      await new Promise((r) => setTimeout(r, 4));
-    }
-    if (kept.length < wanted.length) throw new Error("Only " + kept.length + " moments of the line were seen");
-    for (let i = 0; i < 200 && document.querySelector(".messages [data-status-line]"); i++) await new Promise((r) => setTimeout(r, 50));
-    if (document.querySelector(".messages [data-status-line]")) throw new Error("The line stayed under the answer");
-    const answer = [...document.querySelectorAll(".messages .bubble-row--bot")].at(-1);
-    // Only this turn: what was said before it goes.
-    for (let old = answer.previousElementSibling; old; old = old.previousElementSibling) old.style.display = "none";
-    for (const k of kept) answer.before(k);
-  })()` }];
   if (only === "face-ink") return [
     { name: "face-ink-card", go: { bot: "fern", panel: false, strip: false } },
     { name: "face-ink-settings", go: { bot: "fern", botPanel: "fern", panel: false, strip: false }, run: `(async () => {

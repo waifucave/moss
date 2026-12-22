@@ -12,7 +12,7 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
@@ -21,7 +21,7 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
-import { faceAccentPaint, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
@@ -33,12 +33,24 @@ import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
-import { advanceStep, beginStep, standingStep, type StepLine } from "./stepLine";
+import { lineChanged, play, shoot, type Shot } from "./motion";
+import { ThinkingLine } from "./thinkingLine";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
+
+/** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
+ *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
+type Shown = Message & { key?: string; live?: boolean; sent?: boolean };
+
+/** Takes what the page looks like right before it changes. */
+class Before extends Component<{ take: () => void; children: ReactNode }> {
+  override getSnapshotBeforeUpdate(): null { this.props.take(); return null; }
+  override componentDidUpdate(): void { /* the snapshot is the point */ }
+  override render(): ReactNode { return this.props.children; }
+}
 
 // Keep full blur only where there is transcript content behind the glass.
 // CSS changes only at an edge, without scheduling a React render per scroll.
@@ -48,7 +60,7 @@ function updateGlass(el: HTMLDivElement) {
 }
 
 export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Shown[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
   /** How many times the engine said this conversation must be read again whole (its log was set back on this computer). */
@@ -79,6 +91,18 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     return () => observer.disconnect();
   }, [props.bot.id, followEnd]);
   const id = props.bot.id;
+  /** The bubbles before a change, taken while the end is followed, and whether something came that they make room for (motion.ts). */
+  const shot = useRef<Shot | undefined>(undefined);
+  const moved = useRef(false);
+  /** From when on what comes moves in: the conversation was opened and drawn. */
+  const settled = useRef(Infinity);
+  /** Messages on their way out of the text field. */
+  const leaving = useRef(0);
+  const take = useCallback(() => {
+    const el = scroller.current;
+    shot.current = el !== null && following.current && performance.now() >= settled.current && typeof el.animate === "function"
+      && document.visibilityState !== "hidden" && !(faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) ? shoot(el) : undefined;
+  }, []);
   const known = useRef(new Set<string>());
   known.current = new Set(messages.map((m) => m.id));
   /** Why a press in a reply's interface did not go (the send's own refusal), told under the messages. */
@@ -132,18 +156,30 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       setOlder(more.current.hasMore ? "idle" : "start");
       setMessages((now) => (again ? page.messages : merge(page.messages, now)));
       setState("ready");
+      settled.current = performance.now() + 400;
     };
+    settled.current = Infinity;
     void readPage();
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
       if (!known.current.has(m.id)) {
-        if (m.from === "user") following.current = true;
+        if (m.from === "user") {
+          // The person reading further up is taken to the end; nothing makes room on that way.
+          if (!following.current) shot.current = undefined; else moved.current = true;
+          following.current = true;
+        }
       }
+      if (m.from === "bot" && m.stood !== true) { moved.current = true; think.current((line, now) => line.said(now)); }
+      const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
+      if (sent) leaving.current--;
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
       // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
       setMessages((now) => {
+        // The bubbles of an answer being written, and the answer they begin: one message, whose bubbles stay as they stand.
+        const written = m.coming === true || m.came === true ? now.findIndex((x) => x.coming === true) : -1;
+        if (written >= 0) return now.map((x, i) => i === written ? { ...m, key: x.key ?? x.id, live: x.live } : x);
         const old = now.find((x) => x.id === m.id);
-        if (old === undefined) return [...now, m];
+        if (old === undefined) return [...now, (m.from === "bot" || m.from === "user") && m.stood !== true ? { ...m, live: true, ...(sent ? { sent } : {}) } : m];
         return m.from === "question" || JSON.stringify(old.delivery) !== JSON.stringify(m.delivery) ? now.map((x) => x.id === m.id ? m : x) : now;
       });
     });
@@ -159,7 +195,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     setOlder("loading");
     let before: number | undefined = m.before;
     let hasMore = true;
-    let got: Message[] = [];
+    let got: Shown[] = [];
     for (let i = 0; i < EMPTY_PAGES_MAX && got.length === 0 && hasMore && before !== undefined; i++) {
       const page = await bridge().conversation(id, before);
       if (more.current.gen !== gen) return;
@@ -206,8 +242,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // A card in this conversation grows to its own height once its frame has drawn: keep the end, with the card's
   // buttons, in view.
   // The status line: what the bot is doing while its turn runs. It goes when the turn ends (the feed leaves thinking and
-  // working) or when a reply of the bot's arrives (MOSS gets a reply whole, not as it streams), and comes back the next
-  // time the feed's state, tool or call changes.
+  // working) or when a reply of the bot's is complete (its bubbles come one by one above the line, which stands below the last
+  // while more is coming), and comes back the next time the feed's state, tool or call changes.
   const bot = props.bot;
   const runKey = `${id}|${bot.mood}|${bot.tool ?? ""}|${bot.step ?? ""}`;
   const runKeyRef = useRef(runKey);
@@ -216,14 +252,30 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   useEffect(() => {
     setReplied(undefined);
     // Only a message the conversation did not hold yet is a reply (a replayed one is not).
-    return bridge().onMessage((b, m) => { if (b === id && m.from === "bot" && !known.current.has(m.id)) setReplied(runKeyRef.current); });
+    return bridge().onMessage((b, m) => { if (b === id && m.from === "bot" && m.coming !== true && !known.current.has(m.id)) setReplied(runKeyRef.current); });
   }, [id]);
   // A reply hides the line only for the state it came in: once the feed moves on, the next turn shows its line again.
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
   // The engine says the step in words (`null`: the bot answered). None heard yet, or an older engine: the tool's own words.
-  const phrase = bot.mood === "asking" ? (replied === runKey ? undefined : MOOD_WORDS.asking)
+  const newest = bot.mood === "asking" ? (replied === runKey ? undefined : MOOD_WORDS.asking)
     : replied === runKey || bot.step === null || (bot.mood !== "thinking" && bot.mood !== "working") ? undefined
       : bot.step ?? statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}) });
+  // What its bubble says of it, and when (thinkingLine.ts).
+  const [words, setWords] = useState<string | undefined>(undefined);
+  const think = useRef<(change: (line: ThinkingLine, now: number) => number | undefined) => void>(() => undefined);
+  useLayoutEffect(() => {
+    const line = new ThinkingLine();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    think.current = (change) => {
+      clearTimeout(timer);
+      const next = change(line, performance.now());
+      setWords(line.shown);
+      if (next !== undefined) timer = setTimeout(() => think.current((l, now) => l.look(now)), next);
+    };
+    return () => clearTimeout(timer);
+  }, [id]);
+  useLayoutEffect(() => { think.current((line, now) => line.step(bot.mood === "asking" ? undefined : newest, now)); }, [id, newest, bot.mood === "asking"]);
+  const phrase = bot.mood === "asking" ? newest : words;
   const showing = phrase !== undefined;
   useLayoutEffect(followEnd, [showing, followEnd]);
   const cardIds = props.cards.map((c) => c.id).join(",");
@@ -259,7 +311,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // request. Keep the same transcript slot and let CardFrame own every action.
   const comparison = pairing && !pairing.ended ? props.cards.find(card => card.own) : undefined;
   useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
-  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
+  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.key ?? m.id} m={m} showTime={m.coming !== true && (i === shown.length - 1 || shown[i + 1]?.from !== m.from)} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
   if (pairing) {
     // Keep the result with the turn that requested it as later turns arrive.
     const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
@@ -271,6 +323,13 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         {comparison ? <CardFrame key={comparison.id} card={comparison} /> : <PairDevice pairing={pairing} chat />}
       </section>);
   }
+  // After the end is followed: every bubble is drawn from where it was.
+  useLayoutEffect(() => {
+    const el = scroller.current, before = shot.current;
+    shot.current = undefined;
+    if (el !== null && before !== undefined && (moved.current || lineChanged(el, before))) play(el, before, dock.current?.querySelector("textarea")?.getBoundingClientRect());
+    moved.current = false;
+  });
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
@@ -303,25 +362,25 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         {state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        {timeline}
+        <Before take={take}>{timeline}</Before>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} {...(accent !== undefined ? { accent } : {})} /> : null}
+        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
       {!props.compact && <ConversationEdge />}
       {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
-      <Composer dock={dock} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
-export function merge(older: readonly Message[], now: readonly Message[]): Message[] {
-  if (older.length === 0) return now as Message[];
+export function merge(older: readonly Shown[], now: readonly Shown[]): Shown[] {
+  if (older.length === 0) return now as Shown[];
   const seen = new Set(now.map((m) => m.id));
   const add = older.filter((m) => !seen.has(m.id));
-  return add.length === 0 ? (now as Message[]) : [...add, ...now];
+  return add.length === 0 ? (now as Shown[]) : [...add, ...now];
 }
 
 /** A turn is running, or waits on a card of this conversation (an open question alone waits for no turn). */
@@ -331,9 +390,9 @@ export function turnLiveOf(bot: BotRow, waitsOnCard: boolean): boolean {
 
 /** A question card that is answered or skipped goes once the person's answer bubble for that very call (`answers`) is among the
  *  messages; an open card, and a settled one with no such bubble (timed out, withdrawn, answered elsewhere), stay as they are. */
-export function withoutAnsweredCards(messages: readonly Message[]): Message[] {
+export function withoutAnsweredCards(messages: readonly Shown[]): Shown[] {
   const said = new Set(messages.flatMap((b) => b.from === "user" && b.answers !== undefined ? [b.answers] : []));
-  if (said.size === 0) return messages as Message[];
+  if (said.size === 0) return messages as Shown[];
   return messages.filter((m) => {
     const q = m.question;
     if (m.from !== "question" || q === undefined || (q.state !== "answered" && q.state !== "skipped") || q.questions.length === 0) return true;
@@ -422,7 +481,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 const PIECES = [replyPieces];
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
@@ -431,7 +490,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (
-    <div className={`bubble-row bubble-row--${m.from}`}>
+    <div className={`bubble-row bubble-row--${m.from}`} data-live={m.live || undefined} data-sent={m.sent || undefined}>
       {m.from !== "bot" && m.files?.map((f, i) => (
         <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
           <span className="attachment__icon" aria-hidden="true">
@@ -535,55 +594,8 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** What the bot is doing, written out (stepLine.ts). Out of sight nothing runs: back in sight, the step there is stands whole. */
-function StepText({ step, accent }: { step: string; accent?: ReplyAccent }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState("");
-  const line = useRef<StepLine | undefined>(undefined);
-  const newest = useRef(step);
-  newest.current = step;
-  const look = useRef(() => {});
-  const paint = accent === undefined ? undefined : faceAccentPaint(accent);
-  useEffect(() => {
-    const el = ref.current;
-    if (el === null) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const out = () => document.visibilityState === "hidden" || document.documentElement.hasAttribute("data-moss-paused");
-    let inSight = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    look.current = () => {
-      clearTimeout(timer);
-      const now = performance.now();
-      if (!inSight || out()) { line.current = standingStep(newest.current, now); setShown(newest.current); return; }
-      const r = advanceStep(line.current ?? beginStep(newest.current, now), now, newest.current, faceMotion.calm ?? reduced.matches);
-      line.current = r.line;
-      setShown(r.shown);
-      if (r.next !== undefined) timer = setTimeout(look.current, r.next);
-    };
-    const again = () => look.current();
-    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => { inSight = entries.at(-1)?.isIntersecting === true; again(); }) : undefined;
-    observer?.observe(el);
-    document.addEventListener("visibilitychange", again);
-    document.addEventListener("moss:visibilitychange", again);
-    look.current();
-    return () => {
-      clearTimeout(timer);
-      observer?.disconnect();
-      document.removeEventListener("visibilitychange", again);
-      document.removeEventListener("moss:visibilitychange", again);
-    };
-  }, []);
-  useEffect(() => { look.current(); }, [step]);
-  return (
-    <span ref={ref} className="step" aria-hidden="true" data-step>
-      <span className="step__words" data-step-words>{shown}</span>
-      <span className="cl-conv-ui step__cursor" data-accent={accent} style={paint === undefined ? undefined : { background: `light-dark(${paint.rimLight}, ${paint.rimDark})` }} />
-    </span>
-  );
-}
-
 /** The spoken description is throttled independently of the animation. */
-function StatusLine(props: { bot: BotRow; phrase: string; accent?: ReplyAccent }) {
+function StatusLine(props: { bot: BotRow; phrase: string }) {
   const [told, setTold] = useState(props.phrase);
   const last = useRef(0);
   useEffect(() => {
@@ -595,7 +607,7 @@ function StatusLine(props: { bot: BotRow; phrase: string; accent?: ReplyAccent }
       {props.bot.mood === "asking"
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
         : <div className="bubble bubble--bot">
-            <StepText step={props.phrase} {...(props.accent !== undefined ? { accent: props.accent } : {})} />
+            <span className="step" aria-hidden="true" data-step>{props.phrase}</span>
           </div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>
@@ -632,7 +644,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -684,9 +696,10 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
     if (t === "" && images.length === 0 && files.length === 0) return;
     // A refusal (the press check's, the engine's) keeps the words and the pictures here and says why; a call that fails outright says
     // so the same way, and pressing Send again is a new press.
+    props.leaving.current++;
     const r = await bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
-    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else setWhy(r.why);
+    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.

@@ -422,6 +422,8 @@ export class MossEngine {
   private frameListeners = new Set<(f: PictureFrameView) => void>();
   /** What the open bot is doing, in the engine's words (`turn_step`), until its turn ends. */
   private steps = new Map<string, string | null>();
+  /** The whole bubbles of the answer the open bot is writing (`reply_bubble`), until the answer is there or its turn ends. */
+  private coming = new Map<string, Message>();
   /** Which bot's main session is which, for the conversation's live events. */
   private sessionBot = new Map<string, string>();
   /** What later events said about each session's messages already shown (delivery marks). */
@@ -1172,7 +1174,23 @@ export class MossEngine {
       this.changed();
       return;
     }
-    if ((e.type === "turn_started" || e.type === "turn_completed") && this.steps.delete(bot)) this.changed();
+    if (e.type === "reply_bubble") {
+      if (typeof e.text !== "string") return;
+      const was = this.coming.get(bot);
+      if (e.first !== true && was === undefined) return;
+      // The first thing heard of a turn that ran already: what there was before this window followed it.
+      const stood = e.first === true && was === undefined && !this.steps.has(bot);
+      const m: Message = was === undefined
+        ? { id: `${String(e.sessionId)}:coming:${typeof e.seq === "number" ? e.seq : 0}`, from: "bot", at: typeof e.ts === "number" ? e.ts : 0, text: e.text, coming: true, ...(stood ? { stood } : {}) }
+        : { ...was, text: e.first === true ? e.text : was.text + e.text };
+      this.coming.set(bot, m);
+      for (const l of this.messageListeners) l(bot, m);
+      return;
+    }
+    if (e.type === "turn_started" || e.type === "turn_completed") {
+      this.coming.delete(bot);
+      if (this.steps.delete(bot)) this.changed();
+    }
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
     const log = this.deliveryOf(e.sessionId as string);
@@ -1180,7 +1198,8 @@ export class MossEngine {
     for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
     const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
     if (first === undefined) return;
-    const m = log.apply(first);
+    const came = e.type === "assistant_message" && (e.threadId === undefined || e.threadId === "main") && this.coming.delete(bot);
+    const m: Message = { ...log.apply(first), ...(came ? { came } : {}) };
     if (this.rebaseOf(e.sessionId as string).heard(m)) {
       // The log was set back here: the window reads the whole conversation again rather than show this beside the old.
       this.rebaseOf(e.sessionId as string).clear();
@@ -1233,6 +1252,7 @@ export class MossEngine {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
       // A conversation followed anew is told its step again.
       this.steps.clear();
+      this.coming.clear();
       this.attached = r.session;
       this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
