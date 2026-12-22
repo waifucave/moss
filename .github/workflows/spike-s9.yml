@@ -64,5 +64,7 @@ jobs:
             app.exit(0);
           });
           J
+          D="$(cd apps/desktop && node -p "require('node:fs').realpathSync(require('node:path').dirname(require.resolve('electron/package.json')))")"
+          node "$D/install.js"
           E="$(cd apps/desktop && node -p "require('electron')")"
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}"$E" "$RUNNER_TEMP/main.cjs"
