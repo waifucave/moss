@@ -352,10 +352,10 @@ index 68344fe..4ddde17 100644
              let _ = app.run(id, json!({"value": false}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..6e45abe
+index 0000000..278aeba
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,875 @@
+@@ -0,0 +1,876 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -1091,11 +1091,12 @@ index 0000000..6e45abe
 +        return;
 +    }
 +    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
-+    text_options(app, ui, &st, p);
++    // The words and the paper both have a Size: each group's menus are its own.
++    ui.push_id("text", |ui| text_options(app, ui, &st, p));
 +    parts::rule(ui, look);
-+    paragraph_options(app, ui, p);
++    ui.push_id("paragraph", |ui| paragraph_options(app, ui, p));
 +    parts::rule(ui, look);
-+    page_options(app, ui, p);
++    ui.push_id("page", |ui| page_options(app, ui, p));
 +}
 +
 +fn heading(ui: &mut Ui, word: &str, p: &Palette) {
