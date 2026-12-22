@@ -108,7 +108,7 @@ import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
 import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, publisherSignatureProblems, publisherSigned, signPluginTree } from "./plugin-signing";
 import {
-  authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
+  authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, measuresIn, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
   expectedArtifacts, feedFile, entitlementProblems, formatUpdateInfo, identityTeam, isFolderBinary, parseEntitlementKeys, writeBuildCommit,
   notarizeArgs, notarizeStep, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
   checkPluginBunFeed, checkPluginsFeed, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel,
@@ -975,16 +975,17 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     // Everything this build left against the artifact table (scripts/release/artifacts.ts), both ways: a file the table doesn't
     // name, and a file of the table that wasn't built.
     problems.push(...builtArtifactProblems(version, [a.os], a.channel, readdirSync(outDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)));
+    const measured = measuresIn(outDir);
     for (const ch of a.channel === "latest" ? (["latest", "beta"] as const) : (["beta"] as const)) {
       const path = join(outDir, feedFile(ch, a.os));
       if (!existsSync(path)) continue;
       const read = (n: string) => (existsSync(join(outDir, n)) ? new Uint8Array(readFileSync(join(outDir, n))) : undefined);
-      problems.push(...checkUpdateInfo(parseUpdateInfo(readFileSync(path, "utf8")), version, read).map((p) => `${feedFile(ch, a.os)}: ${p}`));
+      problems.push(...checkUpdateInfo(parseUpdateInfo(readFileSync(path, "utf8")), version, measured).map((p) => `${feedFile(ch, a.os)}: ${p}`));
       // MOSS's own update file: its own artifacts, of the same release.
       const mossFeed = join(outDir, mossFeedFile(ch, a.os));
       if (existsSync(mossFeed)) {
         const info = parseUpdateInfo(readFileSync(mossFeed, "utf8"));
-        problems.push(...checkUpdateInfo(info, version, read).map((p) => `${mossFeedFile(ch, a.os)}: ${p}`));
+        problems.push(...checkUpdateInfo(info, version, measured).map((p) => `${mossFeedFile(ch, a.os)}: ${p}`));
         if (info.files.some((e) => !e.url.startsWith("MOSS-") || e.url.startsWith("MOSS-Code-"))) problems.push(`${mossFeedFile(ch, a.os)} names a file that isn't MOSS's`);
       }
       const core = coreFeedFile(ch, CORE_TARGET[a.os]);
