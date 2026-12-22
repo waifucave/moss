@@ -20,6 +20,7 @@ import { agentToolDefs } from "../tools";
 import { treeRootOf } from "../work-folder";
 import { deniesAround, withHomeDenied } from "../memory";
 import { fileToolRefusal } from "../file-tool-fence";
+import { writerDenials } from "../sandbox/writers";
 import { closePair, make as makePair } from "./pair";
 import { waitFor, World, type WorldOptions } from "./world";
 
@@ -307,6 +308,25 @@ describe("the bot's own work folder", () => {
     expect(botChildRunsLater(policy, homes, join(own, ".git/hooks/post-commit"))).toBe(true);
   });
 
+  test("Claude Code's and Codex's own sandboxes, when one is admitted, leave that folder open too and nothing else of the home", () => {
+    const w = world();
+    const own = join(w.mossHome, "scratch", "alpha");
+    for (const d of [own, join(w.mossHome, "scratch/beta"), join(w.mossHome, "bots/alpha/memory")]) mkdirSync(d, { recursive: true });
+    const { denyRead, denyWrite } = writerDenials(withHomeDenied(w.fence.policy(), w.mossHome, own), { root: own, home: w.userHome, env: { PATH: "" } });
+    for (const list of [denyRead, denyWrite]) {
+      expect(list.filter((d) => own === d || own.startsWith(`${d}/`))).toEqual([]);
+      for (const d of ["bots", "scratch/beta"]) expect(list).toContain(join(w.mossHome, d));
+    }
+    // Any other root: the home whole, as before.
+    expect(writerDenials(withHomeDenied(w.fence.policy(), w.mossHome), { root: w.project, home: w.userHome, env: { PATH: "" } }).denyRead).toContain(w.mossHome);
+  });
+
+  test("at read-only no agent outside MOSS's sandbox starts there, and no card is raised", async () => {
+    const w = world({ level: "read-only" });
+    expect(await chat(w, { level: "read-only" }).call({ worker: "fake" })).toMatchObject({ asked: 0, ok: false, text: "Agent was refused: this environment's level doesn't allow it." });
+    expect(running(w)).toEqual([]);
+  });
+
   test("a folder as a bot may write it is read as the tree path it means; anything else stays as written", () => {
     const o = { computer: "Studio", userHome: "/Users/someone" };
     const want = "home/Studio/Projects/site";
@@ -328,6 +348,16 @@ describe("another environment", () => {
     expect(c.broker.rules().map((x) => x.computers)).toEqual([["Laptop"]]);
     await waitFor(() => p.b.report("blocked").length > 0, "the agent at work on Laptop");
     expect(realpathSync(join(p.b.mossHome, "scratch/alpha"))).toBe(join(p.b.mossHome, "scratch/alpha"));
+  });
+
+  test("only a paired environment is answered, and only what an agent offers or whether it can start there", async () => {
+    const p = makePair({ b: { level: "automatic" } });
+    const ask = async (from: string, method: string, params: Record<string, unknown>) => (await p.net.endpoint(from).connect("dev-laptop")).request(method, { ...params, fence: p.fenceA.token() }).then(() => "answered", (e: { code?: string }) => e.code);
+    for (const [method, params] of [["agent.look", { backend: "fake", bot: "alpha" }], ["agent.startOptions", { backend: "fake" }]] as const) {
+      expect([method, await ask("dev-studio", method, params), await ask("dev-stranger", method, params)]).toEqual([method, "answered", "refused"]);
+    }
+    expect(await ask("dev-studio", "agent.look", { backend: "fake", bot: "../../x" })).toBe("invalid");
+    expect(p.b.manager.sessionHooks().agents.list()).toEqual([]);
   });
 
   test("a root alone says which environment it is", async () => {
