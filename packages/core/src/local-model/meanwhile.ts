@@ -14,6 +14,13 @@ export function meanwhilePath(home: string, sessionId: string): string {
   return join(home, "sessions-runtime", `${sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}.local.json`);
 }
 
+/** A message for the person's own model, led by what was said on the local model since it last answered. */
+export function caughtUp(list: readonly Exchange[], text: string): string {
+  if (list.length === 0) return text;
+  const said = list.map((m) => `User: ${m.asked}\nAnswer: ${m.answered}`).join("\n");
+  return `[Before this message a small model on this computer answered for you in this conversation:\n${said}\nYou answer again from here.]\n\n${text}`;
+}
+
 export interface Meanwhile {
   list(): readonly Exchange[];
   add(e: Exchange): void;

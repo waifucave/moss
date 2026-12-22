@@ -214,6 +214,8 @@ export type AgentEvent =
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; id: string; name: string; model?: string }
+  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`). */
+  | { type: "notice"; warning: "local_model"; text: string }
   | { type: "progress" };
 
 export interface AgentTurnEnd {

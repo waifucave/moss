@@ -130,7 +130,7 @@ export type AgentLogEvent =
   | { type: "agent_subagent"; id: string; name: string; model?: string }
   | { type: "agent_started"; agentSessionId: string }
   /** MOSS's own word to the person about this agent, not the agent's (`hook_notice` on the wire). */
-  | { type: "agent_notice"; text: string };
+  | { type: "agent_notice"; text: string; warning?: string };
 
 /** A turn's usage as the session records it: the agent's counts, and the context it says it uses (`contextTokens`, which
  *  the session's context reads), either alone. */
@@ -582,7 +582,7 @@ class TextRuns {
       return;
     }
     // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
-    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent") this.flush();
+    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent" || e.type === "notice") this.flush();
     switch (e.type) {
       case "tool_call":
         this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }) });
@@ -595,6 +595,9 @@ class TextRuns {
         return;
       case "subagent":
         this.record({ type: "agent_subagent", id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }) });
+        return;
+      case "notice":
+        this.record({ type: "agent_notice", text: e.text, warning: e.warning });
         return;
       default:
         return;

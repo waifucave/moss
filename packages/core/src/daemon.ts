@@ -35,6 +35,7 @@ import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
 import { localModel } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
+import { noConnectionTo } from "./local-model/link";
 import { keptMeanwhile } from "./local-model/meanwhile";
 import { LocalModelService } from "./local-model/service";
 import { smallSession } from "./local-model/small-session";
@@ -369,7 +370,7 @@ import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogC
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
 import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
-import { catalogApiEndpointFor, internalAdapterFor } from "./providers/internal-adapters";
+import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor } from "./providers/internal-adapters";
 import { internalCredentialAccountFor } from "./providers/internal-provider";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
 import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
@@ -3856,6 +3857,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     : undefined;
   // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
   // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself.
+  /** Where a model's provider is reached: the person's own address for it, else the catalog's. */
+  const endpointOfModel = (model: string): string | undefined => { const p = providerOfTag(model); return p === undefined ? undefined : providerBaseUrlFor(settings, p) ?? catalogApiEndpointRawFor(p); };
   const turnModel = (): string => liveModel?.() || (localModel()?.model ?? "");
   const liveEffort = liveSelection ? () => liveSelection().reasoningEffort ?? "" : undefined;
 
@@ -6169,7 +6172,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           own: botDriverFactory(botDeps),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
-          endpointOf: (model) => { const p = providerOfTag(model); return p === undefined ? undefined : providerBaseUrlFor(settings, p) ?? catalogApiEndpointFor(p); },
+          endpointOf: endpointOfModel,
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           log: (line) => console.error(`[local-model] ${line}`),
         });
@@ -6559,6 +6562,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         agents: p.agents === false ? false : {
           socketPath: dirs.socketPath, spawn: (options) => embeddedSessions.spawn(options), doors: agentDoors,
           defaultModel: p.agents?.defaultModel ?? turnModel,
+          local: { now: localModel, noConnection: (model) => noConnectionTo(endpointOfModel(model)), meanwhile: (id) => keptMeanwhile(mossHome, id) },
           ...(p.agents?.defaultModel === undefined ? { defaultEffort: () => setup.state().default?.effort } : {}),
           // The same provider fill as the bots': an agent's turn gets its provider and credential as a bot's does.
           fillProvider: p.agents?.fillProvider ?? ((model, options) => partsProviderFill(model, options)),

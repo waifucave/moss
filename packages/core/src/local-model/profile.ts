@@ -23,6 +23,9 @@ export const SMALL_TOOL_WORDS: Readonly<Record<string, ToolWords>> = {
 
 /** The most of one tool's result it is given: a long file would push the conversation out of its small context. */
 export const SMALL_RESULT_CHARS = 12_000;
+/** How full its context may be when a turn ends: past it the next turn starts a new, short conversation, so there is room
+ *  for a turn's own reading and answer. The model's window is 16,384 tokens. */
+export const RENEW_AT_TOKENS = 8_000;
 /** The most of a bot's own instructions, and of its memory's index. */
 const INSTRUCTIONS_CHARS = 1_500;
 const MEMORY_CHARS = 1_200;
@@ -98,8 +101,9 @@ export function earlierMessages(records: readonly { type: string; [k: string]: u
       const said = r.requeues === undefined && typeof input?.text === "string" ? input.text : "";
       if (said !== "") out.push({ from: "user", text: said });
     } else if (r.type === "driver") {
-      const event = r.event as { type?: unknown; text?: unknown; threadId?: unknown; sessionId?: unknown } | undefined;
-      if (event?.type === "assistant_message" && typeof event.text === "string" && event.text.trim() !== "") out.push({ from: "you", text: event.text });
+      const event = r.event as { type?: unknown; text?: unknown; reply?: unknown } | undefined;
+      // A bot's reply, or an agent's (whole, or the end of one said in pieces).
+      if ((event?.type === "assistant_message" || event?.type === "agent_text_end" || (event?.type === "agent_text" && event.reply === undefined)) && typeof event.text === "string" && event.text.trim() !== "") out.push({ from: "you", text: event.text });
     }
   }
   return out;

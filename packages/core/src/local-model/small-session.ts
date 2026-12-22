@@ -4,11 +4,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SmallSession } from "../runtime-sdk/turn-loop/driver";
-import { earlierBlock, earlierMessages, fittedResult, SMALL_CORE_TOOLS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "./profile";
-
-/** How full the local model's context may be when a turn ends: past it the next turn starts a new, short conversation, so
- *  there is room for a turn's own reading and answer. The model's window is 16,384 tokens. */
-const RENEW_AT_TOKENS = 8_000;
+import { earlierBlock, earlierMessages, fittedResult, RENEW_AT_TOKENS, SMALL_CORE_TOOLS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "./profile";
 
 export function smallSession(o: { home: string; os: "macos" | "windows" | "linux"; records(sessionId: string): readonly { type: string }[] }): SmallSession {
   const memoryOf = (folder: string): string | undefined => {

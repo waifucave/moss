@@ -14,7 +14,7 @@ import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contract
 import type { BotSessionContext, DriverFactory } from "../bots/service";
 import { ContractError } from "../contracts/common";
 import { isLocalModel, LOCAL_MODEL_GONE, type LocalModelPresence } from "./address";
-import type { Meanwhile } from "./meanwhile";
+import { caughtUp, type Meanwhile } from "./meanwhile";
 import { noConnectionTo, onAnyNetwork, type LinkDeps } from "./link";
 
 /** The record that says a turn was answered by the local model, and why (`continuity_warning`'s `warning`). */
@@ -175,8 +175,7 @@ class LocalAwareDriver implements SessionDriver {
   #caughtUp(input: TurnInput): TurnInput {
     const list = this.#meanwhile.list();
     if (list.length === 0 || !("text" in input) || typeof input.text !== "string") return input;
-    const said = list.map((m) => `User: ${m.asked}\nAnswer: ${m.answered}`).join("\n");
-    return { ...input, text: `[Before this message a small model on this computer answered for you in this conversation:\n${said}\nYou answer again from here.]\n\n${input.text}` } as TurnInput;
+    return { ...input, text: caughtUp(list, input.text) } as TurnInput;
   }
 
   async interrupt(): Promise<void> {
