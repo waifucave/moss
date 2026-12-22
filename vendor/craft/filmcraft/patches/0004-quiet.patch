@@ -345,7 +345,7 @@ index 586b80a..60602ef 100644
      if !matches!(kind, ItemKind::Script(_)) && ui.button(tl!("Open in Source Monitor")).clicked() {
          actions.push(("source.open".into(), json!({"item": id.0})));
 diff --git a/crates/ui-egui/src/panels/timeline.rs b/crates/ui-egui/src/panels/timeline.rs
-index 13b90a6..a3a7ace 100644
+index 13b90a6..c816027 100644
 --- a/crates/ui-egui/src/panels/timeline.rs
 +++ b/crates/ui-egui/src/panels/timeline.rs
 @@ -53,6 +53,7 @@ pub use layout::{Layout, Row, max_scroll, min_pps, scroll_to_reveal, timeline_ex
@@ -515,7 +515,7 @@ index 13b90a6..a3a7ace 100644
          seq.duration().seconds(),
          &t,
      );
-@@ -476,6 +515,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+@@ -476,9 +515,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
          "as",
      );
  
@@ -523,7 +523,22 @@ index 13b90a6..a3a7ace 100644
 +
      // ---- interaction
      interact(app, ui, seq, &layout, rect);
-     super::timeline_volume::interact(app, ui, seq, &layout, aclip);
+-    super::timeline_volume::interact(app, ui, seq, &layout, aclip);
++    if !small {
++        super::timeline_volume::interact(app, ui, seq, &layout, aclip);
++    }
+     // track keyframes (drawn and edited on top of the clips)
+     super::timeline_automation::show(app, ui, seq, &layout, aclip);
+     if cap_n > 0 {
+@@ -627,7 +670,7 @@ fn draw_clips(
+             continue;
+         }
+         let p = painter.with_clip_rect(Rect::from_min_max(pos2(content.min.x, row.min.y), pos2(content.max.x, row.max.y)));
+-        let volume_line = r.kind == TrackKind::Audio && !r.lane;
++        let volume_line = !crate::quiet::small_timeline() && (r.kind == TrackKind::Audio && !r.lane);
+         // the selected gap (#648, #668): a light block across the empty time, as in Premiere Pro
+         if let Some(g) = app.session.state.gap_selection.filter(|g| g.track == r.track) {
+             let x0 = layout.x_of(g.range.start).max(content.min.x - 1.0);
 diff --git a/crates/ui-egui/src/panels/timeline/clips.rs b/crates/ui-egui/src/panels/timeline/clips.rs
 index 54ff0c8..0c9b5d1 100644
 --- a/crates/ui-egui/src/panels/timeline/clips.rs
@@ -603,12 +618,24 @@ index 72abd5d..dda8c8c 100644
      let c = ui.checkbox(&mut app.ui.timeline.show_thumbnails, tl!("Show Video Thumbnails"));
      app.auto.add("timeline.settings.showThumbnails", c.rect, "Show Video Thumbnails");
      let on = app.ui.timeline.show_thumbnails;
+diff --git a/crates/ui-egui/src/panels/timeline_hit.rs b/crates/ui-egui/src/panels/timeline_hit.rs
+index d586fca..aebd3df 100644
+--- a/crates/ui-egui/src/panels/timeline_hit.rs
++++ b/crates/ui-egui/src/panels/timeline_hit.rs
+@@ -310,6 +310,7 @@ pub fn grab_at(seq: &Sequence, layout: &Layout, pos: Pos2, tool: Tool, mods: Mod
+     let h = hit(seq, layout, pos);
+     if let Hit::Clip { track, clip, edge: None } = h
+         && matches!(tool, Tool::Selection | Tool::Pen)
++        && !crate::quiet::small_timeline()
+         && super::timeline_volume::on_line(seq, layout, clip, pos)
+     {
+         return Grab::Volume { track, clip };
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..76f6093
+index 0000000..41a9fc1
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,811 @@
+@@ -0,0 +1,842 @@
 +//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
 +//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
 +//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -649,6 +676,8 @@ index 0000000..76f6093
 +    static DRAWING_CONTROLS: Cell<bool> = const { Cell::new(false) };
 +    static PICTURE: Cell<Option<Rect>> = const { Cell::new(None) };
 +    static WIDTH: Cell<f32> = const { Cell::new(0.0) };
++    /// The sequence's length when it was last fitted, and the zoom that gave.
++    static FITTED: Cell<(f64, Option<f64>)> = const { Cell::new((0.0, None)) };
 +}
 +
 +pub(crate) fn small_timeline() -> bool {
@@ -804,6 +833,25 @@ index 0000000..76f6093
 +    (HEAD + SCRUB + rows + 4.0).min(room * 0.42)
 +}
 +
++/// The small timeline shows the whole sequence, also when it gets longer, until the person zooms it.
++fn stay_whole(app: &mut FilmcraftApp) {
++    let long = app.session.active_sequence().map_or(0.0, |s| s.duration().seconds());
++    let v = &mut app.ui.timeline;
++    let (was, zoom) = FITTED.get();
++    if v.fit_pending {
++        FITTED.set((long, None));
++        return;
++    }
++    let zoom = zoom.unwrap_or(v.target_pps);
++    let untouched = (zoom - v.target_pps).abs() < 1e-6;
++    if long > was + 1e-3 && untouched && small_timeline() && app.tl.drag.is_none() {
++        v.fit_pending = true;
++        FITTED.set((long, None));
++    } else {
++        FITTED.set((was, Some(zoom)));
++    }
++}
++
 +fn edit(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens) {
 +    let look = parts::palette().look();
 +    let ctx = ui.ctx().clone();
@@ -811,6 +859,7 @@ index 0000000..76f6093
 +    if (WIDTH.replace(places.canvas.width()) - places.canvas.width()).abs() > 40.0 {
 +        app.ui.timeline.fit_pending = true;
 +    }
++    stay_whole(app);
 +    app.ui.timeline.header_w = match (WHOLE_TIMELINE.get(), places.narrow()) {
 +        (false, _) => 0.0,
 +        (true, true) => 150.0,
@@ -943,7 +992,7 @@ index 0000000..76f6093
 +        TrackKind::Video => (Color32::from_rgb(0xCF, 0xD5, 0xE0), Color32::from_rgb(0x3A, 0x42, 0x52)),
 +        TrackKind::Audio => (Color32::from_rgb(0xD9, 0xD2, 0xC7), Color32::from_rgb(0x4A, 0x43, 0x39)),
 +    };
-+    let own = it.custom_label_color.is_some() || !matches!(it.label, filmcraft_project::Label::Iris | filmcraft_project::Label::Caribbean | filmcraft_project::Label::Forest | filmcraft_project::Label::Violet);
++    let own = it.custom_label_color.is_some() || !matches!(it.label, filmcraft_project::Label::Iris | filmcraft_project::Label::Caribbean | filmcraft_project::Label::Forest | filmcraft_project::Label::Violet | filmcraft_project::Label::Lavender);
 +    let base = if own { mix(label, q.card, if q.dark { 0.55 } else { 0.62 }) } else if q.dark { plain.1 } else { plain.0 };
 +    let fill = if it.enabled { base } else { mix(base, q.field, 0.6) };
 +    let round = CornerRadius::same(parts::CELL_R);
@@ -954,16 +1003,20 @@ index 0000000..76f6093
 +    let ink = if it.enabled { q.text } else { q.muted };
 +    let inside = p.with_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(p.clip_rect()));
 +    let icon = app.session.project.item(it.item).map_or(Icon::Film, |i| panels::project::item_icon(&i.kind));
-+    if r.width() > 30.0 {
-+        icons::paint(&inside, Rect::from_center_size(pos2(r.min.x + 18.0, r.center().y), vec2(16.0, 16.0)), icon, ink);
++    // The name stays in sight when the clip begins before what is shown.
++    let from = r.min.x.max(p.clip_rect().min.x);
++    let width = r.max.x - from;
++    if width > 30.0 {
++        icons::paint(&inside, Rect::from_center_size(pos2(from + 18.0, r.center().y), vec2(16.0, 16.0)), icon, ink);
 +    }
-+    if r.width() > 56.0 {
++    if width > 56.0 {
++        let own = it.name.rsplit_once('.').map_or(it.name.as_str(), |(own, end)| if own.is_empty() || end.len() > 4 || !end.chars().all(|c| c.is_ascii_alphanumeric()) { &it.name } else { own });
 +        let name = if (it.speed - 1.0).abs() > 1e-6 || it.reverse {
-+            format!("{}  {:.0}%", it.name, if it.reverse { -100.0 } else { 100.0 } * it.speed)
++            format!("{own}  {:.0}%", if it.reverse { -100.0 } else { 100.0 } * it.speed)
 +        } else {
-+            it.name.clone()
++            own.to_string()
 +        };
-+        inside.text(pos2(r.min.x + 33.0, r.center().y), Align2::LEFT_CENTER, name, Tokens::ui(12.5), ink);
++        inside.text(pos2(from + 33.0, r.center().y), Align2::LEFT_CENTER, name, Tokens::ui(12.5), ink);
 +    }
 +}
 +
@@ -1383,13 +1436,18 @@ index 0000000..76f6093
 +    if app.playback.playing || app.tl.drag.is_some() || app.ui.eyedropper.is_some() {
 +        return;
 +    }
-+    // Over the lower part of the picture, where the page has it; a clip's own place is under the bar.
-+    let around = Rect::from_center_size(pos2(picture.center().x, picture.max.y - 28.0), vec2(1.0, 1.0));
-+    let rect = places.bubble(around, 5, false);
++    // Over the words that are selected; for a clip, whose own place is under the bar, right under the picture.
++    let words = panels::graphics::graphic_selected(app);
++    let rect = if words {
++        places.bubble(Rect::from_center_size(pos2(picture.center().x, picture.max.y - 28.0), vec2(1.0, 1.0)), 5, false)
++    } else {
++        let r = places.bubble(picture, 5, false);
++        Rect::from_min_size(pos2(r.min.x, (picture.max.y + 6.0).min(places.bar(0.0).min.y - parts::GAP - r.height())), r.size())
++    };
 +    ui.interact(rect, egui::Id::unique("quiet-bubble"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
 +    let at = |i: usize| parts::bubble_cell(rect, i);
-+    if panels::graphics::graphic_selected(app) {
++    if words {
 +        let on = app.ui.tool == Tool::Type;
 +        if mark(app, ui, at(0), "bubble.text", Icon::Type, "Edit the text", on, t).clicked() {
 +            app.ui.tool = Tool::Type;
@@ -1422,10 +1480,10 @@ index 0000000..76f6093
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..e24a2e0
+index 0000000..2b2685f
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,178 @@
 +//! MOSS: Video in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1588,6 +1646,21 @@ index 0000000..e24a2e0
 +        assert_eq!((p.app.tokens.app_bg, p.app.tokens.accent), (q.ground, q.strong));
 +        assert_eq!(p.ctx.global_style().visuals.dark_mode, dark);
 +    }
++}
++
++#[test]
++fn the_small_timeline_stays_whole_when_the_film_gets_longer() {
++    let mut p = Panel::new(470.0);
++    let (item, long) = {
++        let q = p.app.session.active_sequence().unwrap();
++        (q.video_tracks[0].items[0].item.0, q.duration().seconds())
++    };
++    p.app.session.execute("timeline.place", json!({"item": item, "seconds": long * 2.0, "duration": {"seconds": 2.0}})).unwrap();
++    p.frames(12);
++    let now = p.app.session.active_sequence().unwrap().duration().seconds();
++    assert!(now > long * 1.9, "{long} -> {now}");
++    let v = &p.app.ui.timeline;
++    assert!(v.target_scroll == 0.0 && v.target_pps * now <= f64::from(p.app.last_timeline_width) + 1.0, "{} a second for {now} s", v.target_pps);
 +}
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
 index e4e494e..f720943 100644

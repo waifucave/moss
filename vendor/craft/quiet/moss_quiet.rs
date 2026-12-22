@@ -566,7 +566,7 @@ pub fn slider(ui: &mut Ui, id: Id, word: &str, value: f64, range: (f64, f64), sh
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let cy = r.center().y;
     ui.painter().text(pos2(r.min.x, cy), egui::Align2::LEFT_CENTER, word, font.clone(), p.muted);
-    let track = Rect::from_min_max(pos2(r.min.x + 84.0, cy - 4.0), pos2((r.max.x - 40.0).max(r.min.x + 104.0), cy + 4.0));
+    let track = Rect::from_min_max(pos2(r.min.x + 84.0, cy - 4.0), pos2((r.max.x - 46.0).max(r.min.x + 104.0), cy + 4.0));
     let resp = ui.interact(track.expand2(vec2(7.0, 10.0)), id, Sense::click_and_drag());
     let (low, high) = range;
     let span = (high - low).max(f64::EPSILON);
@@ -588,7 +588,7 @@ pub fn slider(ui: &mut Ui, id: Id, word: &str, value: f64, range: (f64, f64), sh
     ui.painter().rect(track, CornerRadius::same(4), p.field, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
     ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x.max(track.min.x + 4.0), track.max.y)), CornerRadius::same(4), p.strong);
     ui.painter().circle_filled(knob, 7.5, p.strong);
-    ui.painter().text(pos2(track.max.x + 8.0, cy), egui::Align2::LEFT_CENTER, shown, font.clone(), p.muted);
+    ui.painter().text(pos2(track.max.x + 14.0, cy), egui::Align2::LEFT_CENTER, shown, font.clone(), p.muted);
     (out, resp)
 }
 
