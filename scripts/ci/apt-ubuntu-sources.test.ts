@@ -128,6 +128,30 @@ describe("the update helper", () => {
   });
 });
 
+describe("a machine with no Ubuntu source", () => {
+  // `set_aside` read out of apt-retry.sh and run against a fixture folder in place of /etc.
+  const text = readFileSync(join(import.meta.dir, "apt-retry.sh"), "utf8");
+  const body = text.slice(text.indexOf("entries() {"), text.indexOf("# After an update on Ubuntu"));
+  function setAside(name: string, files: Record<string, string>) {
+    const etc = fixture(name, files);
+    writeFileSync(join(etc, "os-release"), "ID=ubuntu\n");
+    const fn = body.replaceAll("/etc/os-release", join(etc, "os-release")).replaceAll("/etc/apt", etc).replaceAll("/var/tmp/apt-sources-set-aside", join(etc, "..", "aside"));
+    const r = Bun.spawnSync(["bash", "-c", `set -u\nhere="${import.meta.dir}"\nSUDO=(env)\nin_container() { return 1; }\n${fn}\nset_aside\necho went on`], { stdout: "pipe", stderr: "pipe" });
+    return { code: r.exitCode, out: r.stdout.toString().trim().split("\n") };
+  }
+  test("ends the step at once, with one line that says so", () => {
+    const r = setAside("broken", { "sources.list": "", "sources.list.d/microsoft-prod.list": MICROSOFT_LIST });
+    expect(r.code).toBe(1);
+    expect(r.out).toHaveLength(1);
+    expect(r.out[0]).toMatch(/^::error::apt-retry: this machine came up with no Ubuntu package source .*microsoft-prod\.list/);
+  });
+  test("a machine that has them goes on", () => {
+    const r = setAside("whole", { "sources.list": "", "sources.list.d/ubuntu.sources": UBUNTU_2404, "sources.list.d/microsoft-prod.list": MICROSOFT_LIST });
+    expect(r.code).toBe(0);
+    expect(r.out.at(-1)).toBe("went on");
+  });
+});
+
 /** An apt update on a line, options before the verb included (`-qq`, `-o Acquire::Retries=3`). */
 const APT_UPDATE = /\bapt(-get)?\s+(-o\s+\S+\s+|-\S+\s+)*update\b/;
 
@@ -155,6 +179,23 @@ describe("workflows: an apt update on a hosted Ubuntu runner goes through the he
         if (OWN_UPDATE.some((o) => o.file === f && line.includes(o.has))) continue;
         found.push(`${f}: ${line.trim()}`);
       }
+    }
+    expect(found).toEqual([]);
+  });
+
+  // Under `bash -e` a failure on the left of `&&` ends the step only when that line is the step's last: with a line after it, the job went
+  // on without its packages (run 50957836140). So the update has a line of its own wherever anything follows.
+  test("a step never joins the update to another command with && and then goes on", () => {
+    const dir = join(root, ".github", "workflows");
+    const found: string[] = [];
+    for (const f of readdirSync(dir).filter((n) => n.endsWith(".yml"))) {
+      const lines = readFileSync(join(dir, f), "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (!/^\s+\S*bash \S*apt-retry\.sh"? .*&&/.test(line)) return;
+        const indent = /^\s*/.exec(line)![0].length;
+        const next = lines.slice(i + 1).find((l) => l.trim() !== "");
+        if (next !== undefined && /^\s*/.exec(next)![0].length >= indent) found.push(`${f}:${i + 1}`);
+      });
     }
     expect(found).toEqual([]);
   });

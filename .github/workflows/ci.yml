@@ -1359,7 +1359,8 @@ jobs:
       - name: bubblewrap (Linux)
         if: runner.os == 'Linux'
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap socat
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: The tree and the computers, with lane B's conformance suites
@@ -1563,7 +1564,8 @@ jobs:
       - name: gpgv, sqv and apt-ftparchive
         if: matrix.container == ''
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends gpgv sqv apt-utils ca-certificates unzip
           for tool in gpgv sqv apt-ftparchive; do command -v "$tool" >/dev/null || { echo "::error::$tool is not installed after the apt install"; exit 1; }; done
           gpgv --version | head -1; sqv --version; apt-get --version | head -1
 
@@ -1972,7 +1974,8 @@ jobs:
 
       - name: The private Secret Service's tools, and bubblewrap
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat libsecret-tools libsecret-1-dev libglib2.0-dev pkg-config gcc
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat libsecret-tools libsecret-1-dev libglib2.0-dev pkg-config gcc
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       # The credential broker's e2e (test/fence/linux-secret-broker.e2e.test.ts, docs/linux-credential-broker.md) runs
@@ -2085,13 +2088,15 @@ jobs:
       - name: The stock bubblewraps, measured
         continue-on-error: true
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap
           echo "ubuntu-24.04 image: $(/usr/bin/bwrap --version); --bind-fd: $(/usr/bin/bwrap --help 2>&1 | grep -c -- '--bind-fd')"
           docker run --rm debian:12 sh -c 'for i in 1 2 3; do apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq --no-install-recommends bubblewrap >/dev/null 2>&1 && break; sleep 10; done; echo "debian 12: $(bwrap --version); --bind-fd: $(bwrap --help 2>&1 | grep -c -- --bind-fd)"'
 
       - name: bubblewrap 0.9.0 from upstream (no --bind-fd), in /usr/bin/bwrap
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends meson ninja-build libcap-dev pkg-config gcc
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends meson ninja-build libcap-dev pkg-config gcc
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           git clone -q --depth 1 --branch v0.9.0 https://github.com/containers/bubblewrap.git "$RUNNER_TEMP/bwrap"
           cd "$RUNNER_TEMP/bwrap" && meson setup _build -Dc_std=gnu11 -Dman=disabled -Dtests=false && ninja -C _build
@@ -2130,7 +2135,8 @@ jobs:
 
       - name: The private Secret Service's tools, and bubblewrap
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install dependencies
