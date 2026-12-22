@@ -207,6 +207,7 @@ struct ComposerView: View {
         })
         // A tap on the conversation closes the open composer, as the downward swipe does.
         .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
+            tmpTrace("closeRequest wide=\(wide)")
             guard wide || focused || keyboardUp else { return }
             isPickerPresented = false
             sliderOpen = false
@@ -224,8 +225,11 @@ struct ComposerView: View {
             keyboardUp = false
             if !hasOpenPanel { focused = false }
         }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
-        .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
+        .onChange(of: scenePhase) { _, phase in tmpTrace("phase \(phase)"); if phase != .active { isPickerPresented = false; sliderOpen = false } }
+        .onAppear { tmpTrace("composer appears") }
+        .onDisappear { tmpTrace("composer disappears") }
+        .onChange(of: offers.pictures) { _, now in tmpTrace("offers pictures \(now)") }
+        .onChange(of: isPickerPresented) { _, open in tmpTrace("picker \(open)"); if !open { page = .rows } }
         .onChange(of: showModelSheet || showPermissionSheet) { _, open in
             if !open, refocusAfterSheet { refocusAfterSheet = false; focused = true }
         }

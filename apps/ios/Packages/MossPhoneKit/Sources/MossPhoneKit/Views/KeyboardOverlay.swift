@@ -80,6 +80,10 @@ public final class KeyboardOverlay: NSObject {
     }
 }
 
+func tmpTrace(_ s: String) { // TEMPORARY
+    let line = "TRACE \(Date().timeIntervalSince1970) \(s)\n"
+    if let h = FileHandle(forWritingAtPath: "/tmp/kb-trace.log") { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+}
 /// What a test asks of the lookup (a Debug build only): `-keyboardWindow missing` finds no window, `refuses` finds one that doesn't
 /// show the menu, `noTouches` one that takes no touches.
 enum KeyboardOverlayDoor: String {

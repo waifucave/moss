@@ -24,4 +24,19 @@ import XCTest
         app.typeText(" for Monday")
         Thread.sleep(forTimeInterval: 1.5)
     }
+
+    func testWatch() {
+        for typing in [false, true] {
+            let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+            app.launchArguments = ["-screen", "conversation", "-stillMotion"]
+            app.launch()
+            let bar = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 30))
+            if typing { (bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch).tap(); Thread.sleep(forTimeInterval: 2) }
+            app.buttons["Add to message"].tap()
+            let start = Date()
+            for _ in 0..<12 { Thread.sleep(forTimeInterval: 1); print("IW watch typing=\(typing) \(Date().timeIntervalSince1970) after \(Date().timeIntervalSince(start)) menu \(app.buttons["Photos"].exists) keys \(app.keyboards.firstMatch.exists)") }
+            print("IW watch hittable plugins \(app.buttons["Plugins"].exists && app.buttons["Plugins"].isHittable) then menu \(app.buttons["Photos"].exists) \(Date().timeIntervalSince1970)")
+        }
+    }
 }

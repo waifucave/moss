@@ -52,6 +52,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
 
     static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) {
         view.didLayout = nil
+        tmpTrace("dismantle")
         coordinator.tearDown()
     }
 
@@ -125,6 +126,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
 
         func refresh(updateContent: Bool = false) {
             guard isPresented else {
+                if host != nil { tmpTrace("not presented") }
                 avoidsKeys = false
                 dismiss()
                 return
@@ -239,6 +241,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         /// The keyboard goes, a call comes in, the app leaves: nothing of the menu stays, at once.
         @objc private func leaveKeys() {
             guard ground != nil else { return }
+            tmpTrace("leaveKeys " + Thread.callStackSymbols.prefix(8).joined(separator: " / "))
             tearDown()
             isPresented = false
             onDismiss?()
@@ -250,6 +253,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         @objc private func caught(_ tap: UITapGestureRecognizer) {
             guard let host, !isClosing else { return }
             let point = tap.location(in: nil), card = host.view.frame
+            tmpTrace("caught \(point) card \(card) rows \(presses.rows.values.map(\.frame))")
             if card.contains(point) { presses.press(at: CGPoint(x: point.x - card.minX, y: point.y - card.minY)) } else { onDismiss?() }
         }
 
@@ -365,7 +369,8 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
             isOpening = false
         }
 
-        @objc private func outsideTapped() { if !isClosing { onDismiss?() } }
+        @objc private func outsideTapped() { tmpTrace("outside")
+ if !isClosing { onDismiss?() } }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // Outside app-content taps and the card's rounded corners dismiss without
