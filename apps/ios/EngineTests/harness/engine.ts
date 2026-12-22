@@ -21,6 +21,15 @@ const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
+
+/**
+ * Stands in for a NEWER engine: one whose protocol has kinds of field, shapes and answers today's phone was never told about. Today's
+ * engine only sends what its own protocol describes, so for the invented card alone (its `menu` field, a bare list) the card's
+ * description is widened in this process; every other card is held to it as ever.
+ */
+const { Card: CardShape } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
+const knownCard = CardShape._zod.run;
+CardShape._zod.run = (payload: { value?: { fields?: { menu?: unknown } } }, ctx: unknown) => (Array.isArray(payload.value?.fields?.menu) ? payload : knownCard(payload, ctx));
 const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-backend"));
 const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { MemoryNetwork } = await import(join(core, "src/links/memory-wire"));
