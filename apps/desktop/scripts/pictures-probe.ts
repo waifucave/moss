@@ -203,9 +203,9 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
 }
 
 const LOOK_COMMAND = [
-  "cd src || exit 1",
-  "for part in auth; do echo \"== ${part}\"; for file in ${part}/*.ts; do printf '%6s  %s\\n' \"$(wc -l < \"$file\")\" \"$file\"; done; done",
-  "git log --no-merges --format='%h %s' -5 -- . | sed 's/^/commit /'",
+  "echo \"Lines in each part\"",
+  "for part in src/auth; do echo \"== ${part}\"; for file in ${part}/*.ts; do printf '%6s  %s\\n' \"$(wc -l < \"$file\")\" \"$file\"; done; done",
+  "git log --no-merges --format='%h %s' -5 -- src | sed 's/^/commit /'",
 ].join("\n");
 const LOOK_PHRASE = "Write the release notes for the shop. Keep them short, one line for each thing a customer would notice, and tell me what is still open. The pictures show the pages I mean";
 const LOOK_NEXT = "Looks good, build it";

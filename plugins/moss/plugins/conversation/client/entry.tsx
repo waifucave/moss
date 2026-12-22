@@ -425,10 +425,17 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
       }
       for (const d of devices) out[`device:${d.id}`] = d.name;
       const here = devices.find((d) => d.isThis);
-      setNames({ names: out, ...(here ? { here: { id: here.id, name: here.name } } : {}) });
+      setNames((was) => ({ names: { ...was.names, ...out }, ...(here ? { here: { id: here.id, name: here.name } } : {}) }));
+    });
+    // A session started or named later: its title as it comes (a message from it is headed by it).
+    const stop = api.sessions?.watch?.((s) => {
+      if (!live || !s.title) return;
+      const key = `session:${s.id}`;
+      setNames((was) => (was.names[key] === s.title ? was : { ...was, names: { ...was.names, [key]: s.title! } }));
     });
     return () => {
       live = false;
+      stop?.();
     };
   }, [api, backendName]);
   return names;

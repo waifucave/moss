@@ -135,14 +135,14 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
   return `${phrase.past} ${object}`;
 }
 
-/** Consecutive calls of the same tool in the same form, in order. */
+/** The calls of a run by tool and form, each kind once, in the order it first came: a run says how much of each it did. */
 export function stretches(calls: readonly ToolCall[]): { name: string; form: PhraseForm; calls: ToolCall[] }[] {
   const out: { name: string; form: PhraseForm; calls: ToolCall[] }[] = [];
   for (const call of calls) {
     const form = formOf(call.status);
-    const last = out[out.length - 1];
     const name = call.tool ?? call.name;
-    if (last && last.name === name && last.form === form) last.calls.push(call);
+    const kind = out.find((s) => s.name === name && s.form === form);
+    if (kind) kind.calls.push(call);
     else out.push({ name, form, calls: [call] });
   }
   return out;
@@ -159,7 +159,7 @@ export function scriptAction({ name, status, callId }: ToolCall): ToolCall {
 }
 
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
- *  read a file"; past three stretches, the rest count as calls ("…, and 3 more"). */
+ *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
 export function toolSentence(calls: readonly ToolCall[], full = false): string {
   const children = calls.length === 1 ? calls[0]?.children : undefined;
   if (children?.length) {

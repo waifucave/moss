@@ -207,7 +207,7 @@ function CallRow({ call, start, opens, where, body, under, aside, children }: { 
   const id = useId();
   const open = opens && (start || picked);
   return (
-    <li className="cl-conv-call" data-tool={toolKind(call.tool ?? call.name)} data-status={call.status} data-open={open || undefined}>
+    <li className="cl-conv-call" data-tool={toolKind(call.tool ?? call.name)} data-status={call.status} data-open={open || undefined} data-alone={start || undefined}>
       <div className="cl-conv-call__head">
         {opens && !start ? (
           <button type="button" className="cl-conv-call__toggle" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setPicked(!open)}>

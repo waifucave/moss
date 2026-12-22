@@ -40,6 +40,7 @@
 }
 
 .cl-conv__column .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
+  box-sizing: border-box;
   max-width: 680px;
 }
 
@@ -375,6 +376,11 @@
   display: none;
 }
 
+/* The tool's name over a run's only call. */
+.cl-conv__column .cl-conv-call[data-alone] > .cl-conv-call__head {
+  font-size: var(--moss-font-size-control);
+}
+
 /* A command: its own frame, `$` before it, a line that wraps set in under its start. Its output follows in quiet type. */
 .cl-conv-command,
 .cl-conv-shell__out {
@@ -382,12 +388,12 @@
   align-items: flex-start;
   gap: 8px;
   font-family: var(--moss-font-mono);
-  font-size: var(--moss-font-size-code);
+  font-size: calc(var(--moss-font-size-code) - 0.35px);
   line-height: 19px;
 }
 
 .cl-conv-command {
-  padding: 6px 8px 6px 12px;
+  padding: 6px 13px 6px 13px;
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
 }
@@ -421,7 +427,7 @@
 }
 
 .cl-conv-shell__out {
-  padding-right: 8px;
+  padding-right: 14px;
   color: var(--moss-color-text-muted);
 }
 
@@ -594,6 +600,12 @@
 .cl-conv-code [data-code="comment"], .cl-conv-command [data-code="comment"] { color: var(--moss-color-text-muted); }
 
 /* The way back to the end: round, in the middle, over the end of the transcript. */
+.cl-conv > .cl-conv__footer {
+  /* It never takes a row of its own, with or without see-through materials: no line of the transcript is cut for it. */
+  height: 0;
+  align-items: flex-end;
+}
+
 .cl-conv__footer .cl-conv__jump {
   flex: none;
   box-sizing: border-box;
