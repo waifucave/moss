@@ -128,12 +128,11 @@ export function cardExtras(card: Readonly<Record<string, unknown>>): Record<stri
   return out;
 }
 
-/** Every field a screen draws for a card, in order: the fields it carries, then what else it carries (`cardExtras`). */
+/** Every field a screen draws for a card, in order: the fields it carries and what else it carries (`cardExtras`). */
 export function drawnFields(card: Readonly<Record<string, unknown>>): { name: string; value: ReadableValue }[] {
-  const fields = (card.fields !== null && typeof card.fields === "object" ? card.fields : {}) as Record<string, unknown>;
-  const out = cardFieldNames(fields).map((name) => ({ name, value: readableValue(fields[name]) }));
-  for (const [k, v] of Object.entries(cardExtras(card))) out.push({ name: out.some((f) => f.name === k) ? `${k} 2` : k, value: readableValue(v) });
-  return out;
+  const all: Record<string, unknown> = { ...(card.fields !== null && typeof card.fields === "object" ? (card.fields as Record<string, unknown>) : {}) };
+  for (const [k, v] of Object.entries(cardExtras(card))) all[all[k] === undefined ? k : `${k} 2`] = v;
+  return cardFieldNames(all).map((name) => ({ name, value: readableValue(all[name]) }));
 }
 
 /** A tool call's input as the phones draw it: the JSON of a `json` code field as rows; anything that isn't a whole JSON object
