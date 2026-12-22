@@ -380,6 +380,20 @@ describe("input and the cursor on screen.control", () => {
     expect(c2.ended).toBe(true);
   });
 
+  test("a pointer that comes with the helper's ready is kept for the viewer; a very large one goes without its sharp picture, or not at all", async () => {
+    const s = setup();
+    const at = { hotspot: { x: 1, y: 2 } };
+    s.helper.first = [{ ev: "cursorShape", shapeId: "arrow", png: "AAAA", ...at }, { ev: "cursor", x: 30, y: 40, shapeId: "arrow" }];
+    await begin(s, A);
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    await flush();
+    expect(c.lines()).toEqual([{ ev: "cursorShape", shapeId: "arrow", png: "AAAA", ...at }, { ev: "cursor", x: 30, y: 40, shapeId: "arrow" }]);
+    s.helper.event({ ev: "cursorShape", shapeId: "large", png: "BBBB", ...at, sharp: { png: "B".repeat(70_000), scale: 2 } });
+    s.helper.event({ ev: "cursorShape", shapeId: "huge", png: "C".repeat(70_000), ...at });
+    await flush();
+    expect(c.lines().slice(2)).toEqual([{ ev: "cursorShape", shapeId: "large", png: "BBBB", ...at }]);
+  });
+
   test("the cursor and its shapes go to the viewer in display points, shapes first, and a late control stream is sent the shapes known", async () => {
     const s = setup();
     await begin(s, A, 2);

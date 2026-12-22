@@ -886,7 +886,8 @@ export class ScreenHost {
           choice.spawn,
           {
             video: (frame) => { if (this.helper === client) this.onVideo(frame); },
-            event: (ev) => { if (this.helper === client) this.onEvent(ev); },
+            // The pointer's first shape comes with `ready`, before this helper is the one in use, and each shape is said once.
+            event: (ev) => { if (this.helper === client || (this.helper === undefined && (ev.ev === "cursorShape" || ev.ev === "cursor"))) this.onEvent(ev); },
             closed: (why) => this.onHelperClosed(client, why),
             log: (line) => this.opts.log?.(line),
             fault: (e) => this.opts.log?.(`helper: a handler threw: ${e instanceof Error ? e.message.slice(0, 200) : "an error"}`),
@@ -1537,7 +1538,10 @@ export class ScreenHost {
   }
 
   private onShape(shape: Extract<ScreenControlEvent, { ev: "cursorShape" }>): void {
-    const line = JSON.stringify(shape);
+    let line = JSON.stringify(shape);
+    // A very large pointer: without the picture for a sharp display, and if that is still too much for a line, not at all.
+    if (line.length > SCREEN_CONTROL_LINE_MAX) line = JSON.stringify({ ...shape, sharp: undefined });
+    if (line.length > SCREEN_CONTROL_LINE_MAX) return;
     this.shapes.delete(shape.shapeId);
     this.shapes.set(shape.shapeId, line);
     if (this.shapes.size > MAX_SHAPES) this.shapes.delete(this.shapes.keys().next().value as string);

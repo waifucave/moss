@@ -39,6 +39,8 @@ export class FakeHelper {
   readonly deaf = new Set<string>();
   /** It reads and writes the clipboard, and says so. */
   clipboard = false;
+  /** Said in the same moment as `ready`, as the real helper's first pointer is. */
+  first: (Record<string, unknown> & { ev: string })[] = [];
   /** The helper never says `ready`. */
   silent = false;
   /** `spawn` throws (the program isn't there). */
@@ -66,7 +68,7 @@ export class FakeHelper {
       },
       kill: () => { if (this.io === io) this.exit(null); },
     };
-    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242, ...(this.clipboard ? { clipboard: true } : {}) }));
+    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242, ...(this.clipboard ? { clipboard: true } : {}) }, ...this.first));
     return proc;
   };
 
@@ -75,8 +77,8 @@ export class FakeHelper {
   }
 
   /** The helper's own event, as the wire carries it. */
-  event(ev: Record<string, unknown>): void {
-    this.emit(encodeControl(ev));
+  event(...evs: Record<string, unknown>[]): void {
+    this.emit(new Uint8Array(Buffer.concat(evs.map((ev) => encodeControl(ev)))));
   }
 
   /** One stream frame as a video message. */
