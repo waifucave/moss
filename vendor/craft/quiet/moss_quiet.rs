@@ -63,6 +63,8 @@ thread_local! {
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The page behind the parts is dark: a shadow for a dark page is a smudge on a light one.
     static DARK_PAGE: Cell<bool> = const { Cell::new(false) };
+    /// The parts were drawn since the panel last heard ([`told`]).
+    static DRAWN: Cell<bool> = const { Cell::new(false) };
     static TOLD: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -115,6 +117,7 @@ pub fn asked() -> Vec<String> {
 /// Whether it changed (the page hears of it with the next frame).
 pub fn tell(page: Color32, redo: bool, online: &str) -> bool {
     DARK_PAGE.set(reads_light(page));
+    DRAWN.set(true);
     let o = OPEN.get();
     let host: String = online.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')).take(80).collect();
     let ink = if reads_light(page) { "light" } else { "dark" };
@@ -128,8 +131,10 @@ pub fn tell(page: Color32, redo: bool, online: &str) -> bool {
     })
 }
 
+/// What to say to the panel after a frame. A frame without the parts (a presentation, the interface hidden) has no
+/// strip over it either.
 pub fn told() -> String {
-    TOLD.with_borrow(Clone::clone)
+    if DRAWN.replace(false) { TOLD.with_borrow(Clone::clone) } else { r#"{"away":true}"#.into() }
 }
 
 /// Whether light ink reads better than dark on `c`.
@@ -310,6 +315,7 @@ mod tests {
         assert!(!tell(Color32::WHITE, true, "share.example"), "the same is not said twice");
         assert!(tell(Color32::BLACK, false, ""));
         assert_eq!(told(), r#"{"left":false,"right":true,"ink":"light","redo":false,"online":""}"#);
+        assert_eq!(told(), r#"{"away":true}"#, "a frame that drew none of it");
     }
 
     #[test]

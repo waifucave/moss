@@ -1,5 +1,5 @@
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index 4d76053..5f5068c 100644
+index 4d76053..9c16faa 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
 @@ -8,6 +8,9 @@ use wasm_bindgen::JsCast as _;
@@ -34,16 +34,19 @@ index 4d76053..5f5068c 100644
                      if let Some(rs) = &cc.wgpu_render_state {
                          log::info!("figcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
                      }
-@@ -291,6 +302,7 @@ impl eframe::App for WebShell {
-         // confirmed saves land, in the order they came (crate::host).
-         if let Some(bridge) = &self.host {
-             bridge.frame(&mut self.fig, ctx, now_ms());
-+            moss_quiet_web::tell(&figcraft_ui_egui::moss_quiet::told());
+@@ -333,6 +344,10 @@ impl eframe::App for WebShell {
+         if crate::local_fonts::take_loaded() {
+             self.fig.run("text.refit", serde_json::json!({}));
          }
-         figcraft_ui_egui::windows::guard(&mut self.fig, ctx, |fig| fig.background_tick(ctx));
-         if let Some(workspace) = &mut self.workspace {
++        // What this frame showed: its cards, or none of its parts (a presentation).
++        if self.host.is_some() {
++            moss_quiet_web::tell(&figcraft_ui_egui::moss_quiet::told());
++        }
+     }
+ }
+ 
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
-index 71d42f7..65ee94c 100644
+index 71d42f7..c09675f 100644
 --- a/crates/ui-egui/src/app.rs
 +++ b/crates/ui-egui/src/app.rs
 @@ -265,6 +265,10 @@ impl FigApp {
@@ -57,7 +60,15 @@ index 71d42f7..65ee94c 100644
          self.sync_dev_mode();
          self.end_pen_outside_design();
          tabs::relink_presents(self);
-@@ -327,15 +331,20 @@ impl FigApp {
+@@ -301,6 +305,7 @@ impl FigApp {
+             let docs = &self.session.docs;
+             self.canvas.drop_closed(|uid| docs.iter().any(|d| d.uid == uid));
+             if crate::moss::embedded() {
++                crate::moss_quiet::tell(t.canvas, false, "");
+                 ui.centered_and_justified(|ui| { ui.label("Open a design to begin"); });
+             } else {
+                 home::show(self, ui);
+@@ -327,15 +332,20 @@ impl FigApp {
          // panels are minimized, the left sidebar remains minimized while the right sidebar expands
          // [...] Once all objects are deselected, the right panel minimizes again" (Explore the
          // navigation bar and left sidebar). The toolbar stays; Hide UI takes everything.
@@ -81,7 +92,7 @@ index 71d42f7..65ee94c 100644
          // A field left for the canvas commits as the panels draw, before the canvas takes the press.
          canvas::release_fields_for_press(&ctx);
          // A highlighted fill, stroke or effect row goes with the panel it's in, before it draws.
-@@ -345,7 +354,9 @@ impl FigApp {
+@@ -345,7 +355,9 @@ impl FigApp {
          let mirrored = self.ui.mirrored;
          let side = |start: bool, id: &'static str| if start != mirrored { egui::Panel::left(id) } else { egui::Panel::right(id) };
          // The Motion timeline docks at the bottom of the window, full width, above both side panels.
@@ -92,7 +103,7 @@ index 71d42f7..65ee94c 100644
              // The panel takes an exact size and its own top edge drags it. A shrunken window keeps
              // a strip of canvas rather than eating it whole.
              let tallest = (ui.available_height() - 160.0).max(motion::timeline::MIN_H);
-@@ -357,7 +368,7 @@ impl FigApp {
+@@ -357,7 +369,7 @@ impl FigApp {
                  .frame(egui::Frame::NONE.fill(t.panel))
                  .show(ui, |ui| motion::timeline::panel(self, ui));
          }
@@ -101,7 +112,7 @@ index 71d42f7..65ee94c 100644
          if rail_shown && self.session.prefs.nav_bar_auto_hide {
              self.nav_bar_peek(&ctx, ui.available_rect_before_wrap(), mirrored);
          } else {
-@@ -379,7 +390,11 @@ impl FigApp {
+@@ -379,7 +391,11 @@ impl FigApp {
              let w = (ui.available_width() - MOBILE_STRIP).max(0.0);
              (if left_open { w } else { 0.0 }, w)
          } else {
@@ -114,7 +125,7 @@ index 71d42f7..65ee94c 100644
          };
          let rows = ui.available_rect_before_wrap().y_range();
          let mut edges: Vec<(&str, f32, f32, f32)> = Vec::new();
-@@ -389,7 +404,7 @@ impl FigApp {
+@@ -389,7 +405,7 @@ impl FigApp {
              let room = ui.available_rect_before_wrap();
              if start != mirrored { (room.min.x + w, 1.0) } else { (room.max.x - w, -1.0) }
          };
@@ -123,7 +134,7 @@ index 71d42f7..65ee94c 100644
              if !narrow {
                  let (x, grows) = edge(ui, true, left_w);
                  edges.push(("left", x, left_w, grows));
-@@ -415,7 +430,7 @@ impl FigApp {
+@@ -415,7 +431,7 @@ impl FigApp {
          // Set again only by a Design panel that draws the button, so another tab's press dismisses.
          self.ui.layout_settings_button = None;
          self.ui.stroke_settings_button = None;
@@ -132,7 +143,7 @@ index 71d42f7..65ee94c 100644
              if !narrow {
                  let (x, grows) = edge(ui, false, right_w);
                  edges.push(("right", x, right_w, grows));
-@@ -452,6 +467,10 @@ impl FigApp {
+@@ -452,6 +468,10 @@ impl FigApp {
                      toolbar::show(self, ui);
                  });
              }
@@ -523,10 +534,10 @@ index cf847cc..ac3c794 100644
  }
 diff --git a/crates/ui-egui/src/moss_quiet_tests.rs b/crates/ui-egui/src/moss_quiet_tests.rs
 new file mode 100644
-index 0000000..b09d132
+index 0000000..5aa2356
 --- /dev/null
 +++ b/crates/ui-egui/src/moss_quiet_tests.rs
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,212 @@
 +//! MOSS: Design in the Quiet style. The canvas fills the panel at every width, the bar stays on it with the
 +//! library and More always there, what is selected has its bubble, one card shows at a time in a narrow panel,
 +//! and everything the docked panels had is still somewhere.
@@ -723,6 +734,21 @@ index 0000000..b09d132
 +    u.app.session.execute("node.create", &json!({"type": "ellipse", "x": 0, "y": 0, "width": 80, "height": 60})).expect("an ellipse");
 +    assert!(told(&mut u).contains(r#""redo":false"#), "a new edit leaves nothing to do again");
 +    assert!(told(&mut u).contains(r#""online":"collab.craftapps.dev""#), "where a link online would put the file");
++}
++
++#[test]
++fn nothing_lies_over_a_presentation() {
++    let mut u = panel(1286.0);
++    u.app.session.execute("node.create", &json!({"type": "frame", "x": 0, "y": 0, "width": 250, "height": 400})).expect("a frame");
++    u.frame(vec![]);
++    assert!(!moss_quiet::told().contains("away"), "the strip belongs over the canvas");
++    u.app.run("proto.present", json!({}));
++    u.frame(vec![]);
++    u.frame(vec![]);
++    assert!(u.app.ui.present.is_some(), "it presents");
++    moss_quiet::told();
++    u.frame(vec![]);
++    assert_eq!(moss_quiet::told(), r#"{"away":true}"#);
 +}
 diff --git a/crates/ui-egui/src/motion/timeline.rs b/crates/ui-egui/src/motion/timeline.rs
 index f3254c5..805c771 100644
@@ -1117,7 +1143,7 @@ index 8976076..aba8aa5 100644
  /// Whether the widget with the keyboard is a field drawn inside `panel`.
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..b36b507
+index 0000000..7e87aa5
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,708 @@
@@ -1509,12 +1535,12 @@ index 0000000..b36b507
 +    app.ui.right_panel_rect = None;
 +    app.ui.layout_settings_button = None;
 +    app.ui.stroke_settings_button = None;
++    if hidden {
++        return;
++    }
 +    let redo = app.session.ds().is_ok_and(|d| !d.history.redo.is_empty());
 +    if parts::tell(page, redo, crate::live::server_host(app.session.prefs.publish_server.trim())) {
 +        ui.ctx().request_repaint();
-+    }
-+    if hidden {
-+        return;
 +    }
 +    let t = Tokens::get(ui.ctx());
 +    if parts::dock() > 0.0 {

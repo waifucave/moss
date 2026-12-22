@@ -276,6 +276,11 @@ describe("Design commands", () => {
     expect(screen.queryByRole("button", { name: "Redo" })).not.toBeNull();
     await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","redo":false}'); await settle(); });
     expect(screen.queryByRole("button", { name: "Redo" })).toBeNull();
+    // While the editor shows a presentation, nothing lies over it.
+    await act(async () => { canvas.setAttribute("data-quiet", '{"away":true}'); await settle(); });
+    expect(container.querySelector<HTMLElement>("[data-creative-toolbar]")?.hidden).toBe(true);
+    await act(async () => { canvas.setAttribute("data-quiet", '{"ink":"dark","redo":false}'); await settle(); });
+    expect(container.querySelector<HTMLElement>("[data-creative-toolbar]")?.hidden).toBe(false);
     // Share is a card: what stays with the person first, and a link online only where the editor names its server.
     const share = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Share" })); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
     expect(await share()).toEqual(["Export as a picture…", "Export as a PDF…", "Save a copy…"]);
