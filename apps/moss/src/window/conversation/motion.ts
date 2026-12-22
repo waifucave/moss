@@ -58,11 +58,20 @@ interface Unit { el: HTMLElement; counts: boolean; row: Element; n: number }
 /** Where it stood before. By its row and its place in it: a component is built anew when its message grows, and is still the same one. */
 const topBefore = (before: Shot | undefined, u: Unit): number | undefined => before?.tops.get(u.row)?.get(u.n);
 
+/** The rows from the end up; those of a block stand in it. */
+function* rowsUp(scroller: HTMLElement): Generator<Element> {
+  for (let el = scroller.lastElementChild; el !== null; el = el.previousElementSibling) {
+    if (!el.hasAttribute("data-rows")) yield el;
+    else for (let row = el.lastElementChild; row !== null; row = row.previousElementSibling) yield row;
+  }
+}
+
 /** From the end up, as far as something is in sight, or was in `before`. */
 function units(scroller: HTMLElement, before?: Shot): Unit[] {
   const out: Unit[] = [];
   let bottom = Infinity;
-  for (let row = scroller.lastElementChild; row !== null && bottom >= -MARGIN; row = row.previousElementSibling) {
+  for (const row of rowsUp(scroller)) {
+    if (bottom < -MARGIN) break;
     const parts = (row.classList.contains("bubble-row--bot") ? [...row.children] : [row]) as HTMLElement[];
     const isTime = (el: Element): boolean => el.classList.contains("bubble__time");
     let n = parts.filter((el) => !isTime(el)).length;
@@ -165,18 +174,20 @@ export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void
   const isNew = (u: Unit): boolean => topBefore(before, u) === undefined;
   // The thinking bubble that was there is the first message that came after it.
   const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
+  // Everything is read before anything moves: a read after a write lays the whole conversation out again.
+  const tops = new Map(now.map((u) => [u, topOf(u.el, scroller)])), high = taken?.el.offsetHeight ?? 0;
   let between = 0;
   for (const u of now) {
     const { el, counts } = u, was = topBefore(before, u);
     if (was !== undefined) {
-      push(el, 0, was - topOf(el, scroller), near(Math.max(0, counts ? between++ : between - 1)));
+      push(el, 0, was - tops.get(u)!, near(Math.max(0, counts ? between++ : between - 1)));
       continue;
     }
     if (!counts) continue;
     const row = el.closest<HTMLElement>("[data-live]");
     if (u === taken) {
       const from = before.line!;
-      push(el, 0, from.bottom - topOf(el, scroller) - el.offsetHeight, 1);
+      push(el, 0, from.bottom - tops.get(u)! - high, 1);
       if (el.matches('.bubble, [data-part="choices"]')) become(el, from.size, from.words);
       else { arrive(el, "left"); giveWay(el, from.size, from.words); }
     } else if (row?.hasAttribute("data-sent") && field !== undefined) leave(el, field);

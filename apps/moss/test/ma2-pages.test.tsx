@@ -684,7 +684,7 @@ describe("Settings", () => {
       await until(() => !!find(".messages [data-chat-pair] [data-pair-qr]"));
       expect(find(".banner [data-pairing]")).toBeNull();
       expect(find(".conversation__head") === header).toBe(true);
-      expect(find("[data-chat-pair]")?.previousElementSibling?.classList.contains("bubble-row--bot")).toBe(true);
+      expect(find("[data-chat-pair]")?.previousElementSibling?.lastElementChild?.classList.contains("bubble-row--bot")).toBe(true);
       expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
       await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
       await until(() => !!find("[data-pair-ended]"));

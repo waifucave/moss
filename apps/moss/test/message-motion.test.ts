@@ -2,6 +2,7 @@
 // values are not held by a row: they change in one place. The phones hold the same rows.
 import { describe, expect, test } from "bun:test";
 import { MOTION, damping, near, spring, springAt } from "../src/window/conversation/motion";
+import { BLOCK, rowBlocks } from "../src/window/conversation/rowBlocks";
 import { THINKING, ThinkingLine } from "../src/window/conversation/thinkingLine";
 
 /** How far past its place a bubble swings, as a part of the way it had to go. */
@@ -56,5 +57,29 @@ describe("the thinking bubble's words", () => {
     line.step(undefined, 60_001);
     expect(line.shown).toBeUndefined();
     expect(line.look(90_000)).toBeUndefined();
+  });
+});
+
+describe("the blocks a conversation is drawn in", () => {
+  const said = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ id: `m${from + i}`, from: (from + i) % 2 ? "bot" : "user", text: String(from + i) }));
+  const all = said(100, 100 + 2 * BLOCK + 3), first = rowBlocks(all, []);
+
+  test("stay the very same while messages come after them", () => {
+    expect(first.map((b) => b.rows.length)).toEqual([BLOCK, BLOCK, 3]);
+    expect(first.flatMap((b) => [...b.rows])).toEqual(all);
+    const more = rowBlocks([...all, ...said(100 + all.length, 100 + all.length + BLOCK)], first);
+    expect(more.map((b) => b.rows.length)).toEqual([BLOCK, BLOCK, BLOCK, 3]);
+    expect(more[0]).toBe(first[0]!);
+    expect(more[1]).toBe(first[1]!);
+    expect(more[2]!.key).toBe(first[2]!.key);
+    expect(rowBlocks(all, first)).toEqual(first);
+  });
+
+  test("keep their place when earlier messages are read, and what the person said next is known across them", () => {
+    const earlier = rowBlocks([...said(70, 100), ...all], first);
+    expect(earlier.map((b) => b.key)).toEqual(["m70", `m${70 + BLOCK}`, ...first.map((b) => b.key)]);
+    expect(first[0]!.said).toBe(all[BLOCK]!.text);
+    expect(rowBlocks(all, [], 5).map((b) => b.at)).toEqual([0, 5, 5 + BLOCK]);
+    expect(rowBlocks([], first)).toEqual([]);
   });
 });

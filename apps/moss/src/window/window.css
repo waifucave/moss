@@ -333,6 +333,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation__who h1, .page__head h1 { margin: 0; font-size: 15px; font-weight: 650; }
 .page__head h1 { font-size: 17px; }
 .messages { flex: 1; overflow-y: auto; overflow-anchor: none; padding: calc(var(--under) + 18px) 22px 28px; display: flex; flex-direction: column; gap: 4px; }
+/* A stretch of the conversation (rowBlocks.ts): laid out by itself, so a new message lays out only its own. */
+.messages__block { flex: none; display: flex; flex-direction: column; gap: 4px; contain: layout style; }
 .messages__note, .note { align-self: center; margin: 10px 0; color: var(--muted); font-size: 13px; }
 .note--failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }

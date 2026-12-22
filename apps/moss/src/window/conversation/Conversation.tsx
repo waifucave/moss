@@ -16,6 +16,7 @@ import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
+import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { replyPieces } from "./replyPieces";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
@@ -311,11 +312,13 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // request. Keep the same transcript slot and let CardFrame own every action.
   const comparison = pairing && !pairing.ended ? props.cards.find(card => card.own) : undefined;
   useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
-  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.key ?? m.id} m={m} showTime={m.coming !== true && (i === shown.length - 1 || shown[i + 1]?.from !== m.from)} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} {...repliedTo(shown, i)} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
+  // Keep the pairing's result with the turn that requested it as later turns arrive.
+  const pairAt = pairing ? shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity)) : -1;
+  const blocks = useRef<readonly RowBlock<Shown>[]>([]);
+  blocks.current = rowBlocks(shown, blocks.current, pairAt < 0 ? undefined : pairAt);
+  const timeline: ReactNode[] = blocks.current.map((block, i) => <Rows key={block.key} block={block} asker={props.bot.id} askerName={props.bot.name} live={turnLive && block.draws} accent={accent} onAction={pressSend} last={i === blocks.current.length - 1} />);
   if (pairing) {
-    // Keep the result with the turn that requested it as later turns arrive.
-    const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
-    timeline.splice(next < 0 ? timeline.length : next, 0,
+    timeline.splice(pairAt < 0 ? timeline.length : blocks.current.findIndex((b) => b.at === pairAt), 0,
       <section key={`pair-${id}-${pairing.startedAt}`} data-chat-pair
         className={comparison ? "chat-pair" : "chat-pair cl-conv-question"}
         data-state={comparison ? "comparison" : pairing.ended ? "ended" : "pending"}
@@ -481,13 +484,6 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 const PIECES = [replyPieces];
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-/** What the person said after a message of the bot's. */
-const repliedTo = (all: readonly Message[], i: number): { replied?: string } => {
-  if (all[i]!.from !== "bot") return {};
-  for (let n = i + 1; n < all.length; n++) if (all[n]!.from === "user") return { replied: all[n]!.text };
-  return {};
-};
-
 const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** What the person said next: the option of a choice they took. */ replied?: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
@@ -518,6 +514,21 @@ const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A 
       <DeliveryMark delivery={m.delivery} />
     </div>
   );
+});
+
+/** The rows of one block, rendered again only when something of it changed. A turn that starts or ends reaches only the messages that
+ *  hold something to press or to draw: the words of the others are not read again. */
+const Rows = memo(function Rows({ block, asker, askerName, live, accent, onAction, last }: { block: RowBlock<Shown>; asker: string; askerName: string; live: boolean; accent: ReplyAccent | undefined; onAction: (text: string) => void; last: boolean }) {
+  const { rows, after } = block;
+  let said = block.said;
+  const out: ReactNode[] = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const m = rows[i]!, next = rows[i + 1] ?? after;
+    out.push(<Bubble key={m.key ?? m.id} m={m} showTime={m.coming !== true && next?.from !== m.from} asker={asker} askerName={askerName} live={live && draws(m)} onAction={onAction}
+      {...(accent !== undefined ? { accent } : {})} {...(m.from === "bot" && said !== undefined ? { replied: said } : {})} {...(m.failed === true && last && next === undefined ? { bot: asker } : {})} />);
+    if (m.from === "user") said = m.text;
+  }
+  return <div className="messages__block" data-rows>{out.reverse()}</div>;
 });
 
 /** The person's answer to a bot's question (questions.ts `bubbleOf`): the answer alone as their own message, its question named small

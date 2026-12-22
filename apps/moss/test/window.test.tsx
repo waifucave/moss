@@ -277,7 +277,7 @@ describe("MOSS's window", () => {
     const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
     const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "0", from: "bot" as const, text: "Hello.\n\nWhat's for dinner?", at: 1 }, { id: "1", from: "user" as const, text: "an idea?", at: Date.now() }] });
     const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
-    const row = () => [...r.container.querySelectorAll(".messages > .bubble-row--bot")].at(-1)!;
+    const row = () => [...r.container.querySelectorAll(".messages .bubble-row--bot")].at(-1)!;
     const bubbles = () => [...row().querySelectorAll("[data-bubble=bot]")].map((b) => b.textContent!.trim());
     const line = () => r.container.querySelector("[data-status-line]");
     // What was there when the conversation opened doesn't move in.
@@ -300,7 +300,7 @@ describe("MOSS's window", () => {
     expect(bubbles()).toEqual(["Egg fried rice.", "Beat two eggs.", "Want a list?"]);
     // The very same bubble on the page: nothing that stood was drawn anew.
     expect(row().querySelector("[data-bubble=bot]")).toBe(first);
-    expect(r.container.querySelectorAll(".messages > .bubble-row--bot")).toHaveLength(2);
+    expect(r.container.querySelectorAll(".messages .bubble-row--bot")).toHaveLength(2);
     expect(line()).toBeNull();
     // Bubbles that were there before the window followed the turn stand at once.
     await say({ id: "d", text: "One more.\n\n", coming: true, stood: true });
