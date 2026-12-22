@@ -13,7 +13,7 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
-import { SIZE_SCRIPT, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { TITLED_STYLE, SIZE_SCRIPT, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import type { SealedValue } from "./sealed";
@@ -139,8 +139,6 @@ export { sealedEscape };
 function valueHtml(escaped: string): string {
   return `<bdi>${esc(escaped)}</bdi>`;
 }
-
-const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
 
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
 export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>>; /** The card asks with its title: that is what is read first (`title`), and the sentence under it is a step quieter (`what`). */ titled?: boolean }): string {

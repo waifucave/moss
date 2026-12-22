@@ -267,6 +267,10 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
   fit();
 });`;
 
+/** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
+ *  step quieter. */
+export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
+
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */
 export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean }, body: string, extraClass: string, script = false, extra = ""): string {
