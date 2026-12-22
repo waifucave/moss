@@ -8,7 +8,7 @@ permissions: {contents: read}
 concurrency: {group: "tmp-keyboard-menu-${{ github.ref }}", cancel-in-progress: true}
 jobs:
   rows:
-    strategy: {fail-fast: false, matrix: {app: [MOSS]}}
+    strategy: {fail-fast: false, matrix: {app: [MOSS, MOSSCode]}}
     name: rows · ${{ matrix.app }}
     runs-on: xcode-27
     timeout-minutes: 75
@@ -28,8 +28,26 @@ jobs:
       - name: Build
         run: |
           xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme ${{ matrix.app }} -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD|warning: .*Keyboard" | sort -u | cut -c1-400; exit ${PIPESTATUS[0]}
-      - name: Trace
+      - name: Rows
         run: |
-          : > /tmp/kb-trace.log; chmod 666 /tmp/kb-trace.log
-          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:MOSSUITests/PlusMenuFilm/testWatch -only-testing:MOSSUITests/PlusMenuKeyboardUITests/testARowAboveTheKeysWorksWhenThatWindowLeavesTheTouchToTheApp -only-testing:MOSSUITests/PlusMenuKeyboardUITests/testAtTheLargestTextEveryRowCanBeReached 2>&1 | grep -E "^IW [a-zA-Z]|error:|Test Case.*(failed|passed)" | cut -c1-600
-          cut -c1-900 /tmp/kb-trace.log
+          A=${{ matrix.app }}; MORE=""; [ $A = MOSSCode ] && MORE="-only-testing:MOSSCodeUITests/ComposerShapeUITests -only-testing:MOSSCodeUITests/ComposerCompactUITests"
+          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests $MORE 2>&1 | tee "$RUNNER_TEMP/rows.log" | grep --line-buffered -E "^IW |error:|Test Case.*(failed|passed)|Executed|TEST (SUCC|FAIL)" | cut -c1-1500; rc=${PIPESTATUS[0]}; grep -q "Test Case" "$RUNNER_TEMP/rows.log" || tail -40 "$RUNNER_TEMP/rows.log" | cut -c1-400; exit $rc
+      - name: The same on iOS 27.0 and 27.1
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; A=${{ matrix.app }}; rc=0
+          for V in 27-0 27-1; do
+            U=$(xcrun simctl create "kb $V" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-$V 2>/dev/null) || U=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices'].get('com.apple.CoreSimulator.SimRuntime.iOS-$V',[]); print([x['name'] for x in d],file=sys.stderr); print(d[0]['udid'] if d else '')")
+            echo "IW on iOS $V $U"; [ -n "$U" ] || continue
+            xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$U" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuKeyboardUITests/testItStandsOverTheKeysInLight -only-testing:${A}UITests/PlusMenuKeyboardUITests/testATapBesideItThatReachesTheAppClosesItToo 2>&1 | grep --line-buffered -E "^IW plus|error:|Test Case.*(failed|passed)|TEST (SUCC|FAIL)" | cut -c1-400; [ ${PIPESTATUS[0]} = 0 ] || rc=1
+          done; exit $rc
+      - name: Film
+        if: ${{ !cancelled() }}
+        run: |
+          A=${{ matrix.app }}; mkdir -p "$RUNNER_TEMP/film"
+          xcrun simctl io "$SIM" recordVideo --codec h264 --force "$RUNNER_TEMP/film/$A.mov" & P=$!
+          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme $A -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:${A}UITests/PlusMenuFilm 2>&1 | grep -E "error:|Test Case.*(failed|passed)"
+          kill -INT $P; wait $P || true; ls -la "$RUNNER_TEMP/film"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with: {name: "film-${{ matrix.app }}", path: "${{ runner.temp }}/film", retention-days: 3}

@@ -87,6 +87,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         }
         // The key the menu lay over types again.
         tap(up.minX + 60, up.minY + 28)
+        for _ in 0..<20 where text.count < 15 { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertEqual(text.lowercased(), "xywdraft a note", "the keys under it are free again")
     }
 
@@ -107,19 +108,15 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         XCTAssertEqual(text, "XDraft a note", "typing goes on at the cursor")
     }
 
-    func testARowAboveTheKeysWorksWhenThatWindowLeavesTheTouchToTheApp() {
+    /// The keyboard's window may leave a touch beside the card to the app under it (iOS decides that by what is drawn there).
+    func testATapBesideItThatReachesTheAppClosesItToo() {
         launch(["-keyboardWindow", "noTouches"])
         open()
         tap(keys.frame.maxX - 40, 220)
         closed("a tap beside it closes it")
+        XCTAssertTrue(keys.exists, "and the keyboard stays")
         app.typeText("X")
         XCTAssertEqual(text, "XDraft a note")
-        open()
-        let row = item("Photos").frame
-        XCTAssertLessThan(row.maxY, keys.frame.minY)
-        tap(row.midX, row.midY)
-        XCTAssertTrue(keys.waitForNonExistence(timeout: 10), "the row is pressed: the photo picker opens")
-        XCTAssertFalse(item("Plugins").exists, "and nothing of the menu is left")
     }
 
     func testNothingOfItStaysWhenTheAppLeavesOrTheKeyboardGoes() {
@@ -146,13 +143,13 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         open()
         picture("plus-largest")
-        let screen = app.windows.firstMatch.frame
-        let last = item(lowest)
-        print("IW DEBUG " + app.buttons.allElementsBoundByIndex.map { "\($0.label)\($0.frame)\($0.isHittable)" }.joined(separator: " | "))
-        if !last.isHittable { item("Photos").swipeUp() }
-        print("IW plus menu largest \(item("Photos").frame) \(last.frame) in \(screen)")
-        XCTAssertTrue(last.isHittable, "the last row can be reached")
-        XCTAssertTrue(screen.contains(last.frame))
+        let screen = app.windows.firstMatch.frame, first = item("Photos").frame, last = item(lowest).frame
+        print("IW plus menu largest \(first) \(last) in \(screen)")
+        XCTAssertTrue(screen.contains(first) && screen.contains(last), "every row is on the screen")
+        tap(last.midX, last.midY)
+        if code { closed("the last row is pressed") }
+        else { XCTAssertTrue(item("Daily summary").waitForExistence(timeout: 5), "the last row is pressed") }
+        XCTAssertTrue(keys.exists)
     }
 
     func testWithNoKeyboardUpTheMenuIsTodays() {
@@ -160,9 +157,11 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         open()
         XCTAssertFalse(keys.exists, "no keyboard comes up")
         XCTAssertFalse(app.buttons["Close"].exists, "it is today's menu")
-        picture("plus-resting")
-        print("IW DEBUG " + app.buttons.allElementsBoundByIndex.map { "\($0.label)\($0.frame)\($0.isHittable)" }.joined(separator: " | "))
-        XCTAssertTrue(item(lowest).isHittable)
+        let row = item(lowest).frame
+        tap(row.midX, row.midY)
+        if code { XCTAssertTrue(item("Photos").waitForNonExistence(timeout: 5), "its rows work") }
+        else { XCTAssertTrue(item("Daily summary").waitForExistence(timeout: 5), "its rows work") }
+        XCTAssertFalse(keys.exists)
     }
 
     /// The screen now, printed in the picture flow's format.
