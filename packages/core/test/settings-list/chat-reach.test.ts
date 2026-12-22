@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import * as protocol from "@waifucave/moss-protocol";
+import { PLACES } from "../../../../plugins/moss/plugins/settings/client/places";
 import { TREE_CALLS } from "../../../../apps/desktop/src/main/ui/tree-calls";
 import { SETTINGS_ACTIONS, settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { BY_HAND } from "../../src/settings-list/by-hand";
@@ -46,7 +47,7 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "device.pair.join": { hand: "pairJoin" }, "device.pair.cancel": { hand: "pairCancel" }, "plugin.dev.add": { hand: "devFolder" }, "ui.pick": { hand: "pluginFromFile" },
   "plugin.setScope": { not: "No page has a control for it." }, "plugin.setComputers": { not: "No page has a control for it." },
   "bot.setUserLayer": { not: "The composer's model pick; the bot's own settings are bot.edit." },
-  "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW },
+  "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW }, "models.catalog": { not: "The engine serves no such call." },
   "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
   "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
   "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
@@ -62,7 +63,28 @@ for (const group of Object.values(protocol) as unknown[]) if (group !== null && 
 }
 /** The engine's calls a source names. */
 const named = (path: string): string[] => [...new Set([...read(path).matchAll(/"([a-z][A-Za-z]*(?:\.[A-Za-z]+)+)"/g)].map((m) => m[1]!))].filter((m) => methods.get(m)?.roles.some((r) => r === "app" || r === "remote"));
-const unknown = (calls: readonly string[]): string[] => calls.filter((m) => !READS.test(m) && CALLS[m] === undefined);
+/** The changes with no line here (the doors' own lists say which calls change something; of a source's names, a read is told by its name). */
+const unnamed = (calls: readonly string[]): string[] => calls.filter((m) => CALLS[m] === undefined);
+const unknown = (calls: readonly string[]): string[] => unnamed(calls.filter((m) => !READS.test(m)));
+
+/** The Settings page both apps draw: each control's callback that isn't a value of the page (`onChange`, below). */
+const PAGE: Readonly<Record<string, Reach>> = {
+  onEditShard: { setting: "plugin:moss/shell.appearance.shard" }, onSection: { not: "Moves between the pages." }, onClose: { not: "Closes the page." },
+  onOpenLanguage: { setting: "ui.language" },
+  onKeySave: { tool: "Secrets" }, onKeyDialog: { tool: "Secrets" }, onKeyRemove: { setting: "key:*" }, onKeySignIn: { action: "plugin.auth.signIn" },
+  onWatchScreen: { not: LOOKING }, onOpenSetup: { not: "Opens a page." }, onOpenLink: { not: "Opens a page." }, onOpenPluginManager: { not: "Opens a page." }, onOpenPluginLogs: { not: "Opens a page." }, onOpenPlugin: { not: "Opens a page." },
+  onDeleteAccount: { action: "account.delete" }, onEraseEverything: { action: "home.erase" }, onRequestLevel: { setting: "computer.level" }, onRemoveDevice: { action: "device.revoke" }, onMakeMain: { action: "main.set" },
+  onSetToolType: { setting: "coding.toolType" }, onSetAttach: { setting: "computers.mode" }, onSetRelay: { action: "device.relay.set" },
+  onPairBegin: { action: "device.pair.begin" }, onPairJoin: { hand: "pairJoin" }, onPairCancel: { hand: "pairCancel" }, onEditBot: { action: "bot.edit" },
+  onSetTool: { action: "tool.setPermission" }, onSetAvailability: { action: "tool.setAvailability" }, onTakeBackRule: { action: "tool.takeBackRule" }, onPickActive: { action: "point.active.set" },
+};
+/** The page's own values, by the path its controls write. */
+const VALUES: Readonly<Record<string, string>> = {
+  theme: "ui.theme", "appearance.theme": "ui.appearance", "appearance.textSize": "plugin:moss/settings.appearance.textSize", "appearance.appIcon": "window.appIcon",
+  "notifications.needsYou": "plugin:moss/notifications.needsYou", "notifications.agentDone": "plugin:moss/notifications.agentDone", "notifications.routineFailed": "plugin:moss/notifications.routineFailed", "notifications.sounds": "plugin:moss/notifications.sounds",
+};
+/** The look's keys MOSS Code's page may write (`ui.set`). */
+const LOOK: Readonly<Record<string, string>> = { appearance: "ui.appearance", globalTheme: "ui.theme", language: "ui.language" };
 
 /** MOSS's window: every member of its page's bridge. What reaches the engine is judged by its call above; the rest is named here. */
 const BRIDGE_WINDOW: Readonly<Record<string, Reach | { setting: string }>> = {
@@ -81,7 +103,20 @@ describe("every control in Settings, against MOSS's own tools", () => {
     const moss = Object.keys(SETTINGS_CALLS).filter((m) => SETTINGS_CALLS[m] === "press");
     const code = Object.keys(TREE_CALLS).filter((m) => TREE_CALLS[m]!.disposition !== "read");
     expect(moss.length + code.length).toBeGreaterThan(40);
-    expect([unknown(moss), unknown(code), unknown(named("apps/moss/src/main/engine.ts"))]).toEqual([[], [], []]);
+    expect([unnamed(moss), unnamed(code), unknown(named("apps/moss/src/main/engine.ts"))]).toEqual([[], [], []]);
+  });
+
+  test("each control the shared Settings page draws, by its callback or the value it writes, has one", () => {
+    const props = /export interface SettingsModalProps \{([\s\S]*?)\n\}/.exec(read("plugins/moss/plugins/settings/client/types.ts"))![1]!;
+    const callbacks = [...props.matchAll(/^ {2}(on[A-Z]\w*)\??:/gm)].map((m) => m[1]!).filter((m) => m !== "onChange");
+    expect(callbacks.sort()).toEqual(Object.keys(PAGE).sort());
+    const written = new Set([...read("plugins/moss/plugins/settings/client/SettingsModal.tsx").matchAll(/onChange\("([\w.]+)"/g)].map((m) => m[1]!));
+    expect([...written].sort()).toEqual(Object.keys(VALUES).sort());
+    const look = /const SETTINGS_PATCH.* = \{\n([\s\S]*?)\n\};/.exec(read("apps/desktop/src/main/ui/tree-calls.ts"))![1]!;
+    expect([...look.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]!).sort()).toEqual(Object.keys(LOOK).sort());
+    // Each is a setting the list holds (places.test.ts runs the tool over the list) or the window's own.
+    const ids = [...Object.values(VALUES), ...Object.values(LOOK), ...Object.values(PAGE).flatMap((r) => ("setting" in r ? [r.setting] : []))];
+    expect(ids.filter((id) => !id.startsWith("window.") && PLACES[id] === undefined)).toEqual([]);
   });
 
   test("each change the phones' Settings make has one too", () => {
@@ -132,7 +167,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
   });
 
   test("every way named is there, and every by-hand line says where and why", () => {
-    for (const [call, r] of Object.entries(CALLS)) {
+    for (const [call, r] of [...Object.entries(CALLS), ...Object.entries(PAGE)]) {
       if ("action" in r) expect([call, r.action in SETTINGS_ACTIONS]).toEqual([call, true]);
       if ("not" in r) expect(r.not).toMatch(/^[A-Z].{8,}\.$/);
     }

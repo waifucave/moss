@@ -2073,6 +2073,8 @@ function makePair(): Pair {
     if (type === "settings_changed" && program === "code") {
       const change = SettingsChangedEvent.safeParse(params);
       if (change.success) refreshSettingsPart();
+      // What the Plugins page shows and no plugin event tells it of (an index, a pin, a picked folder): it hears the plugins' own events itself.
+      if (change.success && change.data.ids.includes("neighbours")) refreshSettingsPart("moss/plugin-index");
     }
     // What Settings shows beside the list: the plugins, their tools' values and the look.
     if (program === "code" && (type === "plugin_changed" || type === "plugin_removed" || type === "tool_settings_changed" || type === "ui_settings_changed")) refreshSettingsPart();
@@ -2266,9 +2268,9 @@ async function hostStopEverything(): Promise<void> {
   log(`host: stop everything: ${outcome}`);
 }
 
-// The app hears settings_changed. Send only a refresh signal to its own Settings and Plugins parts, never the event or values.
-function refreshSettingsPart(): void {
-  for (const pluginId of [SETTINGS_PART, "moss/plugin-index"]) runtime.pluginMessage(pluginId, { type: "api-event", pluginId, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
+// The app hears settings_changed. Send only a refresh signal to its own Settings part, never the event or values.
+function refreshSettingsPart(pluginId: string = SETTINGS_PART): void {
+  runtime.pluginMessage(pluginId, { type: "api-event", pluginId, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
 }
 
 /** The hello's mount, once the registry is in: the parts this process runs follow it; the host then says it is up. A
