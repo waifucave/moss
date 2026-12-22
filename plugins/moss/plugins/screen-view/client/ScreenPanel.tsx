@@ -4,7 +4,7 @@
 // on a slow relay, which the panel says); the pointer, wheel, keys and typed text go to the computer as the person's own input in the display's
 // points. What is held is let go when the focus leaves or the panel is hidden, and the session ends on both computers when the panel goes away.
 import { usePluginApi, useCore } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { readDisplays, startSession, type SessionHooks, type SessionView } from "./session";
@@ -230,7 +230,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
                 if (!composing.current && ie.inputType === "insertText" && typeof ie.data === "string") viewer?.text(ie.data);
                 if (!composing.current) e.currentTarget.value = "";
               }}
-              onPaste={(e) => e.preventDefault()}
+              onPaste={(e) => { e.preventDefault(); void viewer?.paste(pastedOf(e.clipboardData)); }}
             />
           </div>
           <div className="cl-screen__bar" data-screen-bar>

@@ -3,7 +3,7 @@
 // Both the MOSS Code plugin and MOSS's window use this one reader and writer.
 // It imports the protocol's TYPES only: MOSS's window bundles this, and the protocol's root pulls in every schema. The few constants it needs
 // are written here, and a test holds each to the protocol's own.
-import type { ScreenControlEvent, ScreenControlMark, ScreenControlStats, ScreenInput, ScreenLimit, ScreenViewerNote } from "@waifucave/moss-protocol";
+import type { ScreenControlEvent, ScreenControlMark, ScreenControlStats, ScreenInput, ScreenLimit, ScreenViewerClip, ScreenViewerNote } from "@waifucave/moss-protocol";
 
 export const FRAME_VERSION = 1;
 export const FRAME_HEADER_BYTES = 16;
@@ -32,7 +32,7 @@ export type ScreenFrame =
   | { kind: "ended"; ended: Ended }
   | { kind: "event"; event: ScreenControlEvent }
   /** The computer's one plain line for the person (`ScreenControlNotice`): control needs Accessibility there. */
-  | { kind: "notice"; text: string }
+  | { kind: "notice"; text: string; brief?: true }
   /** How the session runs, once a second (`ScreenControlStats`), and the answer to a mark (`ScreenControlMark`). */
   | { kind: "stats"; stats: ScreenControlStats }
   | { kind: "mark"; mark: ScreenControlMark };
@@ -82,12 +82,12 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
   }
   if (kind === FRAME_KIND.event) {
     const body = json(payload) as Record<string, unknown> | undefined;
-    if (body !== undefined && body !== null && body.ev === "notice") return typeof body.text === "string" && body.text.length > 0 ? { kind: "notice", text: body.text.slice(0, NOTICE_MAX) } : undefined;
+    if (body !== undefined && body !== null && body.ev === "notice") return typeof body.text === "string" && body.text.length > 0 ? { kind: "notice", text: body.text.slice(0, NOTICE_MAX), ...(body.brief === true ? { brief: true as const } : {}) } : undefined;
     if (body !== undefined && body !== null && body.ev === "stats") {
       const path = PATHS.find((p) => p === body.path);
       const limit = LIMITS.find((l) => l === body.limit);
       return path !== undefined && num(body.fps) && num(body.kbps) && num(body.maxKbps)
-        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}) } }
+        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}), ...(body.clip === true ? { clip: true as const } : {}) } }
         : undefined;
     }
     if (body !== undefined && body !== null && body.ev === "mark") return num(body.id) && num(body.at) ? { kind: "mark", mark: { ev: "mark", id: body.id, at: body.at } } : undefined;
@@ -138,7 +138,7 @@ export function encodeAck(timestamp: bigint, needKeyframe = false): Uint8Array {
 }
 
 /** One input as the uplink's kind 6 frame (timestamp 0), its payload one JSON `ScreenInput` (or the viewer's own `ScreenViewerNote`). */
-export function encodeInput(input: ScreenInput | ScreenViewerNote): Uint8Array {
+export function encodeInput(input: ScreenInput | ScreenViewerNote | ScreenViewerClip): Uint8Array {
   const payload = utf8.encode(JSON.stringify(input));
   const out = header(FRAME_KIND.input, 0, 0n, payload.byteLength);
   out.set(payload, FRAME_HEADER_BYTES);

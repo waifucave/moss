@@ -51,7 +51,7 @@ final class Helper: @unchecked Sendable {
         // `responsible`: whether this process is its own TCC-responsible process, which is what makes the grants it holds its own
         // (the engine starts it through the spawn trampoline, which disclaims the engine's responsibility). The engine takes
         // a `ready` with this field to be a helper that answers `permissions` and `ask`.
-        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn()])
+        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn(), "clipboard": true])
         startCursorTimer()
         Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 65536)
@@ -119,6 +119,15 @@ final class Helper: @unchecked Sendable {
                 if let a = a { apply(a) }
                 pump()
             }
+        case "clipboard":
+            // Here and not on another queue: the paste keys are the next input.
+            guard let d = (m["data"] as? String).flatMap({ Data(base64Encoded: $0) }), let c = Clipboard.content(type: m["type"] as? String, data: d), clipboard.write(c) else {
+                send(event: ["ev": "error", "message": "nothing to put on the clipboard"])
+                return
+            }
+        case "clipboardRead":
+            // macOS may ask the person first, and the call waits for the answer.
+            DispatchQueue.global(qos: .userInitiated).async { [self] in send(event: Clipboard.event(clipboard.read())) }
         case "input":
             if let err = injector.handle(m) { send(event: ["ev": "error", "message": err]) }
         case "stats":
@@ -521,6 +530,16 @@ final class Helper: @unchecked Sendable {
         send(event: e)
     }
 
+    private let clipboard = Clipboard()
+    private var ticks = 0
+
+    /// Whether a stream runs. Without one the clipboard's changes are nobody's here.
+    private func watched() -> Bool {
+        lock.lock(); let on = running; lock.unlock()
+        if !on { clipboard.look() }
+        return on
+    }
+
     private func startCursorTimer() {
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(deadline: .now(), repeating: .milliseconds(33), leeway: .milliseconds(5))
@@ -533,6 +552,8 @@ final class Helper: @unchecked Sendable {
                     self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.png).base64EncodedString(),
                                       "hotspot": ["x": s.hotspotX, "y": s.hotspotY]])
                 }
+                self.ticks += 1
+                if self.ticks % 5 == 0, self.watched(), self.clipboard.changed() { self.send(event: ["ev": "clipboardChanged"]) }
                 if let m = r.move { self.send(event: ["ev": "cursor", "x": m.x, "y": m.y, "shapeId": m.shapeId]) }
             }
         }

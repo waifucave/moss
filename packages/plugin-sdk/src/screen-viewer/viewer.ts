@@ -12,6 +12,7 @@
 //   * Input. Pointer points are the display's own; keys are the computer's virtual key codes; what is held (buttons, keys) is released
 //     when the view is hidden, loses the focus or closes.
 import type { ScreenControlStats, ScreenInput } from "@waifucave/moss-protocol";
+import { clipLines, pasteProblem, type Pasted } from "./clip";
 import { encodeAck, encodeInput, FrameReader, TEXT_MAX, type Config, type Ended, type ScreenFrame } from "./frames";
 import type { ViewerNumbers } from "./numbers";
 import { keyCodeFor, modifierFlags, type ScreenOs } from "./keys";
@@ -73,6 +74,8 @@ export interface ViewerOptions {
   stills?: boolean;
   /** The kind of computer watched (`os` on its display list). A Windows or Linux one gets the viewer's ⌘ as its Ctrl; a missing one is a Mac. */
   os?: ScreenOs;
+  /** The person sits at a Mac, whose paste is ⌘V and not Ctrl+V. */
+  onMac?: boolean;
   /** Writes bytes on the uplink: whole frames, in order, one call at a time. */
   send(bytes: Uint8Array): Promise<void> | void;
   /** Ends the session (`screen.remote.stop`), once, when the view goes away. */
@@ -102,6 +105,10 @@ const DELAYS_KEPT = 7;
 const REPORT_FIRST_S = 5;
 const REPORT_EVERY_S = 30;
 const LAST_REPORT_MS = 250;
+/** How long the paste keys wait for the page to bring what is pasted; without it they go alone. */
+const PASTE_WAIT_MS = 500;
+/** How long a line about what the person just did stays. */
+const NOTICE_BRIEF_MS = 6000;
 /** The most bytes of frames sent together (a door's own piece is 32 KiB). */
 const SEND_MAX = 32 * 1024;
 const BUTTONS = ["left", "middle", "right"] as const;
@@ -141,6 +148,12 @@ export class ScreenViewer {
   // input
   readonly #buttons = new Map<Button, { x: number; y: number }>();
   readonly #keys = new Map<string, number>();
+  /** The computer takes a paste and sends what is copied there. */
+  #clips = false;
+  #clipId = 0;
+  /** A paste the person just pressed, whose content the page is about to bring. */
+  #pasting: ReturnType<typeof setTimeout> | undefined;
+  #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   #lastMoveSent = -Infinity;
   #moveTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingMove: { x: number; y: number } | undefined;
@@ -201,7 +214,7 @@ export class ScreenViewer {
       if (f.kind === "config") this.#configure(f.config);
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
-      else if (f.kind === "notice") this.#set({ notice: f.text });
+      else if (f.kind === "notice") this.#notice(f.text, f.brief === true);
       else if (f.kind === "stats") this.#told(f.stats);
       else if (f.kind === "mark") { if (this.#mark?.id === f.mark.id) this.#mark.at = f.mark.at; }
       else this.#end(f.ended);
@@ -210,8 +223,17 @@ export class ScreenViewer {
 
   #told(stats: ScreenControlStats): void {
     this.#stats = stats;
+    if (stats.clip === true && !this.#clips) this.#write(encodeInput({ kind: "clips" }));
+    this.#clips = stats.clip === true;
     const session = stats.otherUser === true ? "otherUser" : stats.locked === true ? "locked" : undefined;
     if (session !== this.#state.session) this.#set({ session });
+  }
+
+  /** A line for the person; one about what he just did goes by itself. */
+  #notice(notice: string, brief: boolean): void {
+    clearTimeout(this.#noticeTimer);
+    this.#noticeTimer = brief ? setTimeout(() => this.#set({ notice: undefined }), NOTICE_BRIEF_MS) : undefined;
+    this.#set({ notice });
   }
 
   /** The downlink finished or broke without an `ended` frame. */
@@ -533,6 +555,8 @@ export class ScreenViewer {
     const reported = this.#report();
     this.#stopNumbers();
     this.#closed = true;
+    clearTimeout(this.#noticeTimer);
+    clearTimeout(this.#pasting);
     this.#generation++;
     if (this.#moveTimer !== undefined) clearTimeout(this.#moveTimer);
     this.#moveTimer = undefined;
@@ -638,6 +662,12 @@ export class ScreenViewer {
   keyDown(code: string, mods: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
     const vk = keyCodeFor(code, this.#o.os);
     if (vk === undefined) return false;
+    // The paste keys go only after what is pasted: the page's own paste event brings it (`paste`), so the page must see the keys.
+    if (this.#clips && code === "KeyV" && !mods.shiftKey && !mods.altKey && (this.#onMac() ? mods.metaKey && !mods.ctrlKey : mods.ctrlKey && !mods.metaKey)) {
+      clearTimeout(this.#pasting);
+      this.#pasting = setTimeout(() => this.#pasteKeys(), PASTE_WAIT_MS);
+      return false;
+    }
     const flags = modifierFlags(mods, this.#o.os);
     const chord = mods.metaKey && !code.startsWith("Meta");
     if (!chord) this.#keys.set(code, vk);
@@ -654,6 +684,36 @@ export class ScreenViewer {
     const flags = modifierFlags(mods, this.#o.os);
     this.#input({ kind: "keyUp", code: vk, ...(flags !== undefined ? { flags } : {}) });
     return true;
+  }
+
+  #onMac(): boolean {
+    return this.#o.onMac ?? (typeof navigator !== "undefined" && navigator.platform.startsWith("Mac"));
+  }
+
+  /** The page's paste event: its content goes to the computer's clipboard, then the paste keys. */
+  async paste(pasted: Pasted): Promise<void> {
+    clearTimeout(this.#pasting);
+    this.#pasting = undefined;
+    if (this.#closed || this.#hidden || !this.#clips) return;
+    if (pasted === undefined) return this.#pasteKeys();
+    if ("files" in pasted) return this.#notice("Files aren't pasted between the two screens.", true);
+    const type = "text" in pasted ? "text" as const : "png" as const;
+    const bytes = "text" in pasted ? new TextEncoder().encode(pasted.text) : new Uint8Array(await pasted.picture.arrayBuffer());
+    const problem = pasteProblem(type, bytes.byteLength, this.#state.relayed);
+    if (problem !== undefined) return this.#notice(problem, true);
+    if (this.#closed || this.#hidden) return;
+    this.#clipId = (this.#clipId + 1) % 2 ** 31;
+    for (const line of clipLines(this.#clipId, type, bytes)) this.#write(encodeInput(line));
+    this.#pasteKeys();
+  }
+
+  /** ⌘V on a Mac, Ctrl+V on another computer, whichever the person's own keys are. */
+  #pasteKeys(): void {
+    this.#pasting = undefined;
+    const mods = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true };
+    const code = keyCodeFor("KeyV", this.#o.os), flags = modifierFlags(mods, this.#o.os);
+    if (code === undefined) return;
+    for (const kind of ["keyDown", "keyUp"] as const) this.#input({ kind, code, ...(flags !== undefined ? { flags } : {}) });
   }
 
   /** Text that came without keys (an input method's commit, dictation, an emoji picker): a key press already types its own character. */

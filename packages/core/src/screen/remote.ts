@@ -12,12 +12,13 @@
 // dropped until the next keyframe (B is told with an ack, bit 0, and the dropped frames are acknowledged so B's window
 // moves). When A's link to B goes down, the app's view hears a failed `ended` frame.
 import { z } from "zod";
-import { ScreenAway, ScreenControlEvent, ScreenControlMark, ScreenControlNotice, ScreenControlStats, ScreenInput, ScreenViewerNote, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
+import { ScreenAway, ScreenControlClip, ScreenControlEvent, ScreenControlMark, ScreenControlNotice, ScreenControlStats, ScreenInput, ScreenViewerClip, ScreenViewerNote, ScreenDisplay, ScreenOs, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_REMOTE_ATTACH_MS, SCREEN_CONTROL_LABEL, SCREEN_STREAM_LABEL, SCREEN_CONTROL_LINE_MAX } from "@waifucave/moss-protocol";
 import { randomBytes } from "node:crypto";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { encodeStreamFrame, STREAM_FRAME_VERSION, STREAM_HEADER_BYTES, STREAM_MAX_PAYLOAD } from "../browser/stream";
 import { encodeScreenAck } from "./ack";
+import { ClipReader, clipBytes, type Clip } from "./clip";
 import { LineReader } from "./host";
 import { reportWords } from "./report";
 import { FRAME_KIND, peekFrame } from "./wire";
@@ -77,6 +78,8 @@ export interface ScreenRemoteOptions {
   transport: Pick<LinkTransport, "connect" | "onStream" | "watch">;
   /** The device of a computer by its name (the person's own list), or undefined. */
   deviceOf(computer: string): string | undefined;
+  /** Puts what the person copied on B on this computer's clipboard; without it B is not told that this viewer takes any. */
+  copy?: (clip: Clip) => Promise<void>;
   now?: () => number;
   newId?: () => string;
   log?(line: string): void;
@@ -114,6 +117,7 @@ interface Session {
   offs: Unsubscribe[];
   done: boolean;
   lines: LineReader;
+  clip: ClipReader;
   uplink: FrameSplitter;
   /** B's bytes cut into frames. */
   split: FrameSplitter;
@@ -214,7 +218,7 @@ export class ScreenRemote {
     const id = this.newId();
     const s: Session = {
       id, owner, viewer: randomBytes(16).toString("base64url"), viewerPlugin: a.viewerPlugin, computer: a.computer, device, remote, display: answer.data.display, video, control, port: undefined, held: [], heldBytes: 0, config: undefined, backlog: 0, needKey: false, asked: false,
-      attachTimer: undefined, offs: [], done: false, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), uplink: new FrameSplitter(UPLINK_PAYLOAD_MAX), split: new FrameSplitter(),
+      attachTimer: undefined, offs: [], done: false, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), clip: new ClipReader(), uplink: new FrameSplitter(UPLINK_PAYLOAD_MAX), split: new FrameSplitter(),
     };
     this.sessions.set(id, s);
     s.offs.push(video.onData((bytes) => this.onVideoData(s, bytes)));
@@ -472,6 +476,15 @@ export class ScreenRemote {
         continue;
       }
       // The cursor and its shapes, and the computer's one plain line for the person (`ScreenControlNotice`: control needs Accessibility there).
+      const part = ScreenControlClip.safeParse(value);
+      if (part.success) {
+        const clip = s.clip.push(part.data);
+        if (clip !== undefined && s.port !== undefined && this.o.copy !== undefined) {
+          this.o.log?.(`remote screen ${s.id} of ${s.computer}: ${clip.type === "png" ? "a picture" : "text"} copied there, ${clipBytes(clip.data)} bytes`);
+          this.o.copy(clip).catch(() => this.toApp(s, encodeJsonFrame(SCREEN_FRAME_EVENT, { ev: "notice", text: "What you copied there couldn't be put on this environment's clipboard.", brief: true })));
+        }
+        continue;
+      }
       const ev = ScreenControlEvent.safeParse(value);
       const body = ev.success ? ev.data : aboutSession(value);
       if (body === undefined) continue;
@@ -511,8 +524,9 @@ export class ScreenRemote {
         }
         const input = ScreenInput.safeParse(value);
         const note = input.success ? undefined : ScreenViewerNote.safeParse(value);
-        const line = input.success ? input.data : note?.success ? note.data : undefined;
-        if (line === undefined) continue;
+        const clip = input.success || note?.success ? undefined : ScreenViewerClip.safeParse(value);
+        const line = input.success ? input.data : note?.success ? note.data : clip?.success ? clip.data : undefined;
+        if (line === undefined || (line.kind === "clips" && this.o.copy === undefined)) continue;
         if (line.kind === "report") this.o.log?.(`remote screen ${s.id} of ${s.computer}: ${reportWords(line)}`);
         if (s.control === undefined) continue;
         s.control.write(utf8.encode(`${JSON.stringify(line)}\n`)).catch(() => undefined);

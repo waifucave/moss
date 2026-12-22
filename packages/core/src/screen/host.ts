@@ -18,12 +18,13 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
-  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
+  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
   type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
+import { type Clip, ClipReader, clipBytes, clipParts, clipProblem } from "./clip";
 import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
@@ -169,6 +170,10 @@ interface Control {
   buttons: Map<string, { x: number; y: number }>;
   keys: Map<number, string[] | undefined>;
   ignored: number;
+  /** When this viewer last pressed something, whether it takes what is copied here, and what of a paste has come. */
+  pressedAt: number;
+  clips: boolean;
+  clip: ClipReader;
   /** The one line that says control needs Accessibility has been written to this stream. */
   noticed: boolean;
   /** The helper's own notices written to this stream, by text, and when: the same text is not written again within `NOTICE_REPEAT_MS`. */
@@ -302,6 +307,11 @@ const SLOW_SAID_MS = 5000;
 export const GRANTS_REREAD_MS = 2000;
 /** An answer about the grants kept for a caller that doesn't need the state of this moment (the settings list, read again and again). */
 export const GRANTS_KEPT_MS = 5 * 60_000;
+/** A clipboard that changes this soon after a viewer's press is taken for what the person copied by it. */
+const COPIED_WITHIN_MS = 3_000;
+
+/** What waits its turn to the helper: an input, or something pasted, which must be on the clipboard before the paste keys come. */
+type HeldInput = ScreenInput | { kind: "clip"; clip: Clip };
 const HELD_INPUT_MAX = 64;
 /** The person is at work while their last input is no older than this. */
 const INPUT_RECENT_MS = 10_000;
@@ -334,7 +344,10 @@ export class ScreenHost {
   /** When the grants were last read, and (while a re-read for input is in flight) the input that waits for it, in order. */
   private grantsReadAt = Number.NEGATIVE_INFINITY;
   private inputAt = Number.NEGATIVE_INFINITY;
-  private inputAwaitingGrants: { v: Viewer; c: Control; input: ScreenInput }[] | undefined;
+  private inputAwaitingGrants: { v: Viewer; c: Control; input: HeldInput }[] | undefined;
+  /** Whom the clipboard is being read for. */
+  private clipFor: { v: Viewer; c: Control } | undefined;
+  private clipId = 0;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -585,7 +598,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(),
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), pressedAt: Number.NEGATIVE_INFINITY, clips: false, clip: new ClipReader(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -947,6 +960,33 @@ export class ScreenHost {
         for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
         return;
       }
+      case "clipboardChanged": {
+        // Read only for the viewer whose own press just now may have copied: nobody's copy at this computer goes anywhere.
+        let of: { v: Viewer; c: Control } | undefined;
+        for (const v of this.capture?.viewers ?? []) {
+          const c = v.control;
+          if (c?.clips === true && this.now() - c.pressedAt <= COPIED_WITHIN_MS && (of === undefined || c.pressedAt > of.c.pressedAt)) of = { v, c };
+        }
+        this.clipFor = of;
+        if (of !== undefined) this.helper?.send({ op: "clipboardRead" });
+        return;
+      }
+      case "clipboard": {
+        const of = this.clipFor;
+        this.clipFor = undefined;
+        if (of === undefined || of.v.control !== of.c) return;
+        if (typeof ev.data !== "string" || (ev.type !== "text" && ev.type !== "png")) {
+          const why = ev.none === "files" ? "Files aren't copied between the two screens." : ev.none === "denied" ? "macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." : ev.none === "large" ? clipProblem("text", Number.MAX_SAFE_INTEGER, false) : undefined;
+          if (why !== undefined) this.writeLine(of.c, JSON.stringify({ ev: "notice", text: why, brief: true } satisfies ScreenControlNotice));
+          return;
+        }
+        const clip: Clip = { type: ev.type, data: ev.data };
+        const problem = clipProblem(clip.type, clipBytes(clip.data), of.v.relayed);
+        if (problem !== undefined) { this.writeLine(of.c, JSON.stringify({ ev: "notice", text: problem, brief: true } satisfies ScreenControlNotice)); return; }
+        this.opts.log?.(`watch ${of.v.id}: ${clip.type === "png" ? "a picture" : "text"} copied here, ${clipBytes(clip.data)} bytes`);
+        void this.sendClip(of.c, clip);
+        return;
+      }
       case "restoreToken": {
         // A Wayland desktop kept the person's choice: the token is kept for the next start (never logged, never sent to a viewer).
         const store = (this.opts.helper as ScreenHelperStart).restoreToken;
@@ -966,6 +1006,14 @@ export class ScreenHost {
         return;
       default:
         return;
+    }
+  }
+
+  /** One line at a time, so what else the control stream carries goes between them. */
+  private async sendClip(c: Control, clip: Clip): Promise<void> {
+    this.clipId = (this.clipId + 1) % 2 ** 31;
+    for (const part of clipParts(this.clipId, clip)) {
+      try { await c.stream.write(utf8.encode(`${JSON.stringify({ ev: "clip", ...part } satisfies ScreenControlClip)}\n`)); } catch { return; }
     }
   }
 
@@ -1236,7 +1284,7 @@ export class ScreenHost {
       v.counted = { at: now, sent: v.sent };
       if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
       const limit = this.limitOf(cap, v, second);
-      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(this.helper?.knowsClipboard === true && this.grants?.accessibility !== false ? { clip: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
     }
   }
 
@@ -1263,6 +1311,7 @@ export class ScreenHost {
       this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${this.kbpsOf(this.capture, v)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered + (this.capture?.pace?.lowered ?? 0)} times lowered${this.capture?.changed === undefined ? "" : `, the screen gave ${this.capture.changed} a second`}${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
       return;
     }
+    if (note.kind === "clips") { c.clips = true; return; }
     const clock = this.capture?.clockUs;
     if (clock === undefined) return;
     this.writeLine(c, JSON.stringify({ ev: "mark", id: note.id, at: Math.max(0, Math.round(this.now() * 1000 - clock)) } satisfies ScreenControlMark));
@@ -1337,8 +1386,12 @@ export class ScreenHost {
       const input = ScreenInput.safeParse(value);
       if (!input.success) {
         const note = ScreenViewerNote.safeParse(value);
-        if (note.success) this.onNote(v, c, note.data);
-        else c.ignored++;
+        if (note.success) { this.onNote(v, c, note.data); continue; }
+        const part = ScreenViewerClip.safeParse(value);
+        if (!part.success) { c.ignored++; continue; }
+        const clip = c.clip.push(part.data);
+        // In its place among the inputs: the paste keys come right after it.
+        if (clip !== undefined && this.helper?.knowsClipboard === true) this.forwardInput(v, c, { kind: "clip", clip });
         continue;
       }
       this.forwardInput(v, c, input.data);
@@ -1368,7 +1421,7 @@ export class ScreenHost {
   }
 
   /** One input to the helper: display points become global points by adding the display's origin; a point off the display is brought to its edge. */
-  private forwardInput(v: Viewer, c: Control, input: ScreenInput): void {
+  private forwardInput(v: Viewer, c: Control, input: HeldInput): void {
     const cap = this.capture;
     const helper = this.helper;
     if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c) return;
@@ -1377,6 +1430,7 @@ export class ScreenHost {
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once
     // with one plain line, and dropped.
     this.inputAt = this.now();
+    if (input.kind !== "move" && input.kind !== "clip") c.pressedAt = this.inputAt;
     if (this.grants !== undefined) {
       if (this.inputAwaitingGrants !== undefined) {
         // Full: a move is the one input that may go (a later move says where the pointer is); anything else takes the oldest move's place,
@@ -1436,6 +1490,10 @@ export class ScreenHost {
         return;
       case "text":
         helper.send({ op: "input", kind: "text", text: input.text });
+        return;
+      case "clip":
+        this.opts.log?.(`watch ${v.id}: ${input.clip.type === "png" ? "a picture" : "text"} pasted here, ${clipBytes(input.clip.data)} bytes`);
+        helper.send({ op: "clipboard", type: input.clip.type, data: input.clip.data });
         return;
     }
   }

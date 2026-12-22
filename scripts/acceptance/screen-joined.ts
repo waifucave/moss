@@ -203,6 +203,7 @@ function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; 
 }
 const numbersOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-numbers]")?.innerText.replace(/\\n+/g, " | ") ?? "(none)"`));
 
+const noticeText = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-notice]")?.innerText ?? "(no line)"`));
 const noticeOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-relay-notice]")?.innerText ?? "(no notice)"`));
 
 async function main(): Promise<void> {
@@ -305,6 +306,19 @@ async function main(): Promise<void> {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, page);
     check("a_key_reached_the_card", await until("the key at the card", 5_000, () => cardCount("keys") > 0).catch(() => false));
+    // Copy and paste, both ways. The two environments are one Mac here and so have one clipboard (the runner's): each way is told by what is on it and by both logs.
+    if (process.env.GITHUB_ACTIONS === "true") {
+      const clipboard = (): string => spawnSync("/usr/bin/pbpaste", [], { encoding: "utf8", env: { ...process.env, LANG: "en_US.UTF-8" } }).stdout;
+      const pasted = `pasted from the panel, žlutý 🐎 ${Date.now()}`;
+      await cdp.evaluate(page, `(() => { const d = new DataTransfer(); d.setData("text/plain", ${J(pasted)}); document.querySelector("[data-screen-keys]").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+      check("a_paste_is_on_the_clipboard_there", await until("the paste", 8_000, () => clipboard() === pasted).catch(() => false), clipboard().slice(0, 80));
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "b", code: "KeyB", windowsVirtualKeyCode: 66 }, page);
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "b", code: "KeyB", windowsVirtualKeyCode: 66 }, page);
+      spawnSync("/usr/bin/pbcopy", [], { input: "copied there ".repeat(4_000), env: { ...process.env, LANG: "en_US.UTF-8" } });
+      check("a_copy_there_comes_here", await until("the copy", 15_000, () => /text copied here, 52000 bytes/.test(logOf("Beta")) && /text copied there, 52000 bytes/.test(logOf("Alpha"))).catch(() => false), await noticeText(page));
+      await sleep(1_500);
+      check("and_is_on_the_clipboard_here", clipboard() === "copied there ".repeat(4_000));
+    }
     await sleep(1_500);
     const said = await numbersOf(page);
     row("control_panel_says", said);

@@ -2,13 +2,14 @@
 // in-memory link network (A: `ScreenRemote`; B: the real `ScreenHost` behind `peer.call`, with a fake helper) and a fake app
 // view on A's end. No process, no screen, no network.
 import { afterEach, describe, expect, test } from "bun:test";
-import { SCREEN_FRAME_INPUT, SCREEN_REMOTE_METHODS } from "@waifucave/moss-protocol";
+import { ScreenControlClip, SCREEN_FRAME_INPUT, SCREEN_REMOTE_METHODS } from "@waifucave/moss-protocol";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import { encodeStreamFrame } from "../../src/browser/stream";
 import type { MossConn } from "../../src/ipc/moss";
 import { peerCall } from "../../src/links/peer-call";
 import { mountScreen, type MountedScreen } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
+import { ClipReader, clipBytes, clipParts, clipProblem, type Clip } from "../../src/screen/clip";
 import { encodeJsonFrame, FrameSplitter, ScreenRemote } from "../../src/screen/remote";
 import { screenRemoteHandlers } from "../../src/screen/remote-methods";
 import { AppDuplex, FakeHelper, configFrame, flush, frameBytes, until } from "./fakes";
@@ -20,11 +21,12 @@ afterEach(() => {
 
 const conn = (connId: number): MossConn => ({ connId, role: "app", caller: { kind: "user", client: "app" }, features: [], clientName: "test", areas: new Set(), send() {}, notify() {}, follows: new Map() }) as unknown as MossConn;
 
-function setup(o: { attachMs?: number; backlogMax?: number } = {}) {
+function setup(o: { attachMs?: number; backlogMax?: number; clipboard?: boolean; copy?: (c: Clip) => Promise<void> } = {}) {
   const net = new FakeLinkNetwork();
   const aT = net.endpoint("A");
   const bT = net.endpoint("B");
   const helper = new FakeHelper();
+  helper.clipboard = o.clipboard === true;
   const b: MountedScreen = mountScreen({
     transport: bT, helper: { spawn: helper.spawn }, tuning: { idleMs: 25 },
     helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 },
@@ -41,7 +43,7 @@ function setup(o: { attachMs?: number; backlogMax?: number } = {}) {
   }, params, from));
   const a = new ScreenRemote({
     transport: aT, deviceOf: (name) => (name === "Studio" ? "B" : undefined), streamWaitMs: 300,
-    ...(o.attachMs !== undefined ? { attachMs: o.attachMs } : {}), ...(o.backlogMax !== undefined ? { backlogMax: o.backlogMax } : {}),
+    ...(o.copy !== undefined ? { copy: o.copy } : {}), ...(o.attachMs !== undefined ? { attachMs: o.attachMs } : {}), ...(o.backlogMax !== undefined ? { backlogMax: o.backlogMax } : {}),
     newId: (() => { let n = 0; return () => `sr_${++n}`; })(),
   });
   stops.push(() => { a.close(); b.close(); });
@@ -331,5 +333,118 @@ describe("the frame format's two ends", () => {
     const big = new Uint8Array(16);
     new DataView(big.buffer).setUint32(12, 70_000);
     expect(() => new FrameSplitter(64 * 1024).push(big)).toThrow();
+  });
+});
+
+describe("copy and paste while the person controls the other environment", () => {
+  const b64 = (t: string | Uint8Array): string => Buffer.from(t).toString("base64");
+  const paste = (app: AppDuplex, clip: Clip, id = 1): void => { for (const p of clipParts(id, clip)) app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clip", ...p })); };
+  const settle = async (n = 6): Promise<void> => { for (let i = 0; i < n; i++) await flush(); };
+  const V = { kind: "keyDown", code: 9, flags: ["command"] } as const;
+
+  test("what is pasted is on B's clipboard before the paste keys are pressed there", async () => {
+    const s = setup({ clipboard: true });
+    const { app } = await watched(s);
+    await settle();
+    paste(app, { type: "text", data: b64("žlutý 🐎") });
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, V));
+    await settle();
+    expect(s.helper.received.filter((o) => o.op === "clipboard" || o.op === "input")).toEqual([{ op: "clipboard", type: "text", data: b64("žlutý 🐎") }, { op: "input", ...V }]);
+  });
+
+  test("a paste of a megabyte arrives whole and the control stream goes on", async () => {
+    const s = setup({ clipboard: true });
+    const { app } = await watched(s);
+    await settle();
+    const data = b64(new Uint8Array(1024 * 1024).map((_, i) => i % 251));
+    paste(app, { type: "png", data });
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "text", text: "after" }));
+    await until(() => s.helper.ops("input").length > 0);
+    expect(s.helper.ops("clipboard")).toEqual([{ op: "clipboard", type: "png", data }]);
+  });
+
+  test("what the person copies there by his own press comes to his clipboard, once", async () => {
+    const copied: Clip[] = [];
+    const s = setup({ clipboard: true, copy: async (c) => { copied.push(c); } });
+    const { app } = await watched(s);
+    await settle();
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clips" }), encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyDown", code: 8, flags: ["command"] }));
+    await settle();
+    s.helper.event({ ev: "clipboardChanged" });
+    await settle();
+    expect(s.helper.ops("clipboardRead")).toHaveLength(1);
+    const data = b64("x".repeat(100_000));
+    s.helper.event({ ev: "clipboard", type: "text", data });
+    await until(() => copied.length > 0);
+    expect(copied).toEqual([{ type: "text", data }]);
+    expect(app.events()).toEqual([]);
+  });
+
+  test("a copy made at B itself, or while the person only watches, is not even read", async () => {
+    const s = setup({ clipboard: true, copy: async () => { throw new Error("must not"); } });
+    const { app } = await watched(s);
+    await settle();
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clips" }), encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "move", x: 1, y: 1 }));
+    await settle();
+    s.helper.event({ ev: "clipboardChanged" });
+    await settle();
+    expect(s.helper.ops("clipboardRead")).toEqual([]);
+  });
+
+  test("a viewer whose engine can't put it on a clipboard is sent nothing, and a helper without a clipboard is never asked", async () => {
+    const none = setup({ clipboard: true });
+    const { app } = await watched(none);
+    await settle();
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clips" }), encodeJsonFrame(SCREEN_FRAME_INPUT, V));
+    await settle();
+    none.helper.event({ ev: "clipboardChanged" });
+    await settle();
+    expect(none.helper.ops("clipboardRead")).toEqual([]);
+    const old = setup();
+    const w = await watched(old);
+    await settle();
+    paste(w.app, { type: "text", data: b64("hi") });
+    w.app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, V));
+    await settle();
+    expect([old.helper.ops("clipboard"), old.helper.ops("input").length]).toEqual([[], 1]);
+  });
+
+  test("files, and what macOS won't let it read, are said in a line that goes again", async () => {
+    const s = setup({ clipboard: true, copy: async () => undefined });
+    const { app } = await watched(s);
+    await settle();
+    for (const none of ["files", "denied", "empty"]) {
+      app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "clips" }), encodeJsonFrame(SCREEN_FRAME_INPUT, V));
+      await settle();
+      s.helper.event({ ev: "clipboardChanged" });
+      await settle();
+      s.helper.event({ ev: "clipboard", none });
+      await settle();
+    }
+    expect(app.events()).toEqual([
+      { ev: "notice", text: "Files aren't copied between the two screens.", brief: true },
+      { ev: "notice", text: "macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it.", brief: true },
+    ]);
+  });
+});
+
+describe("what may go, and how it is put together", () => {
+  const data = (n: number): string => Buffer.alloc(n, 7).toString("base64");
+  test("through a relay text alone, and a little; straight, eight megabytes", () => {
+    expect([clipProblem("text", 256 * 1024, true), clipProblem("text", 8 * 1024 * 1024, false), clipProblem("png", 1_000_000, false)]).toEqual([undefined, undefined, undefined]);
+    expect(clipProblem("png", 10, true)).toContain("through a relay");
+    expect(clipProblem("text", 256 * 1024 + 1, true)).toContain("256 KB");
+    expect(clipProblem("text", 8 * 1024 * 1024 + 1, false)).toContain("8 MB");
+  });
+  test("parts of another copy drop the one begun; too much is dropped whole; an empty one is whole", () => {
+    const r = new ClipReader();
+    const [a1] = clipParts(1, { type: "text", data: data(50_000) });
+    expect(r.push(a1!)).toBeUndefined();
+    const two = { type: "text", data: data(40_000) } as const;
+    expect(clipParts(2, two).map((p) => r.push(p)).at(-1)).toEqual(two);
+    expect(clipParts(3, { type: "png", data: data(8 * 1024 * 1024 + 30) }).map((p) => r.push(p)).at(-1)).toBeUndefined();
+    expect(clipParts(4, { type: "text", data: "" }).map((p) => r.push(p))).toEqual([{ type: "text", data: "" }]);
+    expect([clipBytes(data(10)), clipBytes(data(11)), clipBytes(data(12))]).toEqual([10, 11, 12]);
+    for (const p of clipParts(5, { type: "png", data: data(100_000) })) expect(ScreenControlClip.safeParse({ ev: "clip", ...p }).success).toBe(true);
   });
 });

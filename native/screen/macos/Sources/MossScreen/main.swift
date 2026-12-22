@@ -6,10 +6,12 @@ import ScreenGuide
 // on stdin and stdout and nothing else. Three arguments start it as something else, each a process that ends by itself:
 //   --grants              prints what macOS gives it now; never a prompt
 //   --ask screen|control  asks macOS for the one permission; only the guide (`moss-guide`) starts it, after the person's own press on Allow…
+//   --copy text|png       puts what comes on its input on this Mac's clipboard
 //   --picture             takes one picture and keeps nothing (the guide's last step)
 switch CommandLine.arguments.dropFirst().first {
 case "--grants": GuideAnswers.grants()
 case "--picture": GuideAnswers.picture()
+case "--copy": Clipboard.copyInput(CommandLine.arguments.dropFirst(2).first)
 case "--ask": GuideAnswers.ask(CommandLine.arguments.dropFirst(2).first)
 default: break
 }

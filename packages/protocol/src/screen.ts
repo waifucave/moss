@@ -71,6 +71,17 @@
 //   runs, the pictures sent, what holds them back), and the pair that measures the delay from an input to its picture: the viewer's
 //   `ScreenViewerNote` `mark` after an input, answered with `ScreenControlMark`. The viewer's `report` goes to both computers' logs.
 //
+// ## Copy and paste
+//
+// While the person controls a computer, what he copies there goes to the computer he sits at, and what he pastes comes from it: text, and pictures as PNG.
+// It goes on the control stream, cut into lines of `SCREEN_CLIP_PART` (`ScreenClipPart`, base64), so a line stays under the limit; one that knows it
+// says so (`clip` in `ScreenControlStats`; the viewer's note `clips`), and an older one skips the lines.
+//   * Pasting: the viewer sends the clip (`ScreenViewerClip`) and then the paste keys; the computer puts it on its own clipboard before it presses them. The
+//     viewer reads its own clipboard only for the person's own paste.
+//   * Copying: when the computer's clipboard changes within a few seconds of an input of this viewer's, and only then, the computer reads it and sends it
+//     (`ScreenControlClip`); the person's own engine puts it on the clipboard there. A device that only watches is never sent any.
+//   * At most `SCREEN_CLIP_MAX` bytes; through a relay text alone, at most `SCREEN_CLIP_RELAY_MAX`. Its content is never written to a log.
+//
 // ## The person's own app watching ANOTHER computer (`screen.remote.*`)
 //
 // The desktop app talks only to its own engine (A). The person at A watches and drives computer B's screen through it:
@@ -117,6 +128,10 @@ export const SCREEN_WINDOW_MAX = 8;
 export const SCREEN_WINDOW_DEFAULT = 2;
 /** A line on the control stream is at most this many bytes, "\n" included: a longer one ends the stream. */
 export const SCREEN_CONTROL_LINE_MAX = 64 * 1024;
+/** The most base64 one line of a copy carries (whole groups of four), the most bytes one copy has, and the most through a relay (text only there). */
+export const SCREEN_CLIP_PART = 24_000;
+export const SCREEN_CLIP_MAX = 8 * 1024 * 1024;
+export const SCREEN_CLIP_RELAY_MAX = 256 * 1024;
 /** The most text one `text` input carries, in UTF-16 code units. */
 export const SCREEN_TEXT_MAX = 1024;
 
@@ -163,6 +178,18 @@ export const ScreenInput = z.discriminatedUnion("kind", [
 ]);
 export type ScreenInput = z.infer<typeof ScreenInput>;
 
+export const ScreenClipType = z.enum(["text", "png"]);
+export type ScreenClipType = z.infer<typeof ScreenClipType>;
+const clipPart = { id: z.number().int().min(0).max(2 ** 31), type: ScreenClipType, data: z.string().max(SCREEN_CLIP_PART).regex(/^[A-Za-z0-9+/]*={0,2}$/), last: z.literal(true).optional() };
+/** One piece of something copied: the pieces of one `id` come in order, the last says so. */
+export type ScreenClipPart = { id: number; type: ScreenClipType; data: string; last?: true | undefined };
+/** What the person pastes, viewer to computer, before the paste keys. */
+export const ScreenViewerClip = z.object({ kind: z.literal("clip"), ...clipPart });
+export type ScreenViewerClip = z.infer<typeof ScreenViewerClip>;
+/** What the person copied there, computer to viewer. */
+export const ScreenControlClip = z.object({ ev: z.literal("clip"), ...clipPart });
+export type ScreenControlClip = z.infer<typeof ScreenControlClip>;
+
 /** One event, computer to viewer, a line of the control stream. */
 export const ScreenControlEvent = z.discriminatedUnion("ev", [
   z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
@@ -173,7 +200,7 @@ export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 /** One plain line for the person at the viewer, written to the control stream once, when input arrives that the computer can't act on (control needs
  *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). Not a `ScreenControlEvent`: no viewer is made to
  *  know it. A viewer that doesn't read it skips the line (the phones' core and the engine's relay both skip a line they don't know). */
-export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256) });
+export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256), /** About what he just did (a copy that couldn't be taken): shown for a moment. */ brief: z.literal(true).optional() });
 export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
 
 /** Why a viewer gets fewer pictures than the computer would send: `relay` (its link is relayed), `shared` (another viewer's relay made the one
@@ -198,6 +225,8 @@ export const ScreenControlStats = z.object({
   locked: z.literal(true).optional(),
   /** Another user's session is on that screen: nothing of this one can be seen until it is switched back. */
   otherUser: z.literal(true).optional(),
+  /** This computer takes a paste and sends what is copied (`ScreenViewerClip`, `ScreenControlClip`). */
+  clip: z.literal(true).optional(),
   /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
   encodeMs: z.number().finite().min(0).optional(),
   roundMs: z.number().finite().min(0).optional(),
@@ -213,6 +242,8 @@ export type ScreenControlMark = z.infer<typeof ScreenControlMark>;
  *  viewer sees (both computers write it to their log). Sent only to a computer that sent `ScreenControlStats`; an older one skips the line. */
 export const ScreenViewerNote = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("mark"), id: z.number().int().min(0).max(2 ** 31) }),
+  /** This viewer puts what is copied there on the person's own clipboard. */
+  z.object({ kind: z.literal("clips") }),
   z.object({
     kind: z.literal("report"),
     /** Pictures drawn in a second. */

@@ -4,7 +4,7 @@
 // keys and typed text go to the computer as their own input. What is held is let go when the panel loses the focus or is hidden, and the
 // session ends on both computers when the panel closes.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { cursorTransform, displayPoint, limitLine, numbersLine, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { cursorTransform, displayPoint, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import type { RemoteDisplay, RemoteScreenPort } from "../../shared/remote-screen";
@@ -203,7 +203,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
                   if (!composing.current && ie.inputType === "insertText" && typeof ie.data === "string") viewer?.text(ie.data);
                   if (!composing.current) e.currentTarget.value = "";
                 }}
-                onPaste={(e) => e.preventDefault()}
+                onPaste={(e) => { e.preventDefault(); void viewer?.paste(pastedOf(e.clipboardData)); }}
               />
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }} data-remote-bar>

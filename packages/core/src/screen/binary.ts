@@ -17,6 +17,7 @@ import { resolveMossHome } from "../moss-dir";
 import { checkRunFiles, sha256Hex } from "../plugin-host/run-file";
 import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plugin-fence";
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
+import type { Clip } from "./clip";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
 import type { HelperIo, ScreenHelperStart } from "./helper";
 import { HELPER_RUNTIME_MISSING, type ScreenGrants } from "./permissions";
@@ -44,6 +45,15 @@ export function bundledScreenBinary(
   // Windows and Linux: the executable itself, beside the engine's.
   if (platform !== "darwin") return path.join(path.dirname(real), screenBinaryName(platform));
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
+}
+
+/** Puts `clip` on this Mac's clipboard: a short process of the helper that reads it on its input and ends. Writing it needs no permission. */
+export async function copyHere(binary: string, clip: Clip): Promise<void> {
+  const p = Bun.spawn([binary, "--copy", clip.type], { stdin: Buffer.from(clip.data, "base64"), stdout: "ignore", stderr: "ignore", env: {} });
+  const over = setTimeout(() => p.kill(), 10_000);
+  const code = await p.exited;
+  clearTimeout(over);
+  if (code !== 0) throw new Error("the clipboard couldn't be written");
 }
 
 /** The guide's program, inside the helper's app (`GUIDE_FILE`). */
@@ -163,5 +173,6 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
     spawn: (io) => spawnHelperProcess(binary, io, launch()),
     grants: () => grantsNow(async () => await outputOf(binary, launch(), ["--grants"])),
     guide: (says) => openGuide(binary, says),
+    copy: (clip) => copyHere(binary, clip),
   };
 }

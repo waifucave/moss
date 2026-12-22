@@ -37,6 +37,8 @@ export class FakeHelper {
   holdStart = false;
   /** Ops the helper records and never answers. */
   readonly deaf = new Set<string>();
+  /** It reads and writes the clipboard, and says so. */
+  clipboard = false;
   /** The helper never says `ready`. */
   silent = false;
   /** `spawn` throws (the program isn't there). */
@@ -64,7 +66,7 @@ export class FakeHelper {
       },
       kill: () => { if (this.io === io) this.exit(null); },
     };
-    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242 }));
+    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242, ...(this.clipboard ? { clipboard: true } : {}) }));
     return proc;
   };
 

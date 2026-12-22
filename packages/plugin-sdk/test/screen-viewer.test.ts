@@ -2,9 +2,9 @@
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
 import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
-import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
+  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -617,5 +617,76 @@ describe("the uplink", () => {
     await new Promise((d) => setTimeout(d, 0));
     expect(sends).toEqual([[4], [4, 4, 6]]);
     go();
+  });
+});
+
+describe("pasting what the person has into the computer he controls", () => {
+  const mac = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true }, pc = { ...mac, metaKey: false, ctrlKey: true };
+  const knows = frame(5, 0, 0n, json({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, clip: true }));
+  const flush = () => new Promise((r) => setTimeout(r, 5));
+  const data = (o: { text?: string; files?: Blob[] }) => ({ getData: () => o.text ?? "", files: (o.files ?? []) as unknown as FileList });
+
+  test("the limits are the protocol's", () => {
+    expect([CLIP_PART, CLIP_MAX, CLIP_RELAY_MAX]).toEqual([SCREEN_CLIP_PART, SCREEN_CLIP_MAX, SCREEN_CLIP_RELAY_MAX]);
+  });
+
+  test("the page sees the paste keys; the text goes first, then the keys, as each computer's own", async () => {
+    for (const [os, code, flags] of [["macos", 9, ["command"]], ["windows", 9, ["control"]]] as const) {
+      const r = rig({ os, onMac: true });
+      r.viewer.feed(knows);
+      expect(r.viewer.keyDown("KeyV", mac)).toBe(false);
+      await r.viewer.paste(pastedOf(data({ text: "žlutý 🐎" })));
+      const sent = ((await r.inputs$()) as unknown as Record<string, unknown>[]).filter((i) => i.kind !== "mark");
+      expect(sent).toEqual([{ kind: "clips" }, { kind: "clip", id: 1, type: "text", data: Buffer.from("žlutý 🐎").toString("base64"), last: true }, { kind: "keyDown", code, flags: [...flags] }, { kind: "keyUp", code, flags: [...flags] }]);
+      await r.viewer.close();
+    }
+  });
+
+  test("from a Windows or Linux environment Ctrl+V pastes into a Mac too", async () => {
+    const r = rig({ os: "macos", onMac: false });
+    r.viewer.feed(knows);
+    expect(r.viewer.keyDown("KeyV", pc)).toBe(false);
+    await r.viewer.paste({ text: "x" });
+    expect((await r.inputs$()).at(-1)).toEqual({ kind: "keyUp", code: 9, flags: ["command"] });
+    await r.viewer.close();
+  });
+
+  test("a computer that knows no paste gets the keys as before, and other keys with ⌘ go at once", async () => {
+    const r = rig({ onMac: true });
+    expect(r.viewer.keyDown("KeyV", mac)).toBe(true);
+    r.viewer.feed(knows);
+    expect(r.viewer.keyDown("KeyC", mac)).toBe(true);
+    expect(r.viewer.keyDown("KeyV", { ...mac, shiftKey: true })).toBe(true);
+    await r.viewer.close();
+  });
+
+  test("a picture goes as PNG, with nothing to paste only the keys go, and files are said", async () => {
+    const r = rig({ onMac: true });
+    r.viewer.feed(knows);
+    const png = new Blob([new Uint8Array(30_000).fill(3)], { type: "image/png" });
+    await r.viewer.paste(pastedOf(data({ files: [png] })));
+    const parts = ((await r.inputs$()) as unknown as { kind: string; type?: string; data?: string; last?: true }[]).filter((i) => i.kind === "clip");
+    expect([parts.length, parts[0]!.type, parts.at(-1)!.last]).toEqual([2, "png", true]);
+    expect(Buffer.from(parts.map((p) => p.data).join(""), "base64").byteLength).toBe(30_000);
+    const before = (await r.inputs$()).length;
+    await r.viewer.paste(pastedOf(data({})));
+    expect((await r.inputs$()).length).toBe(before + 2);
+    await r.viewer.paste(pastedOf(data({ files: [new Blob(["a"], { type: "text/plain" })], text: "a.txt" })));
+    expect((await r.inputs$()).length).toBe(before + 2);
+    expect(r.viewer.state.notice).toContain("Files");
+    await flush();
+    await r.viewer.close();
+  });
+
+  test("through a relay a picture and a long text are not sent, and the old content isn't pasted in their place", async () => {
+    const r = rig({ onMac: true, relayed: true });
+    r.viewer.feed(knows);
+    const before = (await r.inputs$()).length;
+    await r.viewer.paste({ picture: new Blob([new Uint8Array(10)], { type: "image/png" }) });
+    expect(r.viewer.state.notice).toContain("through a relay");
+    await r.viewer.paste({ text: "x".repeat(256 * 1024 + 1) });
+    expect(r.viewer.state.notice).toContain("256 KB");
+    expect((await r.inputs$()).length).toBe(before);
+    await r.viewer.close();
   });
 });
