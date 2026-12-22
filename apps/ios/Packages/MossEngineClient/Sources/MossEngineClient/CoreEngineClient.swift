@@ -499,6 +499,8 @@ public actor CoreEngineClient: EngineClient {
         case .turnStarted(let seqs):
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
+        case .turnStep(let text):
+            emit(.turnStep(subject: session, text: text))
         case .turnEnded:
             emit(.statusLine(subject: session, line: nil))
             // Older hosts have no activity feed. Only use the numbered end event

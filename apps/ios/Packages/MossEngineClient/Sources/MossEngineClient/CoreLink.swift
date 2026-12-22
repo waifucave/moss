@@ -54,6 +54,8 @@ public enum LinkItem: Sendable, Equatable {
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded
+    /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
+    case turnStep(String?)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
     case turnAborted(ChatMessage)
     /// Messages already shown changed how they stand (`message_delivery`).

@@ -53,7 +53,12 @@ public struct ConversationScreen: View {
     }
     /// A turn is running: the bot thinks or works (a coding session: its status line is up).
     private var busy: Bool { model.turnLine != nil || (topBot != nil && (botMood == .thinking || botMood == .working)) }
-    private var jumpKind: JumpToEnd.Kind { busy ? .thinking : unseenAnswer ? .answer : .arrow }
+    /// The turn's own bubble is drawn: a bot's answer, a card or a question stands instead of its line.
+    private var writing: Bool {
+        guard busy, topBot != nil else { return busy }
+        return model.stepLine != nil && model.question == nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
+    }
+    private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer ? .answer : .arrow }
 
     private var botMood: BotFaceView.Mood {
         (topBot?.state ?? .idle).mood(
@@ -141,14 +146,20 @@ public struct ConversationScreen: View {
                     if let topBot {
                         PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
                     }
-                    if busy {
+                    if writing {
                         HStack {
-                            TurnBubble(bot: topBot != nil, tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
-                            Spacer()
+                            if let topBot {
+                                StepBubble(step: model.stepLine ?? "Thinking", accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                            } else {
+                                TurnBubble(tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
+                            }
+                            Spacer(minLength: 0)
                         }
+                        .transition(.identity)
                         .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
+                        .accessibilityLabel(topBot != nil ? "\(speaker): \(model.stepLine ?? "Thinking")" : model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
+                        .accessibilityAddTraits(.updatesFrequently)
                         .accessibilityIdentifier(topBot == nil ? "session-turn-dots" : "bot-turn-dots")
                         .id("status")
                     }
@@ -408,14 +419,12 @@ private extension ScrollGeometry {
     }
 }
 
-/// The bubble of a turn that runs. A bot's holds the dots and nothing else, one size from the first dot to the answer: the tools it
-/// uses are never shown. A coding session's names its live tool beside them.
+/// The bubble of a coding session's turn that runs: three dots, and its live tool beside them. A bot's is `StepBubble`.
 struct TurnBubble: View {
-    let bot: Bool
     let tool: MossIcon?
     var body: some View {
         HStack(spacing: 7) {
-            if !bot, let tool { LiveToolGlyph(icon: tool) }
+            if let tool { LiveToolGlyph(icon: tool) }
             ThinkingDots()
         }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
@@ -423,9 +432,10 @@ struct TurnBubble: View {
     }
 }
 
-/// Three thick dots that rise one after the other: a bot is thinking. Still under Reduce Motion.
+/// Three dots that rise one after the other: a turn runs. Still under Reduce Motion.
 struct ThinkingDots: View {
     var size: CGFloat = 8
+    var rise: CGFloat = 0.45
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var still: Bool { reduceMotion || Motion.stillForTests }
     var body: some View {
@@ -436,7 +446,7 @@ struct ThinkingDots: View {
                     let up = still ? 0 : max(0, sin((t * 1.3 - Double(i) * 0.16) * 2 * .pi))
                     Circle().fill(Color.primary.opacity(0.4 + 0.45 * up))
                         .frame(width: size, height: size)
-                        .offset(y: -size * 0.45 * up)
+                        .offset(y: -size * rise * up)
                 }
             }
         }
@@ -457,7 +467,8 @@ struct JumpToEnd: View {
                 case .arrow:
                     MossGlyph(.arrowDown, size: 21).frame(width: 44, height: 44)
                 case .thinking:
-                    ThinkingDots().padding(.horizontal, 18).frame(height: 44)
+                    // Small, and they hardly rise.
+                    ThinkingDots(size: 5.5, rise: 0.25).padding(.horizontal, 18).frame(height: 44)
                 case .answer:
                     HStack(spacing: 6) { Text("Answer"); MossGlyph(.arrowDown, size: 21) }
                         .font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(height: 44)
@@ -514,7 +525,7 @@ enum ChatRhythm {
     }
 }
 
-private struct ReplyBubble: ViewModifier {
+struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
     let wide: Bool
     var horizontal = ChatRhythm.horizontal

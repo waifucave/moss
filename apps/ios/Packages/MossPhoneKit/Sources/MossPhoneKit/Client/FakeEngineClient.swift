@@ -21,6 +21,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
+        /// Paired; Alpha's turn runs through its steps to an answer, again and again (the film of the written line).
+        case botSteps
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -267,6 +269,10 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .botSteps:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = []
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1450,10 +1456,30 @@ public actor FakeEngineClient: EngineClient {
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
             }
         }
+        if scenario == .botSteps { Task { await playSteps() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+
+    private var playing = false
+    private func playSteps() async {
+        if playing { return }
+        playing = true
+        let session = "s_alpha"
+        while !continuations.isEmpty {
+            try? await Task.sleep(for: .seconds(1.5))
+            try? await send(session: session, text: "Start an OpenCode agent on ember", clientMessageId: UUID().uuidString, images: [], files: [])
+            for (step, wait) in [("Thinking", 1.7), ("Listing OpenCode's models", 2.9), ("Starting OpenCode", 2.4)] {
+                emit(.turnStep(subject: session, text: step))
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            finishTurn(session: session, reply: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.")
+        }
+        playing = false
+    }
+    /// What a bot is doing right now; `nil` once it answered.
+    public func step(session: String, _ text: String?) { emit(.turnStep(subject: session, text: text)) }
 }
 
 /// A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped.

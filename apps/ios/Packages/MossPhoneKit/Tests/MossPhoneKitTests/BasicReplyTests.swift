@@ -64,17 +64,6 @@ final class BasicReplyTests: XCTestCase {
         }
     }
 
-    /// A bot's thinking bubble keeps its size while a tool starts, changes and ends; a coding session still names its tool.
-    @MainActor func testABotsThinkingBubbleKeepsItsSizeWhileAToolRuns() {
-        func size(_ bot: Bool, _ tool: MossIcon?) -> CGSize {
-            UIHostingController(rootView: TurnBubble(bot: bot, tool: tool)).sizeThatFits(in: CGSize(width: 300, height: 300))
-        }
-        let start = size(true, nil)
-        XCTAssertGreaterThan(start.width, 0)
-        for tool: MossIcon? in [.terminal, .computerUse, .attach, nil] { XCTAssertEqual(size(true, tool), start) }
-        XCTAssertGreaterThan(size(false, .terminal).width, size(false, nil).width)
-    }
-
     /// The words of a choice hold 4.5 to 1 on the conversation's ground and its rim 3 to 1, in every colour a bot can wear.
     @MainActor func testAChoicesWordsAndRimAreReadOnTheConversation() {
         func light(_ color: Color, _ dark: Bool) -> CGFloat {

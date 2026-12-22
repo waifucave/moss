@@ -562,6 +562,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botSummaryChanged(BotSummary)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
+    /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
+    case turnStep(subject: String, text: String?)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
