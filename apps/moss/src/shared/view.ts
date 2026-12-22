@@ -41,6 +41,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
+  small?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }
@@ -164,6 +166,8 @@ export interface ScreenGrantsRow {
   os?: "windows" | "linux";
   /** Linux: X11 (nothing to allow) or Wayland. */
   session?: "x11" | "wayland";
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited?: boolean;
 }
 
 export interface SetupRow {

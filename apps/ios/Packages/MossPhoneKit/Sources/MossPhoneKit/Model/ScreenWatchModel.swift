@@ -36,6 +36,9 @@ public final class ScreenDisplaysModel {
         }
     }
 
+    /// The displays once they are known, the main one first.
+    public var displays: [ComputerDisplay] { if case .loaded(let all) = state { all } else { [] } }
+
     /// The live view of one display.
     public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client) }
 
@@ -70,7 +73,7 @@ public final class ScreenWatchModel {
     /// The newest still picture; nil while the video view shows the stream.
     public private(set) var picture: UIImage?
     public private(set) var showsVideo = false
-    /// The link goes through a slow relay: still pictures, no video (`relayWords` is shown).
+    /// The link goes through a slow relay: a smaller video (`relayWords` is shown).
     public private(set) var relayed = false
     public private(set) var framesShown = 0
     /// Touches put the pointer where the finger is, instead of moving it like a trackpad.
@@ -84,6 +87,8 @@ public final class ScreenWatchModel {
     public private(set) var computerNotice: String?
     /// The phone's idea of the pointer and the buttons it holds down.
     public private(set) var pointer: ScreenPointer
+    /// The modifiers the person pressed over the keyboard: they are held for the next key, and then let go.
+    public private(set) var heldForNext: Set<ScreenModifier> = []
 
     @ObservationIgnored public let video = TabVideoView()
     @ObservationIgnored private let client: EngineClient
@@ -166,6 +171,10 @@ public final class ScreenWatchModel {
     /// Text from the software keyboard: return and tab are keys, the rest is typed text.
     public func type(_ text: String) {
         guard !text.isEmpty else { return }
+        if !heldForNext.isEmpty, text.count == 1, let c = text.first, let key = ScreenKeys.key(for: c) {
+            press(key.code, flags: key.shift ? [.shift] : [])
+            return
+        }
         if text == "\n" || text == "\r" { press(ScreenKeys.returnKey); return }
         if text == "\t" { press(ScreenKeys.tab); return }
         // At most 1024 UTF-16 units a line (a paste may be longer).
@@ -185,9 +194,18 @@ public final class ScreenWatchModel {
     /// One of the keys the software keyboard lacks (escape, tab, the arrows).
     public func press(_ key: ScreenKeys.Soft) { press(key.code) }
 
-    /// A key pressed and let go.
+    /// A modifier over the keyboard: held for the next key, or no longer.
+    public func toggle(_ modifier: ScreenModifier) {
+        if heldForNext.remove(modifier) == nil { heldForNext.insert(modifier) }
+    }
+
+    /// A key pressed and let go, with the modifiers held for it: their own keys go down first and up last, as on a keyboard.
     public func press(_ code: UInt16, flags: [ScreenModifier] = []) {
-        send([.keyDown(code: code, flags: flags), .keyUp(code: code, flags: flags)])
+        let all = ScreenModifier.allCases.filter { flags.contains($0) || heldForNext.contains($0) }
+        let keys = heldForNext.isEmpty ? [] : ScreenKeys.modifiers(display.os).filter { all.contains($0.modifier) }
+        heldForNext = []
+        send(keys.map { .keyDown(code: $0.code, flags: [$0.modifier]) } + [.keyDown(code: code, flags: all), .keyUp(code: code, flags: all)]
+            + keys.reversed().map { .keyUp(code: $0.code, flags: []) })
     }
 
     /// A hardware key going down or up, by its HID usage. False when the key has no virtual code (then it isn't sent, and
@@ -226,9 +244,9 @@ public final class ScreenWatchModel {
     // MARK: The cursor
 
     /// Where the cursor's picture goes on a surface of this size, when the computer said where the pointer is and sent its shape.
-    public func cursorFrame(in surface: CGSize) -> CGRect? {
+    public func cursorFrame(in surface: CGSize, least: CGFloat = 0) -> CGRect? {
         guard let c = cursor, let s = cursorShape else { return nil }
-        return ScreenGeometry.cursorFrame(at: c, hotspot: s.hotspot, picture: s.size, surface: surface, display: display.size)
+        return ScreenGeometry.cursorFrame(at: c, hotspot: s.hotspot, picture: s.size, surface: surface, display: display.size, least: least)
     }
 
     private func apply(_ e: ScreenCursorEvent) {
@@ -334,7 +352,7 @@ public final class ScreenWatchModel {
     }
 
     /// Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`).
-    public static let relayWords = "Connected through a slow relay: video is not available"
+    public static let relayWords = "Less detail: the connection goes through a relay"
     public static let notWatchableWords = "This screen can't be watched right now."
     /// Why a watch didn't start: the computer's own sentence when it gave one, else a plain one.
     static func failureWords(_ error: Error) -> String {

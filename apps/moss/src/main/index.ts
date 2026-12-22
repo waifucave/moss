@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { accessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -528,7 +528,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
   });
-  ses.protocol.handle(SEALED_SCHEME, (request) => {
+  ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
     const token = url.searchParams.get("token");
     if (url.host !== "card" || token === null || token === "" || token.length > 128) return new Response("forbidden", { status: 403, headers: COMMON_HEADERS });
@@ -541,10 +541,13 @@ async function hardenSession(ses: Session): Promise<void> {
     const botName = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot)?.name : undefined;
     const summary = summarizeCard(card, botName, app.getPath("home"));
     const always = alwaysSentence(card, botName, app.getPath("home"));
+    const access = accessCardOf(card);
+    if (access !== undefined) await engine.appIcons.ready(card);
+    const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
-      ...(card.children !== undefined ? { children: card.children } : {}),
-      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
+      ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
+      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
@@ -1013,13 +1016,13 @@ function wireBridge(): void {
     return takeOver.giveBack(tab);
   });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
-  handle("moss:screen-displays", (_w, a) => remoteScreens.displays(str(a.computer, 200) ?? ""));
+  handle("moss:screen-environments", () => remoteScreens.environments());
   handle("moss:screen-watch", (w, a) => {
     const computer = str(a.computer, 200);
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
-    if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
+    if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: "No display." };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
-    return remoteScreens.watch(computer, display, a.preview === true);
+    return remoteScreens.watch(computer, display);
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });

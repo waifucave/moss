@@ -34,7 +34,7 @@ path = "src/bin/wayland-harness.rs"
 # Rust. libopenh264, libva and libpipewire-0.3 are only dlopened from the system.
 [dependencies]
 moss-screen-core = { path = "../core" }
-x11rb = { version = "0.13", features = ["shm", "damage", "xfixes", "xtest", "randr"] }
+x11rb = { version = "0.13", features = ["shm", "damage", "xfixes", "xtest", "randr", "dpms", "screensaver"] }
 libc = "0.2"
 serde = "1"
 serde_json = "1"

@@ -246,20 +246,20 @@ describe("Design's new-text evidence", () => {
 });
 
 describe("Design's bottom tool bar fits its panel", () => {
-  // A panel 200 x 100 on the page's grey; the pill 48 tall with its bottom 12 above the panel's, a border, its controls in the middle row.
+  // A panel 200 x 150 on the page's grey; the pill 46 tall with its bottom 62 above the panel's, a border, its controls in the middle row.
   const look = (pillRight: number, lastControl: [number, number]) => (x: number, y: number): [number, number, number] => {
-    if (y < 40 || y >= 88 || x < 10 || x > pillRight) return [0xf5, 0xf5, 0xf5];
-    if (x === 10 || x === pillRight || y === 40 || y === 87) return [0xdd, 0xdd, 0xdd];
-    if (y >= 52 && y < 84 && ((x >= 20 && x < 52) || (x >= lastControl[0] && x < lastControl[1]))) return [0x33, 0x33, 0x33];
+    if (y < 42 || y >= 88 || x < 10 || x > pillRight) return [0xf5, 0xf5, 0xf5];
+    if (x === 10 || x === pillRight || y === 42 || y === 87) return [0xdd, 0xdd, 0xdd];
+    if (y >= 50 && y < 80 && ((x >= 20 && x < 52) || (x >= lastControl[0] && x < lastControl[1]))) return [0x33, 0x33, 0x33];
     return [0xff, 0xff, 0xff];
   };
-  const bar = (pillRight: number, lastControl: [number, number]) => png(200, 100, look(pillRight, lastControl));
-  const panel = { x: 0, y: 0, w: 200, h: 100 };
+  const bar = (pillRight: number, lastControl: [number, number]) => png(200, 150, look(pillRight, lastControl));
+  const panel = { x: 0, y: 0, w: 200, h: 150 };
   test("a bar whose controls end before its padding fits", () => {
     const f = toolBarFit(bar(189, [140, 172]), panel, 1);
     expect(f.fits).toBe(true);
     expect(f.fill).toBe("#FFFFFF");
-    expect(f.right).toBe(191);
+    expect(f.right).toBe(194);
     expect(f.clear).toBe(17);
   });
   test("a control running on under the bar's right edge (cut off there) fails", () => {
@@ -275,9 +275,9 @@ describe("Design's bottom tool bar fits its panel", () => {
   });
   test("read at twice the pixels per CSS px", () => {
     const one = look(189, [140, 172]);
-    const big = png(400, 200, (x, y) => one(Math.floor(x / 2), Math.floor(y / 2)));
-    const f = toolBarFit(big, { x: 0, y: 0, w: 400, h: 200 }, 2);
+    const big = png(400, 300, (x, y) => one(Math.floor(x / 2), Math.floor(y / 2)));
+    const f = toolBarFit(big, { x: 0, y: 0, w: 400, h: 300 }, 2);
     expect(f.fits).toBe(true);
-    expect(f.right).toBe(191);
+    expect(f.right).toBe(194);
   });
 });

@@ -178,6 +178,7 @@ fun MossApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
+    val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     // Paired or not is the client's answer (nothing is drawn until it says); a sample says it at once.
@@ -264,7 +265,7 @@ fun MossApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
@@ -390,7 +391,7 @@ fun MossApp(
                                 }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
-                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
+                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of, accent = owners::accent) {
                                 stack.removeAt(stack.lastIndex)
                             }
                             is MossDest.Preferences -> SettingsScreen(
@@ -421,7 +422,7 @@ fun MossApp(
                         }
                     }, onCancel = { showNewBot = false })
                 }
-            }
+            } }
         }
     }
 }
@@ -465,6 +466,7 @@ fun MossCodeApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
+    val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     val restoreOnLaunch = sample == null || (sample.unpaired && launch.screen == AppLaunch.Screen.home)
@@ -549,7 +551,7 @@ fun MossCodeApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val sessions = remember { SessionsListModel(client) }
                 // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
                 val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
@@ -766,7 +768,7 @@ fun MossCodeApp(
                     }
                     if (showEditor) BarEditorSheet(bar, initialQuery = if (hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) "test" else "", onDone = { showEditor = false })
                 }
-            }
+            } }
         }
     }
 }
@@ -785,7 +787,9 @@ private fun rememberComputerName(client: EngineClient, sample: Sample?, paired: 
  * Whose a card is, for the heading of its group in Needs You: the bot's name or the session's title, looked up on the
  * engine (each app shows the other app's cards too when that app isn't paired). A card neither raised is the computer's.
  */
-class CardOwners(private val bots: Map<String, String>, private val sessions: Map<String, String?>) {
+class CardOwners(private val bots: Map<String, String>, private val sessions: Map<String, String?>, private val accents: Map<String, String?> = emptyMap()) {
+    /** The colour of the bot whose card it is, as its replies wear it; null for a session's or the environment's. */
+    fun accent(card: Card): String? = card.bot?.let { accents[it] }
     fun of(card: Card): String {
         card.bot?.let { id -> return bots[id] ?: "A bot" }
         card.session?.let { id -> return sessions[id]?.takeIf { it.isNotBlank() } ?: if (id in sessions) "A coding session" else "A session" }
@@ -798,9 +802,9 @@ private fun rememberOwners(client: EngineClient, paired: Boolean): CardOwners {
     var owners by remember { mutableStateOf(CardOwners(emptyMap(), emptyMap())) }
     LaunchedEffect(client, paired) {
         if (!paired) return@LaunchedEffect
-        val bots = try { client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
+        val bots = try { client.bots() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
         val sessions = try { client.sessions().associate { it.id to it.title } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
-        owners = CardOwners(bots, sessions)
+        owners = CardOwners(bots.associate { it.id to it.name }, sessions, bots.associate { it.id to CardPalette.replyAccent(it.name, it.face) })
     }
     return owners
 }

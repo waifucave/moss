@@ -96,6 +96,7 @@ import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox
 import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
+import { AGENT_TITLES } from "../approvals/card-words";
 
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -2636,12 +2637,7 @@ export function ruleKeyOf(backend: string, ask: AgentPermissionAsk): string | un
   return undefined;
 }
 
-const TITLES: Record<ActionEffect, string> = {
-  read: "An agent wants to read files", search: "An agent wants to search files", think: "An agent wants to think",
-  fetch: "An agent wants to fetch from the web", edit: "An agent wants to edit files", move: "An agent wants to move files",
-  delete: "An agent wants to delete files", execute: "An agent wants to run a command", screen: "An agent wants to control the screen",
-  purchase: "An agent wants to buy something", other: "An agent wants to use a tool",
-};
+const TITLES = AGENT_TITLES;
 
 function sealedText(s: string, max: number): string {
   const w = s.toWellFormed();

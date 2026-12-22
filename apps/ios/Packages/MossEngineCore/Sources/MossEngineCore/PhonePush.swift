@@ -65,7 +65,7 @@ private actor PushStore: PhonePushBridge {
     }
 }
 
-@MainActor public final class PhonePushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+@MainActor public final class PhonePushDelegate: PhoneAppDelegate, UNUserNotificationCenterDelegate {
     private static var client: CoreEngineClient?
     private static var pulse: Task<Void, Never>?
 

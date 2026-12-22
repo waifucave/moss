@@ -364,7 +364,16 @@ fun SettingsScreen(
                             if (idx > 0) Spacer(Modifier.height(2.dp))
                             val request = remember { BringIntoViewRequester() }
                             Box(Modifier.bringIntoViewRequester(request)) {
-                                SettingEntryRow(model, entry.copy(title = entry.tabName()), preview,
+                                // An app in OpenSky's list wears its own icon.
+                                if (entry.id.startsWith("opensky:")) {
+                                    val on = model.selectedList?.computer
+                                    val mark = appMarkOf(entry.id)
+                                    LaunchedEffect(entry.id) { if (mark == AppMarkKind.App) model.icons.want(on, entry.id) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.padding(start = 16.dp)) { AppMark(model.icons.icon(on, entry.id), mark, appLetterOf(entry.title), 32.dp) }
+                                        Box(Modifier.weight(1f)) { SettingEntryRow(model, entry, preview, onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry }) }
+                                    }
+                                } else SettingEntryRow(model, entry.copy(title = entry.tabName()), preview,
                                     onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
                             }
                             LaunchedEffect(focus) {
@@ -1270,6 +1279,7 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
             else -> MossIcon.Plugin.vector
         }
         "tools" -> MossIcon.Tools.vector
+        "opensky" -> MossIcon.ComputerUse.vector
         "levels" -> MossIcon.Shield.vector
         "bot" -> MossIcon.Smile.vector
         else -> MossIcon.Gear.vector

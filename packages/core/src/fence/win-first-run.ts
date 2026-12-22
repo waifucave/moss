@@ -16,6 +16,7 @@ import { access, readFile } from "node:fs/promises";
 import { launcherProblemLater } from "./windows-launcher";
 import { posix, win32 } from "node:path";
 import { WINFSP_PIN } from "../mount/winfsp-pin";
+import { heldWait, type HeldWait } from "../platform/rename-retry";
 import { installMarkerPath, installerTargetSid, launcherProblem, minimalChildEnv, parseInstallMarker, psEncodedArgs, SANDBOX_EXIT, srtWinArch } from "./win-sandbox";
 
 /** This code touches the real disk: the platform's own path rules (the tests run it on any system). */
@@ -271,16 +272,16 @@ export interface RunFirstRunDeps {
 const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
 
 /** Puts `src` at `dst` unless `dst` already holds the same bytes. A running copy can't be written over but can be renamed away: the new file
- *  is written beside it, the old one moved aside, the new one moved in. */
-export function copyIfDifferent(src: string, dst: string): "same" | "copied" {
+ *  is written beside it, the old one moved aside, the new one moved in. A file another program holds (a virus scanner) is waited for, bounded. */
+export function copyIfDifferent(src: string, dst: string, held: HeldWait = heldWait()): "same" | "copied" {
   if (existsSync(dst) && sha(dst) === sha(src)) return "same";
   const fresh = `${dst}.new`;
   const old = `${dst}.old`;
-  copyFileSync(src, fresh);
-  rmSync(old, { force: true });
-  if (existsSync(dst)) renameSync(dst, old);
-  renameSync(fresh, dst);
-  rmSync(old, { force: true });
+  held(fresh, () => copyFileSync(src, fresh));
+  held(old, () => rmSync(old, { force: true }));
+  if (existsSync(dst)) held(dst, () => renameSync(dst, old));
+  held(fresh, () => renameSync(fresh, dst));
+  held(old, () => rmSync(old, { force: true }));
   return "copied";
 }
 
@@ -304,8 +305,9 @@ export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): 
   const extras = readdirSync(from).filter((f) => f === WINFSP_PIN.file);
   try {
     mkdirSync(dir, { recursive: true });
+    const held = heldWait();
     for (const f of [...FIRST_RUN_FILES, ...extras]) {
-      const how = copyIfDifferent(f === "moss-core.exe" ? d.selfPath : P.join(from, f), P.join(dir, f));
+      const how = copyIfDifferent(f === "moss-core.exe" ? d.selfPath : P.join(from, f), P.join(dir, f), held);
       say(`sandbox first-run: ${f} ${how === "same" ? "is already there" : "copied"}`);
     }
   } catch (e) {

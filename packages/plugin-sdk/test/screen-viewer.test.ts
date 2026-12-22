@@ -2,10 +2,10 @@
 // and stills, the key table, pointer points, release on hide, and stop on close. Fakes stand for the decoders, the draw and the uplink.
 import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
-import { SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
+import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_RELAY_NOTICE, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, ScreenViewer, wheelPixels,
-  type Decoders, type Picture, type ViewerOptions, type ViewerState,
+  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, RELAY_NOTICE, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
+  type Decoders, type Picture, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
 const utf8 = new TextEncoder();
@@ -24,6 +24,12 @@ const key = (ts: bigint, data = [1, 2, 3]) => frame(2, 1, ts, new Uint8Array(dat
 const delta = (ts: bigint) => frame(2, 0, ts, new Uint8Array([9]));
 const ended = (reason: string, message?: string) => frame(3, 0, 0n, json({ reason, ...(message !== undefined ? { message } : {}) }));
 
+/** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
+const framesOf = (b: Uint8Array): Uint8Array[] => {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < b.length;) { const end = at + 16 + new DataView(b.buffer, b.byteOffset + at, 16).getUint32(12); out.push(b.slice(at, end)); at = end; }
+  return out;
+};
 /** An ack read back: its timestamp and whether it asked for a keyframe. */
 function readAck(b: Uint8Array): { ts: bigint; key: boolean } {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -59,7 +65,7 @@ function rig(over: Partial<ViewerOptions> = {}, decodeImage?: Decoders["decodeIm
   };
   const viewer = new ScreenViewer({
     display: { width: 1440, height: 900 }, window: 2, moveEveryMs: 0, decoders,
-    send: (b) => { sent.push(b); },
+    send: (b) => { sent.push(...framesOf(b)); },
     stop: () => { stops++; },
     draw: (p) => { drawn.push(p); },
     onState: (s) => states.push(s),
@@ -284,7 +290,17 @@ describe("the cursor", () => {
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 5, y: 6, shapeId: "ibeam" })));
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursorShape", shapeId: "ibeam", png: "AAAA", hotspot: { x: 3, y: 4 } })));
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 7, y: 8, shapeId: "ibeam" })));
-    expect(seen).toEqual([{ x: 5, y: 6 }, { x: 7, y: 8, shape: { png: "AAAA", hotspot: { x: 3, y: 4 } } }]);
+    expect(seen).toEqual([{ x: 5, y: 6 }, { x: 7, y: 8, shape: { png: "AAAA", scale: 1, hotspot: { x: 3, y: 4 } } }]);
+  });
+});
+
+describe("the line of numbers", () => {
+  test("a screen where nothing changes is still, and no fault; a slow link is said as one", () => {
+    const n = { fps: 0, kbps: 0, width: 1920, height: 1080, delayMs: 81, path: "direct" } as const;
+    expect([numbersLine(n), limitLine(n)]).toEqual(["Screen is still · 81 ms · 1920 × 1080 · Direct", undefined]);
+    expect([numbersLine({ ...n, limit: "quiet" }), limitLine({ ...n, limit: "quiet" })]).toEqual(["Screen is still · 81 ms · 1920 × 1080 · Direct", undefined]);
+    expect([numbersLine({ ...n, limit: "link" }), limitLine({ ...n, limit: "link" })]).toEqual(["0 pictures a second · 81 ms · 1920 × 1080 · Direct", "The connection is slow"]);
+    expect(numbersLine({ ...n, fps: 3.2 })).toBe("3.2 pictures a second · 81 ms · 1920 × 1080 · Direct");
   });
 });
 
@@ -320,11 +336,25 @@ describe("input, a pointer taken away", () => {
 });
 
 describe("the cursor picture's place", () => {
-  test("the picture and its hotspot are scaled by how much the view is scaled on the page", () => {
-    expect(cursorTransform(720, 1440, { x: 4, y: 8 })).toBe("translate(-2px, -4px) scale(0.5)");
-    expect(cursorTransform(1440, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
-    expect(cursorTransform(0, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
-    expect(cursorTransform(undefined, 1440, { x: 4, y: 8 })).toBe("translate(-4px, -8px) scale(1)");
+  test("the pointer is as large as on the computer, scaled like the view, whatever number of pixels its picture has to a point", () => {
+    const at = (view: number | undefined, scale: number) => cursorTransform(view, 1440, { hotspot: { x: 4, y: 8 }, scale });
+    expect(at(720, 1)).toBe("translate(-2px, -4px) scale(0.5)");
+    expect(at(1440, 1)).toBe("translate(-4px, -8px) scale(1)");
+    expect(at(1440, 2)).toBe("translate(-4px, -8px) scale(0.5)");
+    expect(at(2880, 2)).toBe("translate(-8px, -16px) scale(1)");
+    expect(at(0, 1)).toBe("translate(-4px, -8px) scale(1)");
+    expect(at(undefined, 2)).toBe("translate(-4px, -8px) scale(0.5)");
+  });
+
+  test("a sharp picture is taken where there is one; an older computer's is one pixel a point; a broken one is left out", () => {
+    const shapes: unknown[] = [];
+    const r = rig({ onCursor: (c) => { if (c.shape) shapes.push(c.shape); } });
+    const say = (o: Record<string, unknown>) => { r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursorShape", png: "AAAA", hotspot: { x: 1, y: 2 }, ...o }))); r.viewer.feed(frame(5, 0, 0n, json({ ev: "cursor", x: 1, y: 1, shapeId: o.shapeId }))); };
+    say({ shapeId: "a" });
+    say({ shapeId: "b", sharp: { png: "BBBB", scale: 2 } });
+    say({ shapeId: "c", sharp: { png: 7, scale: 2 } });
+    say({ shapeId: "d", sharp: { png: "DDDD", scale: 900 } });
+    expect(shapes).toEqual([{ png: "AAAA", scale: 1, hotspot: { x: 1, y: 2 } }, { png: "BBBB", scale: 2, hotspot: { x: 1, y: 2 } }, { png: "AAAA", scale: 1, hotspot: { x: 1, y: 2 } }, { png: "AAAA", scale: 1, hotspot: { x: 1, y: 2 } }]);
   });
 });
 
@@ -516,5 +546,185 @@ describe("closing", () => {
     const r = rig({ stop: () => { throw new Error("no such session"); } });
     await r.viewer.close();
     expect(r.viewer.closed).toBe(true);
+  });
+});
+
+describe("how the session runs", () => {
+  const stats = (o: object = {}) => frame(5, 0, 0n, json({ ev: "stats", path: "direct", fps: 30, kbps: 4000, maxKbps: 6000, ...o }));
+  const marked = (id: number, at: number) => frame(5, 0, 0n, json({ ev: "mark", id, at }));
+
+  test("the numbers are the pictures drawn, their bytes and size, which way the link runs and what holds it back", async () => {
+    let now = 0;
+    const said: ViewerNumbers[] = [];
+    const r = rig({ window: 8, now: () => now, onNumbers: (n) => said.push(n) });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n, new Array(500).fill(1)), ...delta(2n), ...stats({ limit: "link" })]));
+    r.decoder().output(2);
+    now = 500;
+    r.viewer.count();
+    expect(said).toEqual([{ fps: 4, kbps: 8, width: 1920, height: 1080, path: "direct", limit: "link" }]);
+    expect(numbersLine(said[0]!)).toBe("4 pictures a second · 1920 × 1080 · Direct");
+    expect(limitLine(said[0]!)).toBe("The connection is slow");
+    now = 1500;
+    r.viewer.count();
+    expect(said[1]!.fps).toBe(0);
+    await r.viewer.close();
+  });
+
+  test("the delay is from a press to the first picture taken after it; a picture from before it does not end the measure", async () => {
+    let now = 0;
+    const said: ViewerNumbers[] = [];
+    const r = rig({ window: 8, now: () => now, onNumbers: (n) => said.push(n) });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...stats(), ...key(1_000n)]));
+    r.decoder().output();
+    now = 1000;
+    r.viewer.down(0, 5, 5);
+    const mark = (await r.inputs$()).find((i) => i.kind === "mark");
+    expect(mark).toEqual({ kind: "mark", id: 1 });
+    r.viewer.feed(new Uint8Array([...delta(1_000_000n), ...marked(1, 1_010_000)]));
+    now = 1030;
+    r.decoder().output();
+    r.viewer.count();
+    expect(said.at(-1)!.delayMs).toBeUndefined();
+    r.viewer.feed(delta(1_020_000n));
+    now = 1048;
+    r.decoder().output();
+    r.viewer.count();
+    expect(said.at(-1)!.delayMs).toBe(48);
+    await r.viewer.close();
+    expect((await r.inputs$()).at(-1)).toEqual({ kind: "report", fps: 55.6, delayMs: 48, decodeMs: 18, width: 1920, height: 1080 });
+  });
+
+  test("a computer that says nothing of its own numbers is sent no mark and no report", async () => {
+    const r = rig();
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.decoder().output();
+    r.viewer.down(0, 5, 5);
+    r.viewer.count();
+    await r.viewer.close();
+    expect((await r.inputs$()).map((i) => i.kind)).toEqual(["down", "up"]);
+  });
+});
+
+describe("the pointer", () => {
+  test("it is where the person put it at once, in the computer's shape, and the computer's word counts again a moment after", async () => {
+    let now = 0;
+    const seen: { x: number; y: number; shape?: unknown }[] = [];
+    const r = rig({ now: () => now, onCursor: (c) => seen.push(c) });
+    const cursor = (x: number, y: number) => frame(5, 0, 0n, json({ ev: "cursor", x, y, shapeId: "arrow" }));
+    r.viewer.feed(new Uint8Array([...frame(5, 0, 0n, json({ ev: "cursorShape", shapeId: "arrow", png: "AA==", hotspot: { x: 0, y: 0 } })), ...cursor(1, 1)]));
+    r.viewer.move(50, 60);
+    expect(seen.at(-1)).toMatchObject({ x: 50, y: 60, shape: { png: "AA==" } });
+    now = 100;
+    r.viewer.feed(cursor(40, 40)); // where it was on the way
+    expect(seen.at(-1)).toMatchObject({ x: 50, y: 60 });
+    now = 400;
+    r.viewer.feed(cursor(55, 60));
+    expect(seen.at(-1)).toMatchObject({ x: 55, y: 60 });
+    await r.viewer.close();
+  });
+});
+
+describe("the uplink", () => {
+  test("what gathers while a send is under way goes together in the next one, in order", async () => {
+    const sends: number[][] = [];
+    let go: () => void = () => {};
+    const r = rig({ send: (b) => { sends.push(framesOf(b).map((f) => f[1]!)); return new Promise<void>((d) => { go = d; }); } });
+    r.viewer.feed(new Uint8Array([...config("h264"), ...key(1n)]));
+    r.decoder().output();
+    await new Promise((d) => setTimeout(d, 0));
+    r.viewer.feed(delta(2n)); r.decoder().output();
+    r.viewer.feed(delta(3n)); r.decoder().output();
+    r.viewer.down(0, 5, 5);
+    await new Promise((d) => setTimeout(d, 0));
+    expect(sends).toEqual([[4]]);
+    go();
+    await new Promise((d) => setTimeout(d, 0));
+    expect(sends).toEqual([[4], [4, 4, 6]]);
+    go();
+  });
+});
+
+describe("pasting what the person has into the computer he controls", () => {
+  const mac = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: true }, pc = { ...mac, metaKey: false, ctrlKey: true };
+  const knows = frame(5, 0, 0n, json({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1, clip: true }));
+  const flush = () => new Promise((r) => setTimeout(r, 5));
+  const data = (o: { text?: string; files?: Blob[] }) => ({ getData: () => o.text ?? "", files: (o.files ?? []) as unknown as FileList });
+
+  test("the limits are the protocol's", () => {
+    expect([CLIP_PART, CLIP_MAX, CLIP_RELAY_MAX]).toEqual([SCREEN_CLIP_PART, SCREEN_CLIP_MAX, SCREEN_CLIP_RELAY_MAX]);
+  });
+
+  test("the page sees the paste keys; the text goes first, then the keys, as each computer's own", async () => {
+    for (const [os, code, flags] of [["macos", 9, ["command"]], ["windows", 9, ["control"]]] as const) {
+      const r = rig({ os, onMac: true });
+      r.viewer.feed(knows);
+      expect(r.viewer.keyDown("KeyV", mac)).toBe(false);
+      await r.viewer.paste(pastedOf(data({ text: "žlutý 🐎" })));
+      const sent = ((await r.inputs$()) as unknown as Record<string, unknown>[]).filter((i) => i.kind !== "mark");
+      expect(sent).toEqual([{ kind: "clips" }, { kind: "clip", id: 1, type: "text", data: Buffer.from("žlutý 🐎").toString("base64"), last: true }, { kind: "keyDown", code, flags: [...flags] }, { kind: "keyUp", code, flags: [...flags] }]);
+      await r.viewer.close();
+    }
+  });
+
+  test("an environment that offers no clipboard gets the keys as they are, and that nothing passes is said once", async () => {
+    const r = rig({ os: "linux", onMac: true });
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "stats", path: "lan", fps: 1, kbps: 1, maxKbps: 1 })));
+    r.viewer.keyDown("KeyA", mac);
+    expect(r.viewer.state.notice).toBeUndefined();
+    expect(r.viewer.keyDown("KeyC", mac)).toBe(true);
+    expect(r.viewer.state.notice).toBe(OWN_CLIPBOARD);
+    expect(r.viewer.keyDown("KeyV", mac)).toBe(true);
+    const sent = (await r.inputs$()) as unknown as { kind: string; code?: number }[];
+    expect(sent.filter((i) => i.kind === "keyDown").map((i) => i.code)).toEqual([0, 8, 9]);
+    expect(sent.some((i) => i.kind === "clips" || i.kind === "clip")).toBe(false);
+    await r.viewer.close();
+  });
+
+  test("from a Windows or Linux environment Ctrl+V pastes into a Mac too", async () => {
+    const r = rig({ os: "macos", onMac: false });
+    r.viewer.feed(knows);
+    expect(r.viewer.keyDown("KeyV", pc)).toBe(false);
+    await r.viewer.paste({ text: "x" });
+    expect((await r.inputs$()).at(-1)).toEqual({ kind: "keyUp", code: 9, flags: ["command"] });
+    await r.viewer.close();
+  });
+
+  test("a computer that knows no paste gets the keys as before, and other keys with ⌘ go at once", async () => {
+    const r = rig({ onMac: true });
+    expect(r.viewer.keyDown("KeyV", mac)).toBe(true);
+    r.viewer.feed(knows);
+    expect(r.viewer.keyDown("KeyC", mac)).toBe(true);
+    expect(r.viewer.keyDown("KeyV", { ...mac, shiftKey: true })).toBe(true);
+    await r.viewer.close();
+  });
+
+  test("a picture goes as PNG, with nothing to paste only the keys go, and files are said", async () => {
+    const r = rig({ onMac: true });
+    r.viewer.feed(knows);
+    const png = new Blob([new Uint8Array(30_000).fill(3)], { type: "image/png" });
+    await r.viewer.paste(pastedOf(data({ files: [png] })));
+    const parts = ((await r.inputs$()) as unknown as { kind: string; type?: string; data?: string; last?: true }[]).filter((i) => i.kind === "clip");
+    expect([parts.length, parts[0]!.type, parts.at(-1)!.last]).toEqual([2, "png", true]);
+    expect(Buffer.from(parts.map((p) => p.data).join(""), "base64").byteLength).toBe(30_000);
+    const before = (await r.inputs$()).length;
+    await r.viewer.paste(pastedOf(data({})));
+    expect((await r.inputs$()).length).toBe(before + 2);
+    await r.viewer.paste(pastedOf(data({ files: [new Blob(["a"], { type: "text/plain" })], text: "a.txt" })));
+    expect((await r.inputs$()).length).toBe(before + 2);
+    expect(r.viewer.state.notice).toContain("Files");
+    await flush();
+    await r.viewer.close();
+  });
+
+  test("through a relay a picture and a long text are not sent, and the old content isn't pasted in their place", async () => {
+    const r = rig({ onMac: true, relayed: true });
+    r.viewer.feed(knows);
+    const before = (await r.inputs$()).length;
+    await r.viewer.paste({ picture: new Blob([new Uint8Array(10)], { type: "image/png" }) });
+    expect(r.viewer.state.notice).toContain("through a relay");
+    await r.viewer.paste({ text: "x".repeat(256 * 1024 + 1) });
+    expect(r.viewer.state.notice).toContain("256 KB");
+    expect((await r.inputs$()).length).toBe(before);
+    await r.viewer.close();
   });
 });

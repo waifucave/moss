@@ -83,14 +83,14 @@ describe("a paired phone", () => {
     await until(() => s.helper.ops("stop").length === 1);
   });
 
-  test("a phone on a relayed link is told so, in the words it shows, and gets stills", async () => {
+  test("a phone on a relayed link is told so, in the words it shows, and gets the smaller video", async () => {
     const s = setup();
     s.transport.paths.set(PHONE, "relay");
     const conn = await s.phone();
-    expect(await s.server.handle(conn, "screen.watch", { display: 1 })).toEqual({ stream: "sc_1", display: 1, window: 1, relayed: true, mode: "stills" });
-    expect(s.helper.ops("start")[0]).toMatchObject({ codec: "jpeg", scale: 0.5, fps: 1, quality: 0.6 });
-    expect(s.transport.streams[0]!.meta).toMatchObject({ relayed: true, mode: "stills" });
-    expect(SCREEN_RELAY_NOTICE).toBe("Connected through a slow relay: video is not available");
+    expect(await s.server.handle(conn, "screen.watch", { display: 1 })).toEqual({ stream: "sc_1", display: 1, window: 4, relayed: true });
+    expect(s.helper.ops("start")[0]).toMatchObject({ maxKbps: 600, fps: 20, maxWidth: 1280 });
+    expect(s.transport.streams[0]!.meta).toMatchObject({ relayed: true });
+    expect(SCREEN_RELAY_NOTICE).toBe("Less detail: the connection goes through a relay");
     expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 1, relayed: true, mode: "stills" }).success).toBe(true);
     expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, relayed: false }).success).toBe(false);
     expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, mode: "video" }).success).toBe(false);

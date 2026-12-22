@@ -101,6 +101,8 @@ export interface ComputerNodeOptions {
     localServers?: () => readonly { server: string; plugin: string; bundled?: boolean }[];
     /** The person's choice for a tool here (Settings, Tools), for another computer's call of it (`TreeService`'s `mcpSetting`). */
     setting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
+    /** Whether a tool here asks the person itself, app by app, on the computer that calls it (`TreeService`'s `mcpPerApp`). */
+    perApp?: (call: { tool: string; device: string; session: string; level: Level }) => boolean;
     /** The host's listing of its local servers, tools as they are (lane A's `PluginMcp.listing`): the ones ticked
      *  here are what another computer's bots see of them (`mcp.list`, `mcp-listing.ts`). */
     listing?: () => readonly McpListing[];
@@ -167,6 +169,8 @@ export interface ComputerNode {
   /** The local servers other computers run and this one doesn't, as a session of `kind` lists them (lane A's
    *  `PluginMcp` `remoteServers`): each from a computer that runs it, on the computers that do. A server this
    *  computer's host places is never here. */
+  /** Whether that computer lists the tool as one that asks the person itself, app by app (approvals/app-access.ts). */
+  mcpAsksPerApp(computer: string, server: string, tool: string): boolean;
   mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): BotMcpServer[];
   /** Mirror: installs a local server on other computers, with the user's answer for each. */
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
@@ -396,6 +400,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
     ...(o.mcp?.setting ? { mcpSetting: o.mcp.setting } : {}),
+    ...(o.mcp?.perApp ? { mcpPerApp: o.mcp.perApp } : {}),
     ...(o.treeAnswerDelay !== undefined ? { answerDelay: o.treeAnswerDelay } : typeof __MOSS_TEST_BUILD__ === "string" ? { answerDelay: () => slowFileDelay() } : {}),
   });
   const offHolds = serveHolds({ transport: o.transport, registry, mayCall, ...(fence ? { fence } : {}) });
@@ -546,6 +551,10 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     mcpComputers,
     mcpTicks,
     mcpRemoteServers,
+    mcpAsksPerApp: (computer, server, tool) => {
+      const device = registry.get(computer)?.device;
+      return device !== undefined && remoteMcp?.asksPerApp(device, server, tool) === true;
+    },
     mirror: (server, config, computers, session) => mirror({
       transport: o.transport, directory, deviceOf: (name) => registry.get(name)?.device, server, config, computers,
       ...(session ? { session } : {}), ...(o.askUser ? { ask: o.askUser } : {}), ...(fence ? { fence } : {}),

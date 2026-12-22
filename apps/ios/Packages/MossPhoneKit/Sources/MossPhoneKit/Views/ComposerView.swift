@@ -50,6 +50,7 @@ enum ComposerMetrics {
 /// visual only and hidden from VoiceOver until there is voice.
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
+/// Either way the keyboard stays as it was.
 struct ComposerView: View {
     /// Posted by the conversation when the person taps it.
     static let closeRequest = Notification.Name("moss.composer.close")
@@ -475,14 +476,12 @@ struct ComposerView: View {
         Circle().fill(Theme.inverse).frame(width: diameter, height: diameter).overlay(content())
     }
 
+    /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
+    /// keyboard"): up, the composer stays open and empty for the next message; down, nothing opens. The swipe down, a tap on the
+    /// conversation, or a sheet closes it.
     private func send() {
         guard canSend else { return }
-        Task {
-            if await model.send() {
-                focused = false
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
-        }
+        Task { await model.send() }
     }
 
     // MARK: Pictures
@@ -612,11 +611,7 @@ struct QuestionComposerView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
             }
             .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
-            if !question.answerableHere {
-                // Two of its questions read the same: one answer would stand for both, so it is answered on the computer.
-                Label("Answer on another environment. Two questions read the same.", moss: .monitor)
-                    .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-            } else if question.questions.count > 1, draft.unanswered > 0 {
+            if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
             }
@@ -663,12 +658,12 @@ struct QuestionComposerView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
             // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
-            ScrollView { Text(verbatim: q.text).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
                 .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
                 // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
                 // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: q.text))
+                .accessibilityLabel(Text(verbatim: Sealed.visible(q.text)))
                 .accessibilityAddTraits(.isStaticText)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(q.options.indices, id: \.self) { i in

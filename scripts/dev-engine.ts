@@ -12,7 +12,7 @@ import { MOSS_TEAM_ID } from "../packages/core/src/auth/app-token-acl";
 import { pluginBunDigest } from "../packages/core/src/registry/plugin-run";
 import { hostShipTarget } from "../packages/core/src/registry/ship";
 import { hostTarget, runScriptLine } from "./build-daemon";
-import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER, screenDevSignArgs } from "./bundled-binaries";
+import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, guideDevSignArgs, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER, screenDevSignArgs } from "./bundled-binaries";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 import { DYLD_ENTITLEMENT, sealFile } from "./seal-bun-doors";
 import { designatedRequirementOf, DEV_DAEMON_IDENTIFIER, DEV_LINK_IDENTIFIER, DEV_PLUGIN_BUN_IDENTIFIER, devDaemonRequirement, devHelperSignArgs, devLinkSidecarPlan, devPluginBunPath, devPluginBunSignArgs, devPluginBunStale, resolveDevSigningIdentity, signedFacts, type SigningIdentity } from "./dev-daemon-lib";
@@ -183,8 +183,10 @@ export function stageScreenApp(c: DevBuildContext, dir: string, sign: boolean): 
     return;
   }
   if (sign) {
-    const r = run("codesign", screenDevSignArgs(app, c.identity().hash).slice(1));
-    if (r.status !== 0) fail(`codesign of ${app} failed: ${r.stderr.trim()}`);
+    for (const args of [guideDevSignArgs(app, c.identity().hash), screenDevSignArgs(app, c.identity().hash)]) {
+      const r = run("codesign", args.slice(1));
+      if (r.status !== 0) fail(`codesign of ${app} failed: ${r.stderr.trim()}`);
+    }
   }
   c.log(`beside it ${app}${sign ? ` (${SCREEN_IDENTIFIER.dev})` : ""}`);
 }

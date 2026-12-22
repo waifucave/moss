@@ -234,7 +234,9 @@ export function parseEngineInstall(out: string): { installed: boolean; binary: s
  * this app's own resources. Undefined when it couldn't (the app then starts its own bundled engine, as a single app did).
  */
 export async function installEngineCopy(cfg: LauncherConfig & { bundlePath: string; build?: string }): Promise<{ installed: boolean; binary: string; release: string } | undefined> {
-  const r = await run(cfg, ["engine", "install", "--app", cfg.bundlePath, ...(cfg.build !== undefined ? ["--build", cfg.build] : [])]);
+  // 45 s, not the 15 of a login command: on Windows the install waits for a file a virus scanner holds (a few times 6 s at most,
+  // packages/core/src/platform/rename-retry.ts), and an install cut between two of its renames would leave half a set.
+  const r = await run(cfg, ["engine", "install", "--app", cfg.bundlePath, ...(cfg.build !== undefined ? ["--build", cfg.build] : [])], 45_000);
   const placed = r.ok ? parseEngineInstall(r.out) : undefined;
   // An engine already running from an app's own copy defers the install (nothing is placed under it): no home copy yet, none to start from.
   // A copy the engine's own check says doesn't meet its code requirement (macOS) is never started: the app keeps its bundled engine.

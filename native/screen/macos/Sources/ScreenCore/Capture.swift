@@ -86,9 +86,23 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: []), configuration: cfg, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "screen.capture", autoreleaseFrequency: .workItem))
         try await s.startCapture()
-        stream = s
+        // Nobody waited for it: it isn't left running.
+        if takeOrLeave(s) { try? await s.stopCapture(); throw CancellationError() }
         return (w, h)
     }
+
+    private func takeOrLeave(_ s: SCStream) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if !left { stream = s }
+        return left
+    }
+
+    /// Its start or stop took too long and is no longer waited for: nothing of it is used any more, and a stream that still starts is stopped.
+    public func leave() {
+        lock.lock(); left = true; let s = stream; stream = nil; handler = nil; lock.unlock()
+        if let s = s { Task.detached { try? await s.stopCapture() } }
+    }
+    private var left = false
 
     public func stop() async {
         if let s = stream { try? await s.stopCapture() }

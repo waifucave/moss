@@ -271,10 +271,10 @@ describe("the checks the hub already makes hold on both doors", () => {
     expect(e.remote.list()[0]!.attached).toBe(true);
   });
 
-  test("a relayed link gives the window stills, or says why not, and never stalls: B sends JPEG pictures and the window reads them", async () => {
+  test("a preview on a relayed link gives the window stills and never stalls: B sends JPEG pictures and the window reads them", async () => {
     const e = viewerEngines();
     e.net.setPath("A", "B", "relay");
-    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1, preview: true });
     expect(answer).toMatchObject({ relayed: true, mode: "stills" });
     expect(e.helper.ops("start")[0]).toMatchObject({ codec: "jpeg", fps: 1, scale: 0.5 });
     const w = e.window(7);
@@ -381,11 +381,11 @@ describe("a window that stops reading never stalls B", () => {
     expect(stale.length).toBeLessThan(N - 20);
   });
 
-  test("stills on a relayed link: a stalled window just misses pictures, and the next one it reads is current", async () => {
+  test("a preview's stills on a relayed link: a stalled window just misses pictures, and the next one it reads is current", async () => {
     const e = viewerEngines({ backlogMax: 100_000 });
     e.net.setPath("A", "B", "relay");
-    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
-    expect(answer).toMatchObject({ relayed: true, mode: "stills", window: 1 });
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1, preview: true });
+    expect(answer).toMatchObject({ relayed: true, mode: "stills" });
     const { w, ackUp, readAll } = await opened(e, answer);
     const picture = (ts: number) => frameBytes(true, ts, [0xff, 0xd8, ...Array(40_000).fill(ts % 250), 0xff, 0xd9]);
     e.helper.video(encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" }));
