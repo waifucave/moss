@@ -34,7 +34,8 @@ public final class GuideView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: GuideView.width, height: 10))
         self.actions = actions
         let icon = DragIcon()
-        icon.image = NSWorkspace.shared.icon(forFile: app.path)
+        // From the app itself: macOS gives an empty frame for an icon it has not made ready yet.
+        icon.image = NSImage(contentsOf: app.appendingPathComponent("Contents/Resources/icon.icns")) ?? NSWorkspace.shared.icon(forFile: app.path)
         icon.app = app
         icon.canDrag = words.drag
         icon.imageScaling = .scaleProportionallyUpOrDown

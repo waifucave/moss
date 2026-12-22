@@ -838,7 +838,7 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     let spent = c.st(|s| s.wire_bytes) - still_bytes;
     let most = u64::from(screen.px_w) * u64::from(screen.px_h) / 2;
     row("child_still_screen_sharp_after_s", format!("{:.1}, {spent} bytes", 1.8 + sharp.elapsed().as_secs_f64()));
-    check("child_still_screen_is_sharp_soon", quiet && (spent as u64) < most, format!("{spent} bytes, at most {most}"));
+    check("child_still_screen_is_sharp_soon", quiet && spent < most, format!("{spent} bytes, at most {most}"));
     let n0 = c.st(|s| s.frames.len());
     pump(3000);
     let still = c.st(|s| s.frames.len()) - n0;

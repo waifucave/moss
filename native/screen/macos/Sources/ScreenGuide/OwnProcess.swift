@@ -36,14 +36,15 @@ enum OwnProcess {
         return Answer(status: status, output: output)
     }
 
-    /// One of macOS's own tools; its exit code, or -1.
-    static func tool(_ path: String, _ args: [String], seconds: Double) -> Int32 {
-        let p = Process()
+    /// One of macOS's own tools: its exit code (-1 when it didn't start) and what it said.
+    static func tool(_ path: String, _ args: [String], seconds: Double) -> Answer {
+        let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: path); p.arguments = args
-        p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return -1 }
+        p.standardInput = FileHandle.nullDevice; p.standardOutput = out; p.standardError = out
+        do { try p.run() } catch { return Answer(status: -1, output: Data()) }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { if p.isRunning { p.terminate() } }
+        let said = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return p.terminationStatus
+        return Answer(status: p.terminationStatus, output: said)
     }
 }

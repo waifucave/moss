@@ -80,7 +80,10 @@ enum GuidePictures {
 
         // No entry: macOS asks once, and its question stays although MOSS Screen, which asked, has ended.
         let g = OpenGuide(app)
-        check("asks_macos", g.wait(20) { $0.contains { $0.contains("\"did\":\"ask\"") } })
+        var asking = 0
+        check("asks_macos", g.wait(20) { if !copies().isEmpty { asking += 1 }; return $0.contains { $0.contains("\"did\":\"ask\"") } })
+        // The same look finds it while it asks: what is not found later isn't there.
+        check("moss_screen_is_seen_while_it_asks", asking > 0)
         usleep(3_000_000)
         check("window_is_up", g.runs)
         Harness.row("guide_windows_on_the_screen", owners())

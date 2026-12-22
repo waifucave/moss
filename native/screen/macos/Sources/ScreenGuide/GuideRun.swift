@@ -189,13 +189,15 @@ public final class GuideRun: NSObject, NSWindowDelegate {
                 var line: [String: Any]
                 switch a {
                 case .clear(let p):
-                    let args = Permissions.clearArgs(id: id, p)
-                    let r = args.map { OwnProcess.tool("/usr/bin/tccutil", $0, seconds: 10) }
-                    line = ["did": "clear", "permission": p.rawValue, "ok": r == 0]
+                    // The command knows an app only once Launch Services does.
+                    LSRegisterURL(app as CFURL, true)
+                    let r = Permissions.clearArgs(id: id, p).map { OwnProcess.tool("/usr/bin/tccutil", $0, seconds: 10) }
+                    line = ["did": "clear", "permission": p.rawValue, "ok": r?.status == 0]
+                    if let r = r, r.status != 0 { line["why"] = String(String(decoding: r.output, as: UTF8.self).prefix(120)) }
                 case .ask(let p):
                     // Through Launch Services and to the front: macOS showed and listed nothing for a request made from the background.
                     let r = OwnProcess.tool("/usr/bin/open", ["-n", "-W", "-a", app.path, "--args", "--ask", p.rawValue], seconds: 10)
-                    line = ["did": "ask", "permission": p.rawValue, "ok": r == 0]
+                    line = ["did": "ask", "permission": p.rawValue, "ok": r.status == 0]
                 case .openList:
                     usleep(700_000)
                     DispatchQueue.main.async { MainActor.assumeIsolated { self.openPage() } }
