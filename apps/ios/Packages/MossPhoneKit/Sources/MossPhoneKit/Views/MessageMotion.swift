@@ -30,15 +30,13 @@ enum MessageMotion {
     /// By then every spring stands still.
     static let over = 1.0
 
-    /// Each push is a spring of its own and they add up. The system's own spring takes over from the one before it, and when that
-    /// one's damping was another (a bubble is one further from the end now) it goes on from its time: the bubble jumped.
+    /// The same as an animation, for what moves by itself.
     private struct Push: CustomAnimation {
-        let near: Double
         func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
-            time >= over ? nil : value.scaled(by: 1 - springAt(time, near))
+            time >= over ? nil : value.scaled(by: 1 - springAt(time, 1))
         }
     }
-    static func spring(_ near: Double) -> Animation { Animation(Push(near: near)) }
+    static let spring = Animation(Push())
 
     /// A bubble that comes by itself: a little smaller and lower, for a moment.
     static let smaller = 1 - 0.2 * strength, lower: CGFloat = 10, shows = 0.14
@@ -76,30 +74,84 @@ final class ChatRoom {
     @ObservationIgnored var sight: CGFloat = 1000
 
     func measured(_ key: String, _ height: CGFloat) { if heights[key] != height { heights[key] = height } }
-}
 
-/// Where a bubble stands: how many are between it and the end, and how much stands beneath it.
-struct BubblePlace: Equatable {
-    var after = 0
-    var below: CGFloat = 0
-    var moves = false
-    /// As much beneath it and it is out of sight, before the change too: it is simply where it is.
-    var sight = CGFloat.infinity
-}
+    /// The clock of the bubbles that make room (s): it runs only while one of them moves.
+    private(set) var now = 0.0
+    @ObservationIgnored private var moving: [ObjectIdentifier: Moves] = [:]
+    @ObservationIgnored private var link: CADisplayLink?
+    var runs: Bool { link != nil }
 
-/// A bubble that makes room: it is drawn where it was and springs to where it is now.
-struct MakesRoom: ViewModifier {
-    let place: BubblePlace
-    func body(content: Content) -> some View {
-        content.animation(place.moves && place.below < place.sight ? MessageMotion.spring(MessageMotion.near(max(0, place.after - 1))) : nil) {
-            $0.modifier(Follows(followed: place.below, below: place.below))
+    func runs(_ m: Moves) {
+        moving[ObjectIdentifier(m)] = m
+        guard link == nil else { return }
+        let l = CADisplayLink(target: Frames(self), selector: #selector(Frames.frame))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+    func tick(from start: Double, to now: Double) {
+        moving = moving.filter { $0.value.tick(from: start, to: now) }
+        self.now = now
+        if moving.isEmpty { link?.invalidate(); link = nil }
+    }
+    /// The display link holds on to its target: this one lets the conversation go.
+    private final class Frames: NSObject {
+        weak var room: ChatRoom?
+        init(_ room: ChatRoom) { self.room = room }
+        @MainActor @objc func frame(_ link: CADisplayLink) {
+            guard let room else { link.invalidate(); return }
+            room.tick(from: link.timestamp, to: link.targetTimestamp)
         }
     }
-    private struct Follows: ViewModifier, @preconcurrency Animatable {
-        var followed: CGFloat
-        let below: CGFloat
-        var animatableData: CGFloat { get { followed } set { followed = newValue } }
-        func body(content: Content) -> some View { content.offset(y: below - followed) }
+}
+
+/// Where a bubble stands: how many are between it and the end, and how much stands beneath it (none: out of sight, it is simply
+/// where it is).
+struct BubblePlace: Equatable {
+    var after = 0
+    var below: CGFloat?
+    var moves = false
+}
+
+/// What one bubble still has to go: each push is a spring of its own, and they add up.
+@MainActor
+final class Moves {
+    private var pushes: [(way: CGFloat, near: Double, at: Double?)] = []
+    private var below: CGFloat?
+
+    /// The bubble stands at `place` now: it is drawn where it was, and goes there.
+    func stands(at place: BubblePlace, in room: ChatRoom) {
+        guard place.below != below else { return }
+        if place.moves, let was = below, let now = place.below {
+            pushes.append((now - was, MessageMotion.near(max(0, place.after - 1)), nil))
+            room.runs(self)
+        }
+        below = place.below
+    }
+    /// How far it still is from its place. The clock is only read, and so only followed, while there is a way.
+    func way(in room: ChatRoom) -> CGFloat {
+        if pushes.isEmpty { return 0 }
+        let now = room.now
+        return pushes.reduce(0) { $0 + $1.way * MessageMotion.springAt($1.at.map { max(0, now - $0) } ?? 0, $1.near) }
+    }
+    /// What began since the last frame begins at `start`; false once the bubble stands.
+    func tick(from start: Double, to now: Double) -> Bool {
+        for i in pushes.indices where pushes[i].at == nil { pushes[i].at = start }
+        pushes.removeAll { now - ($0.at ?? now) > MessageMotion.over }
+        return !pushes.isEmpty
+    }
+}
+
+/// A bubble that makes room: it is drawn where it was and springs to where it is now. By our own clock: the system's animations
+/// jumped to near their end when a bubble's spring changed with its place (it is one further from the end).
+struct MakesRoom: ViewModifier {
+    let place: BubblePlace
+    let room: ChatRoom?
+    @State private var moves = Moves()
+    func body(content: Content) -> some View { content.offset(y: way) }
+    private var way: CGFloat {
+        guard let room else { return 0 }
+        moves.stands(at: place, in: room)
+        return moves.way(in: room)
     }
 }
 
@@ -110,7 +162,7 @@ struct Arrives: ViewModifier {
     init(_ comes: Bool, anchor: UnitPoint = .bottomLeading) { self.anchor = anchor; _here = State(initialValue: !comes) }
     func body(content: Content) -> some View {
         content
-            .animation(MessageMotion.spring(1)) { $0.scaleEffect(here ? 1 : MessageMotion.smaller, anchor: anchor).offset(y: here ? 0 : MessageMotion.lower) }
+            .animation(MessageMotion.spring) { $0.scaleEffect(here ? 1 : MessageMotion.smaller, anchor: anchor).offset(y: here ? 0 : MessageMotion.lower) }
             .animation(.easeOut(duration: MessageMotion.shows)) { $0.opacity(here ? 1 : 0) }
             .onAppear { here = true }
     }
@@ -128,7 +180,7 @@ struct Leaves: ViewModifier {
     }
     func body(content: Content) -> some View {
         content
-            .animation(MessageMotion.spring(1)) { $0.modifier(On(way: way ?? .zero, left: left)) }
+            .animation(MessageMotion.spring) { $0.modifier(On(way: way ?? .zero, left: left)) }
             .animation(.easeOut(duration: MessageMotion.leaves)) { $0.opacity(left == 0 ? 1 : 0) }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at in
                 guard left != 0 else { return }
@@ -201,7 +253,7 @@ struct ComingPiece<Content: View>: View {
             .modifier(Arrives(comes && (from == nil || !isBubble)))
             .background(alignment: .bottomLeading) { if !isBubble, let from { GivesWay(from: from) } }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(key, $0) }
-            .modifier(MakesRoom(place: place))
+            .modifier(MakesRoom(place: place, room: room))
     }
 }
 

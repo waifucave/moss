@@ -20,6 +20,31 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(MessageMotion.damping(1), 1 - MessageMotion.bounce, accuracy: 1e-9)
     }
 
+    /// A bubble on its way is one further from the end when the next one comes: its ways add up, it never jumps, and the clock
+    /// stops once it stands. What is out of sight has no way to go.
+    @MainActor func testABubbleOnItsWayGoesOnWhenTheNextOneComes() {
+        let room = ChatRoom(), bubble = Moves()
+        bubble.stands(at: BubblePlace(after: 0, below: 0), in: room)
+        XCTAssertFalse(room.runs)
+        bubble.stands(at: BubblePlace(after: 1, below: 60, moves: true), in: room)
+        XCTAssertEqual(bubble.way(in: room), 60, "drawn where it was")
+        XCTAssertTrue(room.runs)
+        room.tick(from: 100, to: 100.1)
+        let before = bubble.way(in: room)
+        XCTAssertLessThan(before, 60)
+        bubble.stands(at: BubblePlace(after: 2, below: 100, moves: true), in: room)
+        XCTAssertEqual(bubble.way(in: room), before + 40, accuracy: 0.001)
+        room.tick(from: 100.1, to: 100.1 + 1.0 / 60)
+        XCTAssertEqual(bubble.way(in: room), before + 40, accuracy: 12, "a frame later it is still about there")
+        var now = 100.12
+        while room.runs, now < 105 { now += 1.0 / 60; room.tick(from: now - 1.0 / 60, to: now) }
+        XCTAssertEqual(now, 101.1, accuracy: 0.1)
+        XCTAssertEqual(bubble.way(in: room), 0)
+        bubble.stands(at: BubblePlace(after: 30), in: room)
+        bubble.stands(at: BubblePlace(after: 3, below: 100, moves: true), in: room)
+        XCTAssertFalse(room.runs)
+    }
+
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
     private func play(_ does: [(Double, String?)], until: Double = 10_000) -> [(at: Double, shown: String?)] {
         var line = ThinkingLine(), out: [(at: Double, shown: String?)] = [], now = 0.0, rest = does

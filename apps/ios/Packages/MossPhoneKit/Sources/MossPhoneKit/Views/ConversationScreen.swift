@@ -63,27 +63,30 @@ public struct ConversationScreen: View {
         guard busy, topBot != nil else { return busy }
         return model.stepLine != nil && model.question == nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
-    /// Where each bubble of a bot's conversation stands, from the end up (`MakesRoom`): a row's own last bubble, and what stands over the row.
+    /// Where each bubble of a bot's conversation in sight stands, from the end up (`MakesRoom`): a row's own last bubble, and what
+    /// stands over the row.
     private func bubblePlaces() -> [String: (end: BubblePlace, top: BubblePlace)] {
         guard topBot != nil else { return [:] }
         let now = ProcessInfo.processInfo.systemUptime
-        let moves = room.awake && followsEnd && !reduceMotion && !Motion.stillForTests && now >= gliding && now - model.movedAt < 1.2
-        var place = BubblePlace(moves: moves)
+        var place = BubblePlace(moves: room.awake && followsEnd && !reduceMotion && !Motion.stillForTests && now >= gliding && now - model.movedAt < 1.2)
+        var below: CGFloat = 0, sight = CGFloat.infinity
         var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
         if writing {
             place.after = 1
-            place.below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.role, before: .bot)
+            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.role, before: .bot)
         }
-        for i in model.messages.indices.reversed() {
-            let m = model.messages[i], end = place
-            let bubbles = Double(place.after) > MessageMotion.reach ? 1 : MessageRow.bubbles(of: m)
-            for n in 0..<bubbles { place.below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
+        for i in model.messages.indices.reversed() where below < sight {
+            let m = model.messages[i]
+            place.below = below
+            let end = place, bubbles = MessageRow.bubbles(of: m)
+            for n in 0..<bubbles { below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
             place.after += bubbles
+            place.below = below
             // What stood at the top of the screen before the newest message came still goes out of it.
-            if i == model.messages.count - 1 { place.sight = room.sight + place.below + 80 }
+            if i == model.messages.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
-            if let day = room.heights["day/" + m.rowID] { place.below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { place.below += ChatRhythm.extra(after: model.messages[i - 1].role, before: m.role) }
+            if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
+            else if i > 0 { below += ChatRhythm.extra(after: model.messages[i - 1].role, before: m.role) }
         }
         return out
     }
@@ -149,13 +152,14 @@ public struct ConversationScreen: View {
                                 .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
                                 .accessibilityAddTraits(.isHeader)
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room.measured("day/" + m.rowID, $0) } }
-                                .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace()))
+                                .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
                         }
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: topBot == nil ? nil : room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })
+                            .equatable()
                             .modifier(MessageActions(message: m, model: model))
                             .modifier(BubbleColumn(outgoing: m.role == .user))
                             .id(m.rowID)
@@ -612,7 +616,7 @@ private struct BubbleColumn: ViewModifier {
     }
 }
 
-struct MessageRow: View {
+struct MessageRow: View, @MainActor Equatable {
     @State private var galleryFiles: Set<Int> = []
     let message: ChatMessage
     let botName: String
@@ -704,7 +708,7 @@ struct MessageRow: View {
                 }
                 .modifier(Arrives(comes))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(message.rowID, pieces.count), $0) }
-                .modifier(MakesRoom(place: place))
+                .modifier(MakesRoom(place: place, room: room))
             }
         }
         .onPreferenceChange(CodeGalleryFiles.self) { galleryFiles = $0 }
@@ -717,11 +721,18 @@ struct MessageRow: View {
     private var comes: Bool { room?.awake == true && !reduceMotion && MessageMotion.comes(message.cameAt) }
     /// Where this row's bubble `i` of `count` stands.
     private func stands(_ i: Int, of count: Int) -> BubblePlace {
+        guard var below = place.below else { return place }
         var p = place
-        for n in (i + 1)..<max(i + 1, count) { p.below += (room?.heights[ChatRoom.piece(message.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
+        for n in (i + 1)..<max(i + 1, count) { below += (room?.heights[ChatRoom.piece(message.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
         p.after += count - 1 - i
+        p.below = below
         return p
     }
+    /// A row of a bot's conversation is drawn anew only when something of it changed, however long the conversation is.
+    static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.room != nil && a.room === b.room && a.place == b.place && a.message == b.message && a.botName == b.botName && a.mark == b.mark && a.answered == b.answered
+    }
+
     /// How many bubbles and components a message stands as.
     static func bubbles(of m: ChatMessage) -> Int {
         guard m.role == .bot, !m.markdownOnly, !m.text.isEmpty else { return 1 }
@@ -799,7 +810,7 @@ struct MessageRow: View {
             row.modifier(Leaves(comes && message.sent, room: room))
                 .modifier(Arrives(comes && !message.sent, anchor: message.role == .user ? .bottomTrailing : .bottomLeading))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.piece(message.rowID, 0), $0) }
-                .modifier(MakesRoom(place: place))
+                .modifier(MakesRoom(place: place, room: room))
         } else { row }
     }
 
