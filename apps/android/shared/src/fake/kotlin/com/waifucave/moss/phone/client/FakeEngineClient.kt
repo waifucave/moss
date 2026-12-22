@@ -950,9 +950,9 @@ class FakeEngineClient(
     /** The status line a subject shows now, as the first `events()` snapshot would tell it. */
     fun statusLine(session: String): String? = statusLines[session]
 
-    fun startTurn(session: String) {
-        statusLines[session] = "Working"
-        emit(EngineEvent.StatusLine(session, "Working"))
+    fun startTurn(session: String, line: String = "Working") {
+        statusLines[session] = line
+        emit(EngineEvent.StatusLine(session, line))
     }
 
     /** Ends the running turn of a session with a reply. */

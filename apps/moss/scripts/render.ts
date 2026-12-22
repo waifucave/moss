@@ -72,7 +72,6 @@ const engine = readme
   // Two more working faces, reading a file and a site.
   running: basic || visual || neutral ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
-    ...(process.env.MOSS_RENDER_SCENES === "tool-icons" ? { fern: { name: "attach_environment", argsJson: "{}" } } : {}),
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
@@ -120,10 +119,6 @@ if (readme) {
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
 } else {
   engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
-  if (process.env.MOSS_RENDER_SCENES === "tool-icons") {
-    engine.say("fern", { type: "user_message", text: "Copy the notes to the Studio environment.", clientName: "MOSS" });
-    engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "working", name: "Fern", tool: "attach_environment", since: Date.now() });
-  }
   if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
   // Kite's conversation ends with a reply in Markdown and a question she is waiting on (the question scene).
   engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });

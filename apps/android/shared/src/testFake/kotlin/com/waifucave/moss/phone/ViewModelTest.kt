@@ -454,41 +454,6 @@ class ViewModelTest {
         assertEquals("Hello, I am Hazel. What would you like to do?", c.conversation(bot.id, null, 10).messages.single().text)
     }
 
-    @Test fun whatANewBotShouldDoIsItsInstructionsAndEmptyIsTheBotOfToday() = runTest {
-        val c = fake()
-        val m = NewBotModel(c)
-        m.load()
-        m.name = "Cook"; m.task = "  Plan our meals.\nWe don't eat fish.\n"
-        val cook = m.create()!!
-        assertEquals("Plan our meals.\nWe don't eat fish.", c.host(HostCalls.instructions(cook.id)))
-        assertEquals("the next one starts empty", listOf("", ""), listOf(m.name, m.task))
-        m.name = "Hazel"; m.task = " \n "
-        assertEquals("", c.host(HostCalls.instructions(m.create()!!.id)))
-        m.name = "Late"; m.task = "Water the plants."
-        c.failNext = FakeEngineClient.Failure("down")
-        assertNull(m.create())
-        assertEquals("a make that failed keeps the words", listOf("Late", "Water the plants."), listOf(m.name, m.task))
-    }
-
-    @Test fun whatABotShouldDoIsReadThenChangedAndSavedWhole() = runTest {
-        val c = fake()
-        val m = BotInstructionsModel("alpha", c)
-        assertFalse("nothing to save before the text there was read", m.changed)
-        m.load()
-        val there = m.saved!!
-        assertTrue(there.isNotEmpty()); assertEquals(there, m.draft)
-        m.draft = "$there Ask before you buy anything."
-        assertTrue(m.changed)
-        assertTrue(m.save())
-        assertFalse(m.changed)
-        assertEquals("$there Ask before you buy anything.", c.host(HostCalls.instructions("alpha")))
-        c.keepsInstructions = true
-        m.draft = "Something else"
-        assertFalse(m.save())
-        assertEquals("Update MOSS on this environment to change this here.", m.note)
-        assertEquals("the words stay", "Something else", m.draft)
-    }
-
     @Test fun newBotRefusalLeavesTheSheet() = runTest {
         val c = fake()
         val m = NewBotModel(c)

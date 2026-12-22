@@ -2,7 +2,6 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
-import { iconInk } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -221,7 +220,7 @@ const SHOW_OPEN_QUESTION = `(async () => {
 })()`;
 
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
-function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolIcon?: string): string {
+function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
   return `(async () => {
     const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
       const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
@@ -235,33 +234,7 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
     const line = faces[1].closest('[data-status-line]');
     if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
       throw new Error("Expected one animated indicator and its spoken status");
-    const expected = ${JSON.stringify(toolIcon ?? "")};
-    let activeLoop;
-    let initialTime;
-    if (expected) {
-      const svg = line.querySelector("[data-moss-icon]");
-      if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
-        throw new Error("Missing tool icon " + expected);
-      const box = svg.getBoundingClientRect();
-      const paths = [...svg.querySelectorAll("path")];
-      const output = [...svg.querySelectorAll("line")];
-      if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : expected === "terminal" ? 3 : 2) ||
-          output.length !== (expected === "terminal" ? 3 : 0) ||
-          [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== ${iconInk.strokeWidth} ||
-            getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
-        throw new Error("A status glyph changed size or pen in the MOSS window: " + expected);
-      if (expected !== "attach") {
-        const part = svg.querySelector("[data-tool-motion]");
-        const loop = part?.getAnimations()[0];
-        const tracks = part?.getAnimations({ subtree: true }) ?? [];
-        if (!loop || tracks.length !== (expected === "terminal" ? 7 : 1) ||
-            tracks.some(a => a.playState !== "running" || a.effect.getTiming().duration !== (expected === "terminal" ? 1667 : 1920)))
-          throw new Error("Missing running tool motion for " + expected + " " +
-          JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
-        activeLoop = loop;
-        initialTime = loop.currentTime;
-      }
-    }
+    if (line.querySelector("[data-moss-icon]")) throw new Error("A bot's turn shows no tool");
     const first = faces.map((c) => c.toDataURL());
     const moved = [false, false];
     for (let frame = 0; frame < 5; frame++) {
@@ -272,7 +245,6 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
     }));
-    if (activeLoop && !(activeLoop.currentTime > initialTime)) throw new Error("The running tool stood still for " + expected);
   })()`;
 }
 
@@ -712,11 +684,6 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
-  if (only === "tool-icons") return [
-    { name: "tool-icons-attach", go: { bot: "fern", panel: false, strip: false, calm: false }, run: turnMotion("Fern", "working", "attach") },
-    { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
-    { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
-  ];
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
   // settings, and in the menu bar's panel.
   if (only === "face-ink") return [
@@ -746,7 +713,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     ...(bot === "cobalt" ? { press: "[data-load-streets]", after: `(async () => {
       for (let i = 0; i < 95 && !document.querySelector(".basic-map__source"); i++) await new Promise(resolve => setTimeout(resolve, 100));
     })()` } : {}),
-  })), { name: "bot-blocks-answers", go: { bot: "wren", panel: false, strip: false }, run: `(async () => {
+  })), { name: "bot-blocks-words-all-top", go: { bot: "ada", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 900)); document.querySelector(".messages").scrollTop = 0; })()` }, { name: "bot-blocks-answers", go: { bot: "wren", panel: false, strip: false }, run: `(async () => {
     for (let i = 0; i < 80; i++) {
       if (document.querySelectorAll("[data-answer]").length === 3) return;
       await new Promise(resolve => setTimeout(resolve, 100));

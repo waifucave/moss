@@ -20,7 +20,7 @@ import { replyPieces } from "./replyPieces";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
-import { conversationChrome, ConversationEdge, MossIcon, ToolIcon, toolIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -607,9 +607,6 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
       {props.bot.mood === "asking"
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
         : <div className="bubble bubble--bot">
-            {props.bot.mood === "working" && props.bot.tool
-              ? <ToolIcon name={toolIcon(props.bot.tool)} running size={18} calm={faceMotion.calm} />
-              : null}
             <TurnDots still={faceMotion.calm} />
           </div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>

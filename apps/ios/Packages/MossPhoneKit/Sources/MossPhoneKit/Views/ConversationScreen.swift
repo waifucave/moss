@@ -143,14 +143,7 @@ public struct ConversationScreen: View {
                     }
                     if busy {
                         HStack {
-                            HStack(spacing: 7) {
-                                if pending.isEmpty, !model.reconnecting, let icon = model.activeTool {
-                                    LiveToolGlyph(icon: icon)
-                                }
-                                ThinkingDots()
-                            }
-                            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
-                            .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+                            TurnBubble(bot: topBot != nil, tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
                             Spacer()
                         }
                         .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
@@ -412,6 +405,21 @@ public struct ConversationScreen: View {
 private extension ScrollGeometry {
     var chatAtEnd: Bool {
         contentOffset.y + containerSize.height - contentInsets.bottom >= contentSize.height - 24
+    }
+}
+
+/// The bubble of a turn that runs. A bot's holds the dots and nothing else, one size from the first dot to the answer: the tools it
+/// uses are never shown. A coding session's names its live tool beside them.
+struct TurnBubble: View {
+    let bot: Bool
+    let tool: MossIcon?
+    var body: some View {
+        HStack(spacing: 7) {
+            if !bot, let tool { LiveToolGlyph(icon: tool) }
+            ThinkingDots()
+        }
+        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
+        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
     }
 }
 

@@ -12,8 +12,10 @@ import com.waifucave.moss.phone.ui.LocalNow
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.SettingsScreen
 import com.waifucave.moss.phone.ui.fieldWords
+import com.waifucave.moss.phone.vm.BotInstructionsModel
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.HostSettingsModel
+import com.waifucave.moss.phone.vm.NewBotModel
 import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -37,6 +39,41 @@ class HostSettingsTest {
         return client to model
     }
     private suspend fun FakeEngineClient.settle(kind: CardOption.Kind) { val card = cards().last(); answer(card, card.options.first { it.kind == kind }, emptyList()) }
+
+    @Test fun whatANewBotShouldDoIsItsInstructionsAndEmptyIsTheBotOfToday() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = NewBotModel(c)
+        m.load()
+        m.name = "Cook"; m.task = "  Plan our meals.\nWe don't eat fish.\n"
+        val cook = m.create()!!
+        assertEquals("Plan our meals.\nWe don't eat fish.", c.host(HostCalls.instructions(cook.id)))
+        assertEquals("the next one starts empty", listOf("", ""), listOf(m.name, m.task))
+        m.name = "Hazel"; m.task = " \n "
+        assertEquals("", c.host(HostCalls.instructions(m.create()!!.id)))
+        m.name = "Late"; m.task = "Water the plants."
+        c.failNext = FakeEngineClient.Failure("down")
+        assertNull(m.create())
+        assertEquals("a make that failed keeps the words", listOf("Late", "Water the plants."), listOf(m.name, m.task))
+    }
+
+    @Test fun whatABotShouldDoIsReadThenChangedAndSavedWhole() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = BotInstructionsModel("alpha", c)
+        assertFalse("nothing to save before the text there was read", m.changed)
+        m.load()
+        val there = m.saved!!
+        assertTrue(there.isNotEmpty()); assertEquals(there, m.draft)
+        m.draft = "$there Ask before you buy anything."
+        assertTrue(m.changed)
+        assertTrue(m.save())
+        assertFalse(m.changed)
+        assertEquals("$there Ask before you buy anything.", c.host(HostCalls.instructions("alpha")))
+        c.keepsInstructions = true
+        m.draft = "Something else"
+        assertFalse(m.save())
+        assertEquals("Update MOSS on this environment to change this here.", m.note)
+        assertEquals("the words stay", "Something else", m.draft)
+    }
 
     @Test fun theTabsAreTheDesktopsWithPluginFieldsUnderPlugins() = runTest {
         for (app in PhoneApp.entries) {

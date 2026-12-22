@@ -151,6 +151,20 @@ class ChatInteractionTest {
         compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
     }
 
+    /** Nothing the bot does meanwhile changes the thinking bubble: one size from the first dot until the answer, and no tool in it. */
+    @Test fun theThinkingBubbleKeepsItsSizeWhileAToolRuns() {
+        val c = chat(top = false)
+        compose.runOnIdle { c.startTurn("s_alpha") }
+        fun size() = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().size
+        val start = size()
+        assertTrue(start.width > 0)
+        for (line in listOf("Alpha is using the browser", "Alpha is reading a long page about trains", "Alpha is thinking")) {
+            compose.runOnIdle { c.startTurn("s_alpha", line) }
+            compose.waitForIdle()
+            assertEquals(line, start, size())
+        }
+    }
+
     @Test fun leftSwipeQuotesAndCancelClearsTheStrip() {
         chat()
         compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
