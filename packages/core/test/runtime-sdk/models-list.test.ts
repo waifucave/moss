@@ -23,8 +23,8 @@ describe("models.list", () => {
       const parsed = ModelListing.safeParse(m);
       if (!parsed.success) throw new Error(`${m.id}: ${parsed.error.message}`);
     }
-    // Every servable row is there: nothing was cut to fit.
-    const blockedProviders = new Set(catalog.providers.filter((p) => p.risk.class === "blocked" || p.scope !== "llm").map((p) => p.id));
+    // Every servable row is there: nothing was cut to fit. (The model MOSS runs itself is listed where this computer has it: `test/local-model`.)
+    const blockedProviders = new Set(catalog.providers.filter((p) => p.risk.class === "blocked" || p.scope !== "llm" || p.id === "local").map((p) => p.id));
     // A mode the account's own list must show (the Codex tiers) is offered only once that list is read: none here.
     const servable = catalog.models.filter((r) => !blockedProviders.has(r.providerId) && r.status !== "blocked" && r.status !== "deprecated" && !toolsRefusedFor(r) && r.variant?.value.accountListed !== true);
     expect(result.models.map((m) => m.id).sort()).toEqual(servable.map((r) => r.key).sort());

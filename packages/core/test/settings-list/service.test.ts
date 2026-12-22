@@ -357,6 +357,22 @@ describe("settings.set on this environment", () => {
     expect((await read(phone))?.value).toBe("Field notes");
   });
 
+  test("the local model is a switch in Models; on a computer that can't run it, a line that says why; with none in the build, nothing", async () => {
+    const w = world();
+    let now: ReturnType<NonNullable<typeof w.sources.localModel>> = { state: "ready", name: "Small" };
+    w.sources.localModel = () => now;
+    w.sources.setLocalModel = async (on) => { now = { state: on ? "ready" : "off", name: "Small" }; };
+    const entry = async () => { await w.list.refresh(); return (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "model.local"); };
+    expect(await entry()).toMatchObject({ section: "models", kind: "toggle", value: true, change: "yes" });
+    expect((await entry())!.help).toContain("not for big jobs");
+    await w.list.set(phone, { computer: "Studio", id: "model.local", value: false });
+    expect((await entry())!.value).toBe(false);
+    now = { state: "unavailable", name: "Small", reason: "This computer has too little memory for the local model." };
+    expect(await entry()).toMatchObject({ kind: "state", value: "This computer has too little memory for the local model.", change: "no" });
+    now = { state: "unavailable", reason: "This build of MOSS has no local model." };
+    expect(await entry()).toBeUndefined();
+  });
+
   test("phone and desktop share independent choices for two bots and coding sessions", async () => {
     const w = world();
     const settings = Settings.parse({ schemaVersion: 3 });

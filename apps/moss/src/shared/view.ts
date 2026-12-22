@@ -180,6 +180,8 @@ export interface SetupRow {
   recommended?: Record<string, { model: string; effort?: string }>;
   /** The local servers that answered, each one the person has, with how many models it lists (0: none pulled yet). */
   local?: Record<string, number>;
+  /** The model MOSS runs itself, where this environment has it: it answers while nothing is set up. */
+  localModel?: { model: string; name: string };
   dismissed: boolean;
 }
 

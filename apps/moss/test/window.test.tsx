@@ -855,6 +855,21 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
+  test("with the local model here the guide says one can start without a provider, and the conversation says what answers until then", async () => {
+    const local = { ...NOT_SET, localModel: { model: "local/small", name: "Small" } };
+    const guide = await withGuide(view({ setup: local }), { setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", auth: [{ index: 0, method: "api-key", state: "signed-out" }] }] });
+    expect(guide.container.querySelector("[data-setup-ready]")!.textContent).toContain("Small on this environment answers");
+    expect(guide.container.ownerDocument.querySelector("[data-setup=skip]")!.textContent).toBe("Start without one");
+    guide.unmount();
+    const r = await withGuide(view({ setup: { ...local, dismissed: true } }), {});
+    expect(r.container.querySelector("[data-setup-recovery]")).toBeNull();
+    const note = r.container.querySelector(".messages [data-setup-local]")!;
+    expect(note.textContent).toContain("Small on this environment answers until you choose a provider");
+    fireEvent.click(note.querySelector("button")!);
+    expect(r.container.querySelector("[data-setup-step=providers]")).not.toBeNull();
+    r.unmount();
+  });
+
   test("the terms come before a provider's way in", async () => {
     const r = await withGuide(view({ setup: NOT_SET }), {
       setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", terms: { text: "Be kind." }, auth: [{ index: 0, method: "api-key", state: "signed-out" }] }],

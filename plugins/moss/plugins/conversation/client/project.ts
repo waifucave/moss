@@ -362,6 +362,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: false };
         break;
       }
+      case "continuity_warning": {
+        // The model MOSS runs itself answered, for want of a connection. The runtime's other notices aren't shown here.
+        const text = str(e.text)?.trim();
+        if (e.warning === "local_model" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        break;
+      }
       case "hook_notice": {
         // The engine's word on why a turn failed (`agent_notice` in a code session's agent log) says it in the failed turn's own
         // line, never as a second one; it comes just before the turn's end, or just after it. Other notices aren't shown here.

@@ -33,7 +33,7 @@ import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteR
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
-import { localModel } from "./local-model/address";
+import { isLocalModel, localModel } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
 import { noConnectionTo } from "./local-model/link";
 import { keptMeanwhile } from "./local-model/meanwhile";
@@ -3827,7 +3827,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // worked, and no slot's probe failed: only a complete read may change the default on disk (setup-state.ts).
     readPresent: () => readProviders({ presence: () => credentialPresenceFrom(secrets), auth: () => pluginAuth, local: () => localServerProbe.answers() }),
     askLocal: (o) => localServerProbe.refresh(o),
-    isLocalServer: (provider) => isLocalServerProvider(activeCatalog(), provider),
+    isLocalServer: (provider) => isLocalModel(provider) || isLocalServerProvider(activeCatalog(), provider),
     storedModel: () => settings?.provider?.model,
     storedEffort: () => settings?.provider?.reasoningEffort,
     // A local server's: the first model it lists (its listing says nothing of tool use).
@@ -3855,11 +3855,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const liveModel = liveSelection && liveProvider
     ? () => (setup.defaultModel() ?? "") as ModelTag
     : undefined;
-  // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
-  // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself.
   /** Where a model's provider is reached: the person's own address for it, else the catalog's. */
-  const endpointOfModel = (model: string): string | undefined => { const p = providerOfTag(model); return p === undefined ? undefined : providerBaseUrlFor(settings, p) ?? catalogApiEndpointRawFor(p); };
-  const turnModel = (): string => liveModel?.() || (localModel()?.model ?? "");
+  const endpointOfModel = (model: string): string | undefined => {
+    const p = providerOfTag(model);
+    return p === undefined ? undefined : providerBaseUrlFor(settings, p) ?? catalogApiEndpointRawFor(p);
+  };
+  // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
+  // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself. A
+  // default whose provider is signed out stays the person's to put right: no other model answers for it unseen.
+  const turnModel = (): string => liveModel?.() || (setup.signedOut() === undefined ? localModel()?.model ?? "" : "");
   const liveEffort = liveSelection ? () => liveSelection().reasoningEffort ?? "" : undefined;
 
   // N2 S7: the native worker host's wiring. INERT: building it builds no host, process, socket, timer or file (the host appears on the

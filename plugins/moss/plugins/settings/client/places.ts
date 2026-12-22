@@ -25,6 +25,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "sandbox.bash": both("account"),
   "key:*": both("keys"),
   "model.default": both("models"),
+  "model.local": both("models"),
   "links.relay": both("devices"),
   "screen.permissions": both("devices"),
   "computers.mode": both("devices"),

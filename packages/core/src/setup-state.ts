@@ -130,6 +130,11 @@ export class SetupService {
     return this.#answer().model;
   }
 
+  /** The named default kept while its provider isn't there: the person hears of that, and no other model takes its place. */
+  signedOut(): string | undefined {
+    return this.#answer().signedOut;
+  }
+
   /** Whether the last read was complete. */
   complete(): boolean {
     return this.#read.complete;

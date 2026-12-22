@@ -16,6 +16,7 @@ const entry = (id: string, over: Partial<ListedSetting> = {}): ListedSetting => 
 const RELAY = entry("links.relay", { title: "Relay", kind: "choice", value: "n0", choices: [{ value: "n0", title: "Public" }, { value: "off", title: "None" }] });
 const ENTRIES: ListedSetting[] = [
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
+  entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
   entry("push.setup", { title: "Notifications need a set-up step", kind: "state", value: "Open the paired app.", change: "no" }),
   RELAY,
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),

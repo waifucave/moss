@@ -4070,6 +4070,26 @@
                   "maximum": 100000
                 }
               },
+              "localModel": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "model",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
               "dismissed": {
                 "type": "boolean"
               }
@@ -4207,6 +4227,26 @@
               "minimum": 0,
               "maximum": 100000
             }
+          },
+          "localModel": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "model",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "dismissed": {
             "type": "boolean"
@@ -4347,6 +4387,26 @@
               "minimum": 0,
               "maximum": 100000
             }
+          },
+          "localModel": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "model",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "dismissed": {
             "type": "boolean"
@@ -5921,6 +5981,25 @@
                   "minimum": 0,
                   "maximum": 100000
                 }
+              },
+              "localModel": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "model",
+                  "name"
+                ]
               },
               "dismissed": {
                 "type": "boolean"
