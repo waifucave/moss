@@ -225,11 +225,12 @@ struct HostRail: View {
                                 Button("New bot", moss: .plus, action: onNew)
                                     .labelStyle(.iconOnly)
                                     .accessibilityIdentifier("new")
+                                    // Level with the round buttons of the page beside it, which start a little lower than the
+                                    // system's bar. The bar itself stays: moved off the safe area it would sink further.
+                                    .offset(y: BotTopBar.buttonTop)
                             }
                         }
                     }
-                    // The plus is level with the round buttons of the page beside it.
-                    .padding(.top, BotTopBar.buttonTop)
                     .transition(.identity)
                 }
             }
