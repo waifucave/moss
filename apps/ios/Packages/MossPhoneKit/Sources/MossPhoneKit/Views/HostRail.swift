@@ -228,6 +228,8 @@ struct HostRail: View {
                             }
                         }
                     }
+                    // The plus is level with the round buttons of the page beside it.
+                    .padding(.top, BotTopBar.buttonTop)
                     .transition(.identity)
                 }
             }

@@ -39,6 +39,10 @@ struct BotTopBar: View {
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
+    /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
+    private static let lift: CGFloat = -6
+    /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
+    static let buttonTop: CGFloat = lift + (faceSize - 44) / 2
 
     var body: some View {
         if let session {
@@ -100,11 +104,11 @@ struct BotTopBar: View {
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
                 }
             }
-            .padding(.top, (Self.faceSize - 44) / 2)
+            .padding(.top, Self.buttonTop - Self.lift)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
-        .padding(.top, -6).padding(.bottom, 14)
+        .padding(.top, Self.lift).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
