@@ -5,9 +5,11 @@ export function noInternetCard(session: string, bot: string | undefined, name = 
   return {
     kind: "change", change: "local-model", session, ...(bot === undefined ? {} : { bot }), origin: "user", computers: [], effect: "other",
     fields: {
-      title: { type: "text", text: "No internet" },
-      what: { type: "text", text: "Use the local model instead?" },
-      reason: { type: "text", text: `${name} answers in every chat on this environment until the connection is back. Wait keeps your messages and sends them then.` },
+      title: { type: "text", text: "No internet. Use the local model instead?" },
+      detail: { type: "rows", rows: [
+        { label: "Allow", value: `${name} answers every chat here until the connection is back` },
+        { label: "Wait", value: "Your messages are sent when it is back" },
+      ] },
     },
     options: [{ id: "allow", kind: "approve", label: "Allow" }, { id: "wait", kind: "deny", label: "Wait" }],
   };

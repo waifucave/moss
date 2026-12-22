@@ -1,7 +1,9 @@
 // A provider for the no-internet proof, on a runner: it speaks Anthropic's Messages call, streaming, and answers every message with one line of its
 // own, so what answered is plain to see. It knows no key and keeps nothing.
 //
-//   bun scripts/ci/pretend-provider.ts <address> <port>
+//   bun scripts/ci/pretend-provider.ts <address> <port> <certificate.pem> <key.pem>
+//
+// The certificate is made for the run (a key goes over TLS only, to a provider out on the internet).
 //
 // `POST /refuse`: from then on every call is refused for its key, as a provider refuses a wrong one. `GET /asked`: the last words of each call.
 const [hostname, port] = [process.argv[2] ?? "127.0.0.1", Number(process.argv[3] ?? 8080)];
@@ -13,6 +15,7 @@ const last = (messages: { role: string; content: unknown }[]): string => {
 };
 Bun.serve({
   hostname, port,
+  tls: { cert: Bun.file(process.argv[4] ?? ""), key: Bun.file(process.argv[5] ?? "") },
   async fetch(req) {
     const path = new URL(req.url).pathname;
     if (path === "/refuse") { refusing = true; return new Response("ok"); }
@@ -35,4 +38,4 @@ Bun.serve({
     return new Response(events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
   },
 });
-console.log(`a pretend provider at http://${hostname}:${port}`);
+console.log(`a pretend provider at https://${hostname}:${port}`);

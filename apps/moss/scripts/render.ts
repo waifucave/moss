@@ -87,6 +87,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 }
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet = "default";
+let offlineSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -116,7 +117,8 @@ const cardSetWatch = setInterval(() => {
   if (want !== cardSet && (want === "default" || want === "three" || want === "long" || want === "offline")) {
     cardSet = want;
     engine.setCardSet(want);
-    if (want === "offline") {
+    if (want === "offline" && !offlineSaid) {
+      offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
       engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_internet", text: WAITING_TEXT });
     }

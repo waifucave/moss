@@ -2,7 +2,7 @@
 // down and brings up, with a provider of the person's at the far end of it (scripts/ci/pretend-provider.ts). While the link is down there is no
 // network at all, as with Wi-Fi off. The card is answered as the app answers it, through the channel the engine mints for its frame.
 //
-//   MOSS_E2E_PROVIDER=http://203.0.113.1:8080 MOSS_E2E_LINK=moss1 bun scripts/ci/no-internet-e2e.ts <app's resources folder>
+//   NODE_EXTRA_CA_CERTS=<its certificate> MOSS_E2E_PROVIDER=https://203.0.113.1:8443 MOSS_E2E_LINK=moss1 bun scripts/ci/no-internet-e2e.ts <app's resources folder>
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +66,7 @@ await prove(async () => {
   mark();
   await send(bot, "What is the capital of Australia? One word.");
   const card = await aCard(bot);
-  check("a card asks", card?.fields.title?.text === "No internet" && card.fields.what?.text === "Use the local model instead?" && card.options.map((o) => o.label).join() === "Allow,Wait", card);
+  check("a card asks", card?.fields.title?.text === "No internet. Use the local model instead?" && card.options.map((o) => o.label).join() === "Allow,Wait", card);
   await send(second, "What is the capital of Italy? One word.");
   await aCard(second);
   await send(code, "What is the capital of Spain? One word.");

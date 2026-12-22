@@ -139,9 +139,11 @@ jobs:
           sudo ip link set moss0 up
           sudo ip netns exec moss ip link set lo up
           sudo ip netns exec moss ip addr add 203.0.113.2/24 dev moss1
-          bun scripts/ci/pretend-provider.ts 203.0.113.1 8080 &
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=203.0.113.1 -addext subjectAltName=IP:203.0.113.1 \
+            -keyout "$RUNNER_TEMP/provider.key" -out "$RUNNER_TEMP/provider.pem"
+          bun scripts/ci/pretend-provider.ts 203.0.113.1 8443 "$RUNNER_TEMP/provider.pem" "$RUNNER_TEMP/provider.key" &
           sudo --preserve-env=GITHUB_ACTIONS,RESOURCES HOME="$HOME" ip netns exec moss setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
-            env MOSS_E2E_PROVIDER=http://203.0.113.1:8080 MOSS_E2E_LINK=moss1 "$(command -v bun)" scripts/ci/no-internet-e2e.ts "$RESOURCES"
+            env NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/provider.pem" MOSS_E2E_PROVIDER=https://203.0.113.1:8443 MOSS_E2E_LINK=moss1 "$(command -v bun)" scripts/ci/no-internet-e2e.ts "$RESOURCES"
           kill %1
       - name: What it adds to an installer
         run: |
