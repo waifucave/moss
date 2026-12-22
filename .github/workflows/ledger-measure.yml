@@ -1,0 +1,44 @@
+# Temporary: the usage ledger's catch-up at start on a disk whose every write takes 10 ms, before and after. Removed once read.
+name: ledger measure
+on:
+  push:
+    branches: [lane/ctl-ledger-catch-up]
+    paths: [.github/workflows/ledger-measure.yml]
+permissions: { contents: read, packages: read }
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 50 }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version-file: .bun-version }
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env: { NODE_AUTH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - run: |
+          sudo modprobe dm-delay || { sudo apt-get update -qq; sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"; sudo modprobe dm-delay; }
+          truncate -s 1G disk.img; L=$(sudo losetup -f --show disk.img)
+          echo "0 $(sudo blockdev --getsz $L) delay $L 0 0 $L 0 10" | sudo dmsetup create slow
+          sudo mkfs.ext4 -q /dev/mapper/slow; sudo mkdir /slow; sudo mount /dev/mapper/slow /slow; sudo chown "$USER" /slow
+          cat > packages/core/src/usage/measure.ts <<'T'
+          import { mkdtempSync } from "node:fs";
+          const { MossUsageCounter } = await import("./counter"); const { UsageLedger, mossUsageDbPath } = await import("./ledger");
+          for (const [name, count, turns] of [["one long history", 1, 5000], ["1,000 sessions", 1000, 5]] as const) for (const root of ["/tmp", "/slow"]) {
+            const all = new Map<string, any[]>();
+            for (let s = 0; s < count; s++) { const id = `s${s}`, log: any[] = []; for (let i = 0; i < turns; i++) for (const b of [{ type: "turn_started" }, { type: "driver", event: { type: "agent_text", text: "x".repeat(400) } }, { type: "turn_ended", end: { usage: { inputTokens: 10, outputTokens: 1 } } }]) log.push({ ...b, seq: log.length, sessionId: id, ts: 1000 + log.length }); all.set(id, log); }
+            const host: any = { list: () => [...all.keys()].map((id) => ({ id, status: "idle", model: "a/b" })), length: (id: string) => all.get(id)!.length, tap: () => () => {}, history: (id: string, o: any) => all.get(id)!.slice(o.afterSeq + 1, o.afterSeq + 1 + o.limit).map((r: any) => structuredClone(r)) };
+            const ledger: any = new UsageLedger({ path: mossUsageDbPath(mkdtempSync(`${root}/m-`)), computer: "x" });
+            let writes = 0; const add = ledger.add.bind(ledger); ledger.add = (...a: any[]) => { writes++; return add(...a); };
+            const began = performance.now(); let last = began, held = 0, over = false;
+            const tick = () => { const now = performance.now(); held = Math.max(held, now - last); last = now; if (!over) setImmediate(tick); }; setImmediate(tick);
+            await new MossUsageCounter({ ledger, host }).start(); const total = performance.now() - began;
+            await new Promise((r) => setTimeout(r, 20)); over = true;
+            console.log(`[measure] ${process.argv[2]} ${name} on ${root}: ${ledger.totals().rows} turns, ${writes} transactions, ${total.toFixed(0)} ms in all, the loop held ${held.toFixed(0)} ms at most`);
+          }
+          process.exit(0);
+          T
+          bun packages/core/src/usage/measure.ts after
+          B=$(git log --format=%H --grep='^Usage: the catch-up at start' -1)^
+          git checkout -q "$B" -- packages/core/src/usage/counter.ts packages/core/src/usage/ledger.ts
+          bun packages/core/src/usage/measure.ts before
