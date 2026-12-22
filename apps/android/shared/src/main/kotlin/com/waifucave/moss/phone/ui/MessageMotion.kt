@@ -32,9 +32,9 @@ import kotlinx.coroutines.channels.Channel
  */
 internal object MessageMotion {
     // The owner's values, here only.
-    const val STRENGTH = 0.35
+    const val STRENGTH = 0.7
     const val BOUNCE = 0.3
-    const val REACH = 10.0
+    const val REACH = 20.0
     const val SPEED = 1.1
 
     /** How fully a bubble swings, by how many stand between it and the new message: 1 for the nearest, nothing from [REACH] on. */

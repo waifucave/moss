@@ -76,9 +76,11 @@ public struct ConversationScreen: View {
         }
         for i in model.messages.indices.reversed() {
             let m = model.messages[i], end = place
-            let bubbles = place.after > 16 ? 1 : MessageRow.bubbles(of: m)
+            let bubbles = Double(place.after) > MessageMotion.reach ? 1 : MessageRow.bubbles(of: m)
             for n in 0..<bubbles { place.below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
             place.after += bubbles
+            // What stood at the top of the screen before the newest message came still goes out of it.
+            if i == model.messages.count - 1 { place.sight = room.sight + place.below + 80 }
             out[m.rowID] = (end, place)
             if let day = room.heights["day/" + m.rowID] { place.below += day + ChatRhythm.sameSpeaker }
             else if i > 0 { place.below += ChatRhythm.extra(after: model.messages[i - 1].role, before: m.role) }
@@ -241,6 +243,7 @@ public struct ConversationScreen: View {
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.sight = $0 }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }

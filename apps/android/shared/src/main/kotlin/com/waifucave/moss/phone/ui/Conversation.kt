@@ -212,7 +212,7 @@ fun ConversationScreen(
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
         var n = 0
-        HashMap<Item, Int>().apply { for (i in rows.indices.reversed()) { put(rows[i], n); n += (rows[i] as? Item.Msg)?.takeIf { n <= 16 }?.let { bubblesOf(it.m) } ?: 1 } }
+        HashMap<Item, Int>().apply { for (i in rows.indices.reversed()) { put(rows[i], n); n += (rows[i] as? Item.Msg)?.takeIf { n <= MessageMotion.REACH }?.let { bubblesOf(it.m) } ?: 1 } }
     }
     // Place an already-pending card above the composer in the very first layout, before it
     // starts accepting taps. A saved reading position, search target or explicit top still wins.

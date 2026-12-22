@@ -7,7 +7,7 @@ import UIKit
 /// same rules; a coding session has none of it.
 enum MessageMotion {
     // The owner's values, here only.
-    static let strength = 0.35, bounce = 0.3, reach = 10.0, speed = 1.1
+    static let strength = 0.7, bounce = 0.3, reach = 20.0, speed = 1.1
 
     /// How fully a bubble swings, by how many stand between it and the new message: 1 for the nearest, nothing from `reach` on.
     static func near(_ between: Int) -> Double { max(0, 1 - Double(between) / reach) }
@@ -57,6 +57,8 @@ final class ChatRoom {
     @ObservationIgnored var thinks = false
     /// The text field, on the screen.
     @ObservationIgnored var field = CGRect.zero
+    /// How high the conversation's part of the screen is.
+    @ObservationIgnored var sight: CGFloat = 1000
 
     func measured(_ key: String, _ height: CGFloat) { if heights[key] != height { heights[key] = height } }
 }
@@ -66,13 +68,15 @@ struct BubblePlace: Equatable {
     var after = 0
     var below: CGFloat = 0
     var moves = false
+    /// As much beneath it and it is out of sight, before the change too: it is simply where it is.
+    var sight = CGFloat.infinity
 }
 
 /// A bubble that makes room: it is drawn where it was and springs to where it is now.
 struct MakesRoom: ViewModifier {
     let place: BubblePlace
     func body(content: Content) -> some View {
-        content.animation(place.moves && place.after <= 16 ? MessageMotion.spring(MessageMotion.near(max(0, place.after - 1))) : nil) {
+        content.animation(place.moves && place.below < place.sight ? MessageMotion.spring(MessageMotion.near(max(0, place.after - 1))) : nil) {
             $0.modifier(Follows(followed: place.below, below: place.below))
         }
     }

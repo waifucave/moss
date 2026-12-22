@@ -7,7 +7,7 @@
 // while they play, and nothing at all once they are done.
 
 /** The owner's values, here only. */
-export const MOTION = { strength: 0.35, bounce: 0.3, reach: 10, speed: 1.1 } as const;
+export const MOTION = { strength: 0.7, bounce: 0.3, reach: 20, speed: 1.1 } as const;
 
 /** How fully a bubble swings, by how many stand between it and the new message: 1 for the nearest, nothing from `reach` on. */
 export const near = (between: number): number => Math.max(0, 1 - between / MOTION.reach);
@@ -46,8 +46,8 @@ export function spring(near: number): { duration: number; easing: string } {
 const SMALLER = 1 - 0.2 * MOTION.strength, LOWER = 10, SHOWS = 140, LEAVES = 90;
 const CHANGE = 340 / MOTION.speed, OLD_WORDS = 110 / MOTION.speed, NEW_WORDS = 300 / MOTION.speed;
 const CHANGES = `cubic-bezier(.3, ${1 + MOTION.bounce * 0.5}, .45, 1)`;
-/** Bubbles this far from the end are out of sight: they are where they are. */
-const MOST = 16;
+/** Only what is on the screen moves, and this much over it (px). */
+const MARGIN = 80;
 
 interface Size { w: number; h: number }
 /** The conversation as it was drawn before a change. */
@@ -56,16 +56,17 @@ export interface Shot { tops: Map<Element, number>; line?: { bubble: HTMLElement
 /** A line of the conversation, or one bubble or component of a bot's message; what only goes with the one before it (a time) counts for none. */
 interface Unit { el: HTMLElement; counts: boolean }
 
-function units(scroller: HTMLElement): Unit[] {
+/** From the end up, as far as something is in sight, or was in `before`. */
+function units(scroller: HTMLElement, before?: Shot): Unit[] {
   const out: Unit[] = [];
-  let counted = 0;
-  for (let row = scroller.lastElementChild; row !== null && counted <= MOST; row = row.previousElementSibling) {
+  let bottom = Infinity;
+  for (let row = scroller.lastElementChild; row !== null && bottom >= -MARGIN; row = row.previousElementSibling) {
     const parts = row.classList.contains("bubble-row--bot") ? [...row.children].reverse() : [row];
     for (const el of parts as HTMLElement[]) {
       if (el.offsetHeight === 0) continue;
       const counts = !el.classList.contains("bubble__time");
-      if (counts) counted++;
       out.push({ el, counts });
+      bottom = Math.max(topOf(el, scroller), before?.tops.get(el) ?? -Infinity) + el.offsetHeight;
     }
   }
   return out;
@@ -150,7 +151,7 @@ function settle(el: HTMLElement): void {
 
 /** The conversation stands as it ends up: each bubble is drawn from where it was. `field`: where the text field is, for a message sent from it. */
 export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void {
-  const now = units(scroller), line = lineOf(scroller);
+  const now = units(scroller, before), line = lineOf(scroller);
   const isNew = ({ el }: Unit): boolean => !before.tops.has(el);
   // The thinking bubble that was there is the first message that came after it.
   const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
