@@ -9,6 +9,8 @@ import UIKit
 enum CardPalette {
     /// The bots' ten face colours, in the faces kit's own order (a fixed order is what the further series follow).
     static let names = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]
+    /// The bots' neutral colour, black in light mode and white in dark. A face brings it; an agent can't name it.
+    static let neutral = "ink"
 
     private static let values: [String: (light: UInt32, dark: UInt32)] = [
         "gold": (0xA97715, 0xE5A72E),
@@ -21,11 +23,12 @@ enum CardPalette {
         "orchid": (0xBE54CE, 0xC86FD6),
         "ember": (0xD15F0C, 0xF4893A),
         "iris": (0x5F70E2, 0x6878E4),
+        neutral: (0x141414, 0xFAFAFA),
     ]
 
-    /// A value as a colour name, or nil when it is none of the ten.
+    /// A value as a colour name, or nil when it is none of the ten nor the neutral one.
     static func name(_ value: String?) -> String? {
-        guard let n = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), names.contains(n) else { return nil }
+        guard let n = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), names.contains(n) || n == neutral else { return nil }
         return n
     }
 
@@ -42,8 +45,9 @@ enum CardPalette {
     /// The name's colour in either theme. `step` 1 and 2 keep 76% and 54% of it, the rest the text's colour: a chart's bars and
     /// legend swatches step apart so that none depends on its hue alone (the desktop's `data-step`).
     static func uiColor(_ name: String, step: Int = 0) -> UIColor {
-        let custom = customPin(name).flatMap { UInt32($0.dropFirst(), radix: 16) }
-        guard let v = values[name] ?? custom.map({ (light: $0, dark: $0) }) else { return .label }
+        let key = customPin(name) ?? name
+        let custom = key.hasPrefix("#") ? UInt32(key.dropFirst(), radix: 16) : nil
+        guard let v = values[key] ?? custom.map({ (light: $0, dark: $0) }) else { return .label }
         let keep: CGFloat = step == 1 ? 0.76 : step == 2 ? 0.54 : 1
         return UIColor { trait in
             let base = rgb(trait.userInterfaceStyle == .dark ? v.dark : v.light)
@@ -56,11 +60,13 @@ enum CardPalette {
 
     static func color(_ name: String, step: Int = 0) -> Color { Color(uiColor: uiColor(name, step: step)) }
 
-    /// Only a host face can supply a raw colour. VAColor stays a closed enum.
+    /// Only a host face can supply a raw colour. VAColor stays a closed enum. One next to white or black is the neutral
+    /// colour, by the faces kit's own rule (`neutralHex`).
     static func customPin(_ value: String?) -> String? {
         guard let pin = value?.trimmingCharacters(in: .whitespacesAndNewlines), pin.count == 7,
               pin.first == "#", pin.dropFirst().allSatisfy({ $0.isHexDigit }) else { return nil }
-        return pin.uppercased()
+        let rgb = [1, 3, 5].compactMap { Int(pin.dropFirst($0).prefix(2), radix: 16) }
+        return rgb.allSatisfy({ $0 >= 0xE0 }) || rgb.allSatisfy({ $0 <= 0x33 }) ? neutral : pin.uppercased()
     }
 
     /// The native controls resolve the same contrast in light and dark. Keep
@@ -94,6 +100,8 @@ enum CardPalette {
 
     /// What a filled control's words wear on a named colour: black, as the desktop's stylesheet has it for all ten.
     static let ink = Color.black
+    /// The same, with the neutral colour's: white on its black, black on its white.
+    static func ink(on name: String) -> Color { name == neutral ? Color(uiColor: .systemBackground) : ink }
 
     /// The colour each series of a chart wears (the desktop's `seriesColours`).
     /// - With no accent (an agent's reply, which has no bot face), a series wears only the colour it picked; the others stay neutral.
