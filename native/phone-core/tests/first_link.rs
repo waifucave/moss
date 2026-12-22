@@ -332,6 +332,13 @@ async fn a_computer_that_restarts_at_another_address_is_reached_by_an_open_app_a
         assert!(took.is_some_and(|t| t < Duration::from_secs(10)), "{took:?}");
     }
     tokio::time::sleep(Duration::from_secs(4)).await;
+    // The pairing named no relay: what the phone found out is kept, and nothing that says who the computer is changed.
+    let (kept, was) = (held(&storage), c.record(None, vec![]));
+    if had {
+        assert_eq!(kept.relay, c.relay().await, "the relay it was reached on");
+    }
+    assert!(kept.addrs.contains(&c.addrs()[0]), "its new address");
+    assert_eq!((kept.id, kept.public_key, kept.name), (was.id, was.public_key, was.name));
     conn.disconnect();
     core.shutdown().await;
     let c = c.move_to(At::Both).await;

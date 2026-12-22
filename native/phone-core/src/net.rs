@@ -89,7 +89,7 @@ impl Target {
 }
 
 /// Addresses kept for one computer.
-const ADDRS_MAX: usize = 8;
+pub const ADDRS_MAX: usize = 8;
 
 /// Where the far side of a connection is reached on its open paths: a relay, and `ip:port`s.
 pub fn routes_of(c: &Connection) -> (Option<String>, Vec<String>) {

@@ -150,7 +150,8 @@ impl PhoneCore {
         let id = keys::device_id_for(&offer.host_key);
         let Some(c) = computers::list(&self.storage)?.into_iter().find(|c| c.id == id) else { return Ok(None) };
         let mut at = net::Target { key: offer.host_key, relay: c.relay, addrs: c.addrs, others: vec![] };
-        if at.learn(offer.relay.clone(), offer.addrs()) {
+        // Half of what is kept at most: a code never pushes out every place the computer was really reached at.
+        if at.learn(offer.relay.clone(), offer.addrs().into_iter().take(net::ADDRS_MAX / 2).collect()) {
             computers::keep_routes(&self.storage, &id, at.relay, at.addrs)?;
         }
         Ok(computers::list(&self.storage)?.into_iter().find(|c| c.id == id))
