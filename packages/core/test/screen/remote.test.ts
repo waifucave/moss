@@ -302,12 +302,24 @@ describe("who may do what", () => {
     expect(s.a.list()).toEqual([]);
   });
 
+  test("a watch that names no display takes the only one; with several nothing is watched and the answer is their list", async () => {
+    const s = setup();
+    const h = screenRemoteHandlers(s.a);
+    expect(await h["screen.remote.watch"]!(conn(7), { computer: "Studio" })).toMatchObject({ displays: [{ id: 1 }, { id: 2 }] });
+    expect(s.a.list()).toEqual([]);
+    s.helper.displays = s.helper.displays.slice(1);
+    const w = await h["screen.remote.watch"]!(conn(7), { computer: "Studio" });
+    expect(w).toMatchObject({ display: 2, only: { id: 2 } });
+    expect(SCREEN_REMOTE_METHODS.screenRemoteWatch.result.safeParse(w).success).toBe(true);
+    expect(s.a.list()).toHaveLength(1);
+  });
+
   test("the app's calls are the person's own (role app, userOnly), parse their params, and run for the connection that made them", async () => {
     const s = setup();
     for (const spec of Object.values(SCREEN_REMOTE_METHODS)) expect([spec.name, [...spec.roles], spec.userOnly]).toEqual([spec.name, ["app"], true]);
     const h = screenRemoteHandlers(s.a);
     expect(await h["screen.remote.displays"]!(conn(7), { computer: "Studio" })).toMatchObject({ displays: [{ id: 1 }, { id: 2 }] });
-    await expect(h["screen.remote.watch"]!(conn(7), { computer: "Studio" })).rejects.toMatchObject({ code: -32602 });
+    await expect(h["screen.remote.watch"]!(conn(7), { computer: "Studio", display: "1" })).rejects.toMatchObject({ code: -32602 });
     const w = (await h["screen.remote.watch"]!(conn(7), { computer: "Studio", display: 1 })) as { session: string };
     await expect(h["screen.remote.stop"]!(conn(8), { session: w.session })).rejects.toMatchObject({ code: -32004 });
     expect(await h["screen.remote.stop"]!(conn(7), { session: w.session })).toEqual({ ok: true });

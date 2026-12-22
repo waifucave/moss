@@ -46,14 +46,14 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
   };
   const core = fakeCore({
     "screen.remote.displays": () => ({ displays: [DISPLAY] }),
-    "screen.remote.watch": () => ({ session: "sr_1", viewer: "tok", window: 2, ...watch }),
+    "screen.remote.watch": () => ({ session: "sr_1", viewer: "tok", window: 2, only: DISPLAY, ...watch }),
     "screen.remote.stop": () => ({ ok: true }),
   });
   // One API object for the layer's life: a new one on each render would be a new `api` for the panel every time.
   const api = { computers: { list: async () => computers }, streams };
   const runtime = runtimeWith({ api: () => api, core: () => core });
   const decoders = { decodeImage: async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} }) };
-  const tree = <TestLayer runtime={runtime}><ScreenPanel sources={{ hooks: { decoders, moveEveryMs: 0 } }} /></TestLayer>;
+  const tree = <TestLayer runtime={runtime}><ScreenPanel hooks={{ decoders, moveEveryMs: 0 }} /></TestLayer>;
   const stops = () => core.calls.filter((c) => c.method === "screen.remote.stop");
   return { tree, core, written, push, stops, ended };
 }
@@ -64,8 +64,6 @@ async function watching(r: ReturnType<typeof rig>) {
   const view = render(r.tree);
   await sleep();
   await act(async () => { fireEvent.click(view.container.querySelector("[data-computer=Studio]")!); });
-  await sleep();
-  await act(async () => { fireEvent.click(view.container.querySelector("[data-watch]")!); });
   await sleep(30);
   return view;
 }
@@ -86,11 +84,30 @@ describe("the screen panel", () => {
     expect(view.container.querySelector("[data-screen-none]")).not.toBeNull();
   });
 
-  test("a picked environment's displays are listed; Watch starts the session naming this plugin as the viewer", async () => {
+  test("one press on an environment with one display is its live view, asked for by this plugin as the viewer", async () => {
+    const r = rig({ away: ["After a restart someone has to sign in there first."] });
+    const view = await watching(r);
+    expect(r.core.calls.map((c) => [c.method, c.params])).toEqual([["screen.remote.watch", { computer: "Studio", window: 8, viewerPlugin: "moss/screen-view" }]]);
+    expect(view.container.querySelector("[data-screen-view]")).not.toBeNull();
+    // What doesn't work while no one is there stands under the screen.
+    expect(view.container.querySelector("[data-screen-away] li")!.textContent).toBe("After a restart someone has to sign in there first.");
+  });
+
+  test("several displays are listed under the environment, and a press on one opens it; there is no Refresh", async () => {
     const r = rig();
-    await watching(r);
-    expect(r.core.calls.map((c) => c.method)).toEqual(["screen.remote.displays", "screen.remote.watch"]);
-    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, window: 8, viewerPlugin: "moss/screen-view" });
+    r.core.call = async (method: string, params?: any) => {
+      r.core.calls.push({ method, params });
+      return params?.display === undefined && method === "screen.remote.watch" ? { displays: [DISPLAY, { ...DISPLAY, id: 2, main: false, width: 1920, height: 1080 }] } : { session: "sr_1", viewer: "tok", window: 2 };
+    };
+    const view = await watching(r);
+    expect(view.container.querySelector("[data-screen-view]")).toBeNull();
+    const rows = [...view.container.querySelectorAll("[data-display]")];
+    expect(rows.map((e) => e.textContent)).toEqual(["Main display 1440 by 900", "Display 1920 by 1080"]);
+    expect([...view.container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Refresh");
+    await act(async () => { fireEvent.click(rows[1]!); });
+    await sleep(30);
+    expect(r.core.calls.at(-1)!.params).toMatchObject({ computer: "Studio", display: 2 });
+    expect(view.container.querySelector("[data-screen-view]")).not.toBeNull();
   });
 
   test("a still is acknowledged, the view goes live, and a press and a key reach the environment as input in the display's points", async () => {
@@ -159,12 +176,17 @@ describe("the screen panel", () => {
     expect(note?.getAttribute("role")).toBe("status");
   });
 
-  test("a session the environment refuses says why, and the displays stay", async () => {
+  test("a session the environment refuses says why, and Try again asks once more", async () => {
     const r = rig();
     r.core.call = async (method: string) => { if (method === "screen.remote.watch") throw new Error("Studio is offline"); return { displays: [DISPLAY] }; };
     const view = await watching(r);
     expect(view.container.querySelector("[data-screen-said]")?.textContent).toBe("Studio's screen couldn't be watched. Studio is offline");
     expect(view.container.querySelector("[data-screen-view]")).toBeNull();
+    r.core.call = async () => ({ session: "sr_1", viewer: "tok", window: 2, only: DISPLAY });
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-again]")!); });
+    await sleep(30);
+    expect(view.container.querySelector("[data-screen-said]")).toBeNull();
+    expect(view.container.querySelector("[data-screen-view]")).not.toBeNull();
   });
 
   test("the focus leaving lets go of a button held", async () => {

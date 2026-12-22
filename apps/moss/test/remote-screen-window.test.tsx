@@ -1,5 +1,5 @@
 // Another computer's screen in MOSS's side panel, the window's half, under happy-dom with a fake port (no engine, no main process, no window drawn):
-// the displays are listed, a press on Watch starts the session, the downlink's frames reach the viewer and are acknowledged to main as consumed, the
+// the displays are listed, a press starts the session, the downlink's frames reach the viewer and are acknowledged to main as consumed, the
 // viewer's acks and the person's input go to the uplink, a relayed session says so and shows stills, the focus leaving lets go of what is held, and
 // closing the panel ends the session.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -7,6 +7,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { RELAY_NOTICE } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { SCREEN_RELAY_NOTICE } from "@waifucave/moss-protocol";
 import type { RemoteDisplay, RemoteScreenPort, RemoteWatch } from "../src/shared/remote-screen";
+import type { BotRow } from "../src/shared/view";
+import type { PanelTabs } from "../../../plugins/moss/plugins/shell/client/panel-tabs";
 
 /** The frames of one send, cut by their own lengths (what gathers during a send goes together in the next). */
 const framesOf = (b: Uint8Array): Uint8Array[] => {
@@ -19,8 +21,9 @@ GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, render, fireEvent, cleanup } = await import("@testing-library/react");
-const { createElement: h } = await import("react");
-const { RemoteScreen } = await import("../src/window/panel/RemoteScreen");
+const { createElement: h, Fragment, useCallback, useState } = await import("react");
+const { EnvironmentScreen, HostSlot } = await import("../src/window/panel/EnvironmentScreen");
+const { SidePanel } = await import("../src/window/panel/SidePanel");
 const { remoteScreenPort, startRemoteView } = await import("../src/window/panel/remote-view");
 afterEach(() => cleanup());
 
@@ -47,8 +50,14 @@ function fakePort(opts: { displays?: RemoteDisplay[]; watch?: RemoteWatch; reaso
   const data = new Set<(s: string, b: Uint8Array) => void>();
   const end = new Set<(s: string, why: string) => void>();
   const port: RemoteScreenPort = {
-    displays: async (c) => { calls.push(`displays ${c}`); return { ok: true, displays: opts.displays ?? [DISPLAY], ...(opts.reason !== undefined ? { reason: opts.reason } : {}) }; },
-    watch: async (c, d) => { calls.push(`watch ${c} ${d}`); return opts.watch ?? { ok: true, session: "sr_1", window: 2, relayed: false, stills: false }; },
+    environments: async () => [{ name: "Laptop", state: "online", hasDisplay: true, link: "self" }, { name: "Studio", state: "online", hasDisplay: true }, { name: "Mini", state: "online", hasDisplay: true }, { name: "Office", state: "offline", hasDisplay: true }],
+    watch: async (c, d) => {
+      calls.push(d === undefined ? `open ${c}` : `watch ${c} ${d}`);
+      const all = opts.displays ?? [DISPLAY];
+      if (d === undefined && all.length !== 1) return { ok: true, displays: all, ...(opts.reason !== undefined ? { reason: opts.reason } : {}) };
+      const w = opts.watch ?? { ok: true, session: "sr_1", window: 2, relayed: false, stills: false };
+      return w.ok && d === undefined ? { ...w, only: all[0]! } : w;
+    },
     write: async (_s, b) => { written.push(...framesOf(b)); },
     consumed: (_s, n) => { consumed.push(n); },
     stop: async (s) => { calls.push(`stop ${s}`); },
@@ -64,12 +73,18 @@ const hooks = { decoders, moveEveryMs: 0 };
 const acksOf = (written: Uint8Array[]) => written.filter((b) => b[1] === 4).map((b) => new DataView(b.buffer, b.byteOffset).getBigInt64(4));
 const inputsOf = (written: Uint8Array[]) => written.filter((b) => b[1] === 6).map((b) => JSON.parse(new TextDecoder().decode(b.slice(16))));
 
-async function open(fake: ReturnType<typeof fakePort>, display = 0) {
-  const r = render(h(RemoteScreen, { computer: "Studio", onClose: () => {}, port: fake.port, hooks }));
+/** The view as the window holds it: in an element of its own, which a slot shows. */
+function Held(props: { port?: RemoteScreenPort; pick?: { computer: string; n: number }; hidden?: boolean }) {
+  const [host] = useState(() => document.createElement("div"));
+  return h(Fragment, null, h(EnvironmentScreen, { host, hooks, ...props }), h(HostSlot, { host }));
+}
+async function open(fake: ReturnType<typeof fakePort>, display?: number) {
+  const r = render(h(Held, { port: fake.port, pick: { computer: "Studio", n: 1 } }));
   await settle();
-  const watchButtons = r.container.querySelectorAll("[data-watch]");
-  await act(async () => { fireEvent.click(watchButtons[display]!); });
-  await settle();
+  if (display !== undefined) {
+    await act(async () => { fireEvent.click(r.container.querySelectorAll("[data-display]")[display]!); });
+    await settle();
+  }
   return r;
 }
 
@@ -80,41 +95,41 @@ describe("the side panel's remote screen", () => {
     expect(remoteScreenPort({})).toBeUndefined();
   });
 
-  test("the environment's displays are listed, and an environment with none says why", async () => {
+  test("an environment with several displays lists them, and one with none says why", async () => {
     const f = fakePort({ displays: [DISPLAY, SECOND] });
-    const r = render(h(RemoteScreen, { computer: "Studio", onClose: () => {}, port: f.port, hooks }));
+    const r = render(h(Held, { port: f.port, pick: { computer: "Studio", n: 1 } }));
     await settle();
-    expect([...r.container.querySelectorAll("[data-display]")].map((e) => e.textContent)).toEqual(["Main display 1440 by 900Watch", "Display 1920 by 1080Watch"]);
+    expect([...r.container.querySelectorAll("[data-display]")].map((e) => e.textContent)).toEqual(["Main display 1440 by 900", "Display 1920 by 1080"]);
     cleanup();
-    const none: RemoteScreenPort = { ...f.port, displays: async () => ({ ok: true, displays: [], reason: "Studio has no screen helper" }) };
-    const q = render(h(RemoteScreen, { computer: "Studio", onClose: () => {}, port: none, hooks }));
+    const none = fakePort({ displays: [], reason: "Studio has no screen helper" });
+    const q = render(h(Held, { port: none.port, pick: { computer: "Studio", n: 1 } }));
     await settle();
-    expect(q.container.querySelector("[data-remote-why]")?.textContent).toBe("Studio has no screen helper");
+    expect(q.container.querySelector("[data-screen-said]")?.textContent).toBe("Studio has no screen helper");
   });
 
   test("a main that serves no port says so, and nothing is asked", async () => {
-    const r = render(h(RemoteScreen, { computer: "Studio", onClose: () => {}, hooks }));
+    const r = render(h(Held, {}));
     await settle();
-    expect(r.container.querySelector("[data-remote-note]")?.textContent).toContain("can't watch");
+    expect(r.container.querySelector("[data-screen-note]")?.textContent).toContain("aren't available here");
   });
 
-  test("a press on Watch starts the session on that display; the downlink's frames are consumed, and each still is acknowledged", async () => {
+  test("a press on a display starts the session on it; the downlink's frames are consumed, and each still is acknowledged", async () => {
     const f = fakePort({ displays: [DISPLAY, SECOND] });
     const r = await open(f, 1);
     expect(f.calls).toContain("watch Studio 2");
-    expect(r.container.querySelector("[data-remote-view]")).not.toBeNull();
+    expect(r.container.querySelector("[data-screen-view]")).not.toBeNull();
     const bytes = new Uint8Array([...stillsConfig(), ...still(5n)]);
     await act(async () => { f.send(bytes); });
     await settle();
     expect(f.consumed).toEqual([bytes.byteLength]);
     expect(acksOf(f.written)).toEqual([5n]);
-    expect(r.container.querySelector("[data-remote-view]")?.getAttribute("data-phase")).toBe("live");
+    expect(r.container.querySelector("[data-screen-view]")?.getAttribute("data-phase")).toBe("live");
   });
 
   test("watching sends no input until the person takes over, and a control refusal names the environment", async () => {
     const f = fakePort();
     const r = await open(f);
-    const box = r.container.querySelector("[data-remote-view]")!;
+    const box = r.container.querySelector("[data-screen-view]")!;
     await act(async () => { fireEvent.pointerMove(box, { clientX: 10, clientY: 10 }); });
     expect(inputsOf(f.written)).toEqual([]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
@@ -127,8 +142,8 @@ describe("the side panel's remote screen", () => {
   test("a session the environment refuses says why and shows no view", async () => {
     const f = fakePort({ watch: { ok: false, why: "Studio is offline" } });
     const r = await open(f);
-    expect(r.container.querySelector("[data-remote-said]")?.textContent).toBe("Studio is offline");
-    expect(r.container.querySelector("[data-remote-view]")).toBeNull();
+    expect(r.container.querySelector("[data-screen-said]")?.textContent).toBe("Studio is offline");
+    expect(r.container.querySelector("[data-screen-view]")).toBeNull();
   });
 
   test("a relayed session says so, in the protocol's words, and shows its stills", async () => {
@@ -136,11 +151,11 @@ describe("the side panel's remote screen", () => {
     const f = fakePort({ watch: { ok: true, session: "sr_1", window: 1, relayed: true, stills: true } });
     const r = await open(f);
     expect(r.container.querySelector("[data-relay-notice]")?.textContent).toBe(SCREEN_RELAY_NOTICE);
-    expect(r.container.querySelector("[data-remote-waiting]")?.textContent).toContain("first picture");
+    expect(r.container.querySelector("[data-screen-waiting]")?.textContent).toContain("first picture");
     await act(async () => { f.send(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await settle();
     expect(acksOf(f.written)).toEqual([1n]);
-    expect(r.container.querySelector("[data-remote-waiting]")).toBeNull();
+    expect(r.container.querySelector("[data-screen-waiting]")).toBeNull();
   });
 
   test("a press, a key and a typed word go to the environment as input in the display's points", async () => {
@@ -148,11 +163,11 @@ describe("the side panel's remote screen", () => {
     const r = await open(f);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
     await settle();
-    const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
+    const view = r.container.querySelector("[data-screen-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 450, right: 720, bottom: 450, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 360, clientY: 225, button: 0, detail: 1, pointerId: 1 }); });
     await act(async () => { fireEvent.pointerUp(view, { clientX: 360, clientY: 225, button: 0, detail: 1, pointerId: 1 }); });
-    const keys = r.container.querySelector("[data-remote-keys]") as HTMLTextAreaElement;
+    const keys = r.container.querySelector("[data-screen-keys]") as HTMLTextAreaElement;
     await act(async () => { fireEvent.keyDown(keys, { code: "KeyA", key: "a" }); fireEvent.keyUp(keys, { code: "KeyA", key: "a" }); });
     await settle();
     expect(inputsOf(f.written)).toEqual([
@@ -171,7 +186,7 @@ describe("the side panel's remote screen", () => {
     await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-give-back]")!); });
     expect(r.container.querySelector("[data-screen-control]")).toBeNull();
     expect(r.container.querySelector("[data-screen-take]")).toBeTruthy();
-    expect(r.container.querySelector("[data-remote-view]")).toBeTruthy();
+    expect(r.container.querySelector("[data-screen-view]")).toBeTruthy();
   });
 
   test("the focus leaving lets go of a button held", async () => {
@@ -179,10 +194,10 @@ describe("the side panel's remote screen", () => {
     const r = await open(f);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
     await settle();
-    const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
+    const view = r.container.querySelector("[data-screen-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
-    await act(async () => { fireEvent.blur(r.container.querySelector("[data-remote-keys]")!); });
+    await act(async () => { fireEvent.blur(r.container.querySelector("[data-screen-keys]")!); });
     await settle();
     expect(inputsOf(f.written).map((i) => i.kind)).toEqual(["down", "up"]);
   });
@@ -192,7 +207,7 @@ describe("the side panel's remote screen", () => {
     const r = await open(f);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
     await settle();
-    const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
+    const view = r.container.querySelector("[data-screen-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
     await act(async () => { fireEvent.pointerCancel(view, { pointerId: 1 }); });
@@ -200,22 +215,22 @@ describe("the side panel's remote screen", () => {
     expect(inputsOf(f.written).map((i) => i.kind)).toEqual(["down", "up"]);
   });
 
-  test("a session that ends on its own says why, and Back returns to the displays", async () => {
+  test("a session that ends on its own says why, and Back returns to the environments", async () => {
     const f = fakePort();
     const r = await open(f);
     await act(async () => { f.over("The screen session ended."); });
     await settle();
-    expect(r.container.querySelector("[data-remote-ended]")?.textContent).toContain("The screen session ended.");
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-remote-stop]")!); });
+    expect(r.container.querySelector("[data-screen-ended]")?.textContent).toContain("The screen session ended.");
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-stop]")!); });
     await settle();
     expect(f.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
-    expect(r.container.querySelector("[data-remote-displays]")).not.toBeNull();
+    expect(r.container.querySelector("[data-screen-picker]")).not.toBeNull();
   });
 
   test("Stop watching and closing the panel each end the session on the engine, once", async () => {
     const a = fakePort();
     const ra = await open(a);
-    await act(async () => { fireEvent.click(ra.container.querySelector("[data-remote-stop]")!); });
+    await act(async () => { fireEvent.click(ra.container.querySelector("[data-screen-stop]")!); });
     await settle();
     expect(a.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
     cleanup();
@@ -224,6 +239,89 @@ describe("the side panel's remote screen", () => {
     cleanup();
     await settle();
     expect(b.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
+  });
+});
+
+describe("the Screen tab", () => {
+  const BOTS = ["juniper", "kite"].map((id) => ({ id, name: id === "kite" ? "Kite" : "Juniper", mood: "idle" }) as unknown as BotRow);
+  /** The window's part of it: one tab state and one view for every bot, as `App` holds them. */
+  function Window(props: { bot: number; port: RemoteScreenPort; asked?: number; kept: Map<string, PanelTabs> }) {
+    const [host] = useState(() => document.createElement("div"));
+    const [tab, setTab] = useState({ open: false, front: false });
+    const onChange = useCallback((to: { open: boolean; front: boolean }) => setTab((t) => t.open === to.open && t.front === to.front ? t : to), []);
+    return h(Fragment, null,
+      tab.open ? h(EnvironmentScreen, { host, hooks, port: props.port, hidden: !tab.front }) : null,
+      h(SidePanel, { key: BOTS[props.bot]!.id, bot: BOTS[props.bot]!, kept: props.kept, onClose: () => {}, environment: { ...tab, asked: props.asked ?? 0, host, onChange } }));
+  }
+  const setup = () => {
+    (window as unknown as { moss: unknown }).moss = new Proxy({ pictures: async () => [], routines: async () => [] }, { get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : undefined) });
+    return { f: fakePort(), kept: new Map<string, PanelTabs>() };
+  };
+  const tabs = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-panel-tab]")].map((e) => e.getAttribute("data-panel-tab"));
+
+  test("it is opened from +, beside the bot's own screen, with the environments first; the watch goes on when another bot is opened, and ends with the tab", async () => {
+    const { f, kept } = setup();
+    const r = render(h(Window, { bot: 0, port: f.port, kept }));
+    await settle();
+    await act(async () => { fireEvent.click(r.container.querySelector(".cl-panel-tabs__new")!); });
+    const option = (id: string) => r.container.querySelector(`[data-panel-option="${id}"]`);
+    expect([option("screen")?.textContent, option("environment-screen")?.textContent]).toEqual(["Juniper's screen", "Screen"]);
+    await act(async () => { fireEvent.click(option("environment-screen")!); });
+    await settle();
+    expect([...r.container.querySelectorAll("[data-computer]")].map((e) => e.getAttribute("data-computer"))).toEqual(["Studio", "Mini", "Office"]);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-computer=Studio]")!); });
+    await settle();
+    await act(async () => { f.send(new Uint8Array([...stillsConfig(), ...still(1n)])); });
+    await settle();
+    const canvas = r.container.querySelector("canvas");
+    expect(canvas).not.toBeNull();
+    r.rerender(h(Window, { bot: 1, port: f.port, kept }));
+    await settle();
+    expect(tabs(r)).toEqual(["screen", "routines", "environment-screen"]);
+    expect(r.container.querySelector("canvas")).toBe(canvas);
+    expect(f.calls.filter((c) => c.startsWith("open"))).toEqual(["open Studio"]);
+    expect(f.calls.filter((c) => c.startsWith("watch") || c.startsWith("stop"))).toEqual([]);
+    await act(async () => { f.send(still(2n)); });
+    await settle();
+    expect(acksOf(f.written)).toEqual([1n, 2n]);
+    await act(async () => { fireEvent.keyDown(r.container.querySelector("aside")!, { key: "w", metaKey: true }); });
+    await settle();
+    expect(f.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
+    r.rerender(h(Window, { bot: 0, port: f.port, kept }));
+    await settle();
+    expect(tabs(r)).toEqual(["screen", "routines"]);
+  });
+
+  test("Watch in Settings brings the tab to the front of an open panel", async () => {
+    const { f, kept } = setup();
+    const r = render(h(Window, { bot: 0, port: f.port, kept }));
+    await settle();
+    r.rerender(h(Window, { bot: 0, port: f.port, kept, asked: 1 }));
+    await settle();
+    expect(kept.get("juniper")?.front).toBe("environment-screen");
+    expect(r.container.querySelector("[data-screen-picker]")).not.toBeNull();
+  });
+
+  test("asked for another environment, the one watched ends and the other opens; the same one goes on", async () => {
+    const f = fakePort();
+    const r = await open(f);
+    r.rerender(h(Held, { port: f.port, pick: { computer: "Studio", n: 2 } }));
+    await settle();
+    expect(f.calls.filter((c) => c.startsWith("stop"))).toEqual([]);
+    r.rerender(h(Held, { port: f.port, pick: { computer: "Mini", n: 3 } }));
+    await settle();
+    expect(f.calls.filter((c) => c.startsWith("stop"))).toEqual(["stop sr_1"]);
+    expect(f.calls.at(-1)).toBe("open Mini");
+  });
+
+  test("behind another tab nothing is decoded and what is held is let go", async () => {
+    const f = fakePort();
+    const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await act(async () => { fireEvent.keyDown(r.container.querySelector("[data-screen-keys]")!, { code: "KeyA", key: "a" }); });
+    r.rerender(h(Held, { port: f.port, pick: { computer: "Studio", n: 1 }, hidden: true }));
+    await settle();
+    expect(inputsOf(f.written).map((i) => i.kind)).toEqual(["keyDown", "keyUp"]);
   });
 });
 

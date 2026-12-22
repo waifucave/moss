@@ -168,6 +168,15 @@ export class ScreenRemote {
     return { displays, ...(reason !== undefined ? { reason } : {}), ...(os !== undefined ? { os } : {}), ...(away !== undefined ? { away } : {}) };
   }
 
+  /** Watches `computer`'s one display; with none or several nothing is watched, and what it said of them is the answer. */
+  async watchOnly(owner: string | number, a: { computer: string; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }) {
+    const listed = await this.displays(a.computer);
+    const only = listed.displays[0];
+    if (only === undefined || listed.displays.length > 1) return listed;
+    const { displays: _one, reason: _none, ...about } = listed;
+    return { ...await this.watch(owner, { ...a, display: only.id }), only, ...about };
+  }
+
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */
   async watch(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     if (this.closed) throw new ScreenRemoteError("closed", "this environment's screen control is closing");

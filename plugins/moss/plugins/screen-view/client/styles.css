@@ -2,6 +2,7 @@
    is a theme token; the header row is the panel's 45 px, as the Browser panel's. */
 
 .cl-screen-panel {
+  container-type: size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -36,31 +37,36 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-m);
-  padding: var(--moss-space-m);
+  padding: var(--moss-space-s);
 }
 
 .cl-screen__list {
   display: flex;
   flex-direction: column;
-  gap: var(--moss-space-xs);
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.cl-screen__list li {
+/* A list to press, as the panel's own list of views: no field, no box. */
+.cl-screen__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--moss-space-s);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--moss-space-m);
+  border: 0;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  text-align: start;
+  cursor: pointer;
 }
 
-.cl-screen__computer,
 .cl-screen__button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--moss-space-s);
   padding: var(--moss-space-xs) var(--moss-space-s);
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
@@ -69,20 +75,12 @@
   cursor: pointer;
 }
 
-.cl-screen__computer {
-  width: 100%;
-}
-
-.cl-screen__computer[aria-pressed="true"] {
-  background: var(--moss-color-selected);
-}
-
-.cl-screen__computer:hover:not(:disabled),
+.cl-screen__row:hover:not(:disabled),
 .cl-screen__button:hover:not(:disabled) {
   background: var(--moss-color-hover);
 }
 
-.cl-screen__computer:disabled,
+.cl-screen__row:disabled,
 .cl-screen__button:disabled {
   color: var(--moss-color-text-placeholder);
   cursor: default;
@@ -99,20 +97,29 @@
   padding: var(--moss-space-s) var(--moss-space-m);
 }
 
-.cl-screen__note--error {
-  color: var(--moss-color-danger);
+.cl-screen__displays {
+  padding-inline-start: var(--moss-space-m);
 }
 
-.cl-screen__displays {
+.cl-screen__said {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--moss-space-s);
+  padding: 0 var(--moss-space-m) var(--moss-space-s);
 }
 
+.cl-screen__said .cl-screen__note {
+  padding: 0;
+}
+
+/* As large as fits: the panel's width, or its height less the title and the bar, whichever ends first. */
 .cl-screen__view {
   position: relative;
   box-sizing: border-box;
-  width: 100%;
+  flex: none;
+  align-self: center;
+  width: min(100%, calc((100cqh - 100px) * var(--cl-screen-ratio)));
   background: var(--moss-color-surface);
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);
@@ -163,11 +170,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The words and the buttons stay on one line together, beside the numbers or under them. */
+.cl-screen__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--moss-space-s);
+  white-space: nowrap;
+}
+
 .cl-screen__away {
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-xs);
-  padding-top: var(--moss-space-m);
+  padding: var(--moss-space-s) var(--moss-space-m) var(--moss-space-m);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
