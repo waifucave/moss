@@ -1,0 +1,52 @@
+/* The page an app window opens on (index.ts): in the window's own HTML, so it is there from the first paint, before any script. */
+.start {
+  --start-page:light-dark(#fff,#121212); --start-ink:light-dark(#1f1f1f,#ededed); --start-text:light-dark(#111,#f2f2f2);
+  --start-soft:light-dark(#626262,#a3a3a3); --start-card:var(--moss-color-float,light-dark(#fff,#1f1f1f));
+  --start-pill:light-dark(#f0f0f0,#2f2f2f); --start-line:light-dark(#0000001c,#ffffff24);
+  --start-shadow:light-dark(#00000024,#0009);
+  position:fixed; inset:0; z-index:60; overflow:hidden; color:var(--start-text);
+  font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased;
+}
+/* MOSS Code's window is this colour wherever the system draws its own buttons on it. */
+.start[data-app="MOSS Code"] { --start-page:light-dark(#f5f5f5,#202020); }
+.start-page { position:absolute; inset:0; display:grid; place-items:center; background:var(--start-page); }
+.start-drag { position:absolute; inset:0 0 auto; height:45px; -webkit-app-region:drag; }
+.start-mark { position:relative; width:36px; height:36px; color:var(--start-ink); }
+.start-mark svg { position:absolute; inset:0; width:100%; height:100%; display:block; stroke:none; overflow:visible; }
+.start-grey { opacity:.15; will-change:opacity; }
+.start-gold { opacity:0; }
+/* Nothing is drawn while an app that is ready at once opens: the logo is only for a wait. */
+.start-mark { animation:start-in .2s .2s ease-out backwards; }
+@keyframes start-in { from { opacity:0 } }
+/* Slow in, slow out, in twenty-eight steps a way, each less than one shade: a smooth change would redraw the window at the screen's full rate. */
+@keyframes start-breathe { from { opacity:.11 } 25% { opacity:.1177 } 50% { opacity:.14 } 75% { opacity:.1623 } to { opacity:.17 } }
+.start[data-phase=failed] .start-grey { opacity:.11; transition:opacity .4s; }
+.start[data-leaving] { pointer-events:none; }
+@media (prefers-reduced-motion:no-preference) {
+  .start:not([data-phase=failed],[data-leaving]) .start-grey { animation:start-breathe 1.4s steps(7) infinite alternate; }
+}
+:root[data-moss-paused] .start-grey { animation-play-state:paused!important; }
+
+.start-bend,.start-light { position:absolute; inset:0; pointer-events:none; }
+.start-filter { position:absolute; width:0; height:0; }
+
+.start-card {
+  position:absolute; left:50%; bottom:20px; box-sizing:border-box; width:min(340px,calc(100% - 24px)); margin:0; translate:-50% calc(100% + 40px);
+  padding:18px 14px 14px; border-radius:24px; text-align:center; background:var(--start-card);
+  box-shadow:0 0 0 1px var(--start-line),0 10px 30px var(--start-shadow); visibility:hidden;
+}
+.start-card[data-up] { translate:-50% 0; visibility:visible; }
+@media (prefers-reduced-motion:no-preference) {
+  .start-card { transition:translate .4s cubic-bezier(.4,0,.8,.4),visibility 0s .4s; }
+  .start-card[data-up] { transition:translate .5s cubic-bezier(.2,.9,.25,1); }
+}
+.start-card h1 { margin:0; padding:0 30px; font:600 17px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:-.01em; overflow-wrap:anywhere; }
+.start-card p { margin:3px 0 0; color:var(--start-soft); text-wrap:balance; overflow-wrap:anywhere; }
+.start-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; }
+.start-card button { font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; color:inherit; background:var(--start-pill); border:0; border-radius:18px; min-height:36px; padding:6px 10px; cursor:pointer; -webkit-app-region:no-drag; }
+.start-actions button:only-child,.start-actions .start-primary { grid-column:1/-1; }
+.start-card .start-primary { background:var(--start-text); color:var(--start-card); }
+.start-card button:hover { opacity:.84; }
+.start-card button:focus-visible { outline:2px solid var(--start-soft); outline-offset:2px; }
+.start-card .start-close { position:absolute; right:10px; top:10px; width:26px; height:26px; min-height:0; padding:0; border-radius:50%; display:grid; place-items:center; color:var(--start-soft); }
+.start-close svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }

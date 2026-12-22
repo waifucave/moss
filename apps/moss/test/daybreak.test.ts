@@ -1,38 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
-import { previewShard, startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
+import { previewShard } from "@waifucave/moss-plugin-sdk/daybreak";
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const noop = () => {};
-
-test("fast connections never paint the scene, slow ones reveal it after 200 ms", async () => {
-  const fast = document.createElement("div");
-  const slow = document.createElement("div");
-  const actions = { retry: noop, settings: noop };
-  startConnection(fast, "MOSS", actions).stop(true);
-  const pending = startConnection(slow, "MOSS Code", actions);
-  expect(slow.childElementCount).toBe(0);
-  await wait(240);
-  expect(fast.childElementCount).toBe(0);
-  expect(slow.querySelector("h1")?.textContent).toBe("Connecting");
-  pending.stop();
-});
-
-test("an unreachable engine offers retry, environments and settings", () => {
-  const host = document.createElement("div");
-  const asked: string[] = [];
-  const pending = startConnection(host, "MOSS", {
-    retry: () => asked.push("retry"), settings: (devices) => asked.push(devices ? "devices" : "settings"),
-  });
-  pending.fail();
-  const buttons = Array.from(host.querySelectorAll("button"));
-  expect(buttons.map(b => b.textContent)).toEqual(["Switch environment", "Try again", "Open Settings"]);
-  for (const i of [0,2,1]) buttons[i]!.click();
-  expect(asked).toEqual(["devices", "settings", "retry"]);
-  pending.stop();
-});
 
 test("the three paths reflect installed provider methods", async () => {
   const { supportsPath } = await import("@waifucave/moss-plugin-sdk/daybreak");

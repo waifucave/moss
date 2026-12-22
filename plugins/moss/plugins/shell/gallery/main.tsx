@@ -46,7 +46,7 @@ import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
 import { installOwnIcons } from "./own-icons";
 import { installPluginAssetRewrite } from "./plugin-assets";
-import { screenStories } from "./screens";
+import { screenStories, startStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
 import { ownsPosition, parseShard } from "./shard.mjs";
@@ -75,7 +75,7 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Settings", stories: settingsStories },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
-  { title: "The shell's own parts", stories: shellStories },
+  { title: "The shell's own parts", stories: [...shellStories, ...startStories] },
 ];
 
 /** Keeps one broken story from taking the page down, and marks it for the screenshot run. */

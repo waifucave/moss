@@ -26,12 +26,12 @@ internal enum class Daybreak(val mood: FaceMood) {
 }
 
 @Composable
-internal fun Sunrise(app: PhoneApp, phase: Daybreak, compact: Boolean = false) {
+internal fun Sunrise(app: PhoneApp, phase: Daybreak) {
     val moving = !LocalStill.current && !animationsOff() && inFront()
     val lift = if (moving) rememberInfiniteTransition(label = "Breathing").animateFloat(
         0f, -5f, infiniteRepeatable(tween(1650), RepeatMode.Reverse), label = "Lift"
     ) else null
-    Box(Modifier.widthIn(max = if (compact) 210.dp else 345.dp).fillMaxWidth().aspectRatio(5f / 3),
+    Box(Modifier.widthIn(max = 345.dp).fillMaxWidth().aspectRatio(5f / 3),
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val gold = Color(0xFFE7A12B)
@@ -67,8 +67,8 @@ internal fun Sunrise(app: PhoneApp, phase: Daybreak, compact: Boolean = false) {
         }
         Box(Modifier.graphicsLayer { translationY = (lift?.value ?: 0f).dp.toPx() }) {
             if (app == PhoneApp.moss) {
-                BotFace("MOSS", BotFaceSpec("tile", "coral", "round", material = "glow"), phase.mood, if (compact) 60.dp else 88.dp)
-            } else PersonalShard(null, if (compact) 58.dp else 84.dp, working = phase == Daybreak.Waiting,
+                BotFace("MOSS", BotFaceSpec("tile", "coral", "round", material = "glow"), phase.mood, 88.dp)
+            } else PersonalShard(null, 84.dp, working = phase == Daybreak.Waiting,
                 preview = when (phase) {
                     Daybreak.Offline, Daybreak.Unavailable -> ShardMood.Asleep
                     Daybreak.Reaching -> ShardMood.Thinking

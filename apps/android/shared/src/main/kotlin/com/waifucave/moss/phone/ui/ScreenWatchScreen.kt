@@ -217,7 +217,7 @@ private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String) {
         is ScreenWatchModel.State.Failed -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         is ScreenWatchModel.State.Ended -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         ScreenWatchModel.State.Starting -> if (model.framesShown == 0) {
-            Connecting(loading = "Opening the screen", retry = { model.retry() })
+            MossTheme(dark = true) { Connecting(loading = "Opening the screen", retry = { model.retry() }) }
         } else ScreenPicture(model, computerName)
         ScreenWatchModel.State.Live -> ScreenPicture(model, computerName)
     }
