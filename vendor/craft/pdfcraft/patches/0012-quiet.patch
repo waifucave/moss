@@ -1705,10 +1705,10 @@ index 0000000..0c9c4fb
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..14eaf61
+index 0000000..39c6ba3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,229 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1926,14 +1926,15 @@ index 0000000..14eaf61
 +}
 +
 +#[test]
-+fn each_card_closes_with_its_own_button() {
++fn the_pages_and_a_tools_card_close_with_their_own_button() {
++    // (The options themselves have none: they open and close with the strip's button.)
 +    let mut p = Panel::new(1286.0);
-+    for side in ["left", "right"] {
-+        p.ask(side);
-+        let open = |o: parts::Open| if side == "left" { o.left } else { o.right };
-+        assert!(open(parts::open()), "{side} didn't open");
-+        let close = p.at("card_close").expect("the card has a way out").center();
-+        p.press_at(close);
-+        assert!(!open(parts::open()), "{side} stayed");
-+    }
++    p.ask("left");
++    let close = p.at("card_close").expect("the pages have a way out").center();
++    p.press_at(close);
++    assert!(!parts::open().left, "the pages stayed");
++    p.run("comment.stamp");
++    let close = p.at("card_close").expect("a tool's card has a way out").center();
++    p.press_at(close);
++    assert!(!parts::open().right && !p.app().left_open(), "the tool's card stayed");
 +}
