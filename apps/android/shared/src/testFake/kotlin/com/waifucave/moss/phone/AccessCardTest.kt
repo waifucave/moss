@@ -51,7 +51,8 @@ class AccessCardTest {
         compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         compose.onNodeWithText("Always allow").assertIsDisplayed()
         for (behind in listOf("Allow until MOSS restarts", "Allow once", "Refuse")) compose.onNodeWithText(behind).assertDoesNotExist()
-        compose.onNodeWithText("More options").performClick(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        compose.onNodeWithText("More options").performClick(); compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         for (option in app.options) {
             compose.onNodeWithText(option.label).performClick(); compose.waitForIdle()
             assertEquals(option, pressed.value)
@@ -61,7 +62,8 @@ class AccessCardTest {
     @Test fun openedAtTheEndOfAConversationTheAnswersComeIntoView() {
         val fake = FakeEngineClient(Scenario.appAccess)
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
-        val cards = CardsModel(fake, PhoneApp.moss)
+        val cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }
+        kotlinx.coroutines.runBlocking { cards.load() }
         compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("More options").fetchSemanticsNodes().isNotEmpty() }
         compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()

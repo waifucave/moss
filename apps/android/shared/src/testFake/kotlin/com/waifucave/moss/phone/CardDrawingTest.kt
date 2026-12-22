@@ -99,6 +99,7 @@ class CardDrawingTest {
             card.about()?.let { about ->
                 for (line in about.lines) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
                 compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitForIdle()
                 settle()
                 for (option in card.options) {
                     pressed = null
