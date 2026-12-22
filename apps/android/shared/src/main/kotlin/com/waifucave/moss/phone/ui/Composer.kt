@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -254,10 +256,11 @@ private enum class Page { rows, effort, model, plugins }
 
 /**
  * The plus's own panel of large rows: Camera and Photos where the conversation takes pictures, Plugins when it lists
- * commands, Effort, and Model in a coding session. A row is shown only when offered.
+ * commands, Effort, and Model in a coding session. A row is shown only when offered. With the keyboard up it stands over the keys
+ * ([OverKeys]) and goes with it; without one, over the composer.
  */
 @Composable
-fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -> Unit, modifier: Modifier = Modifier, keyboard: WindowInsets = WindowInsets.ime) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -298,79 +301,97 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     }
 
     if (!open) return
-    if (model.kind == ConversationKind.codingSession) {
-        Box(modifier) {
-            DropdownMenu(true, onClose, modifier = Modifier.widthIn(min = 224.dp), shape = RoundedCornerShape(24.dp), containerColor = c.card) {
-                if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
-                if (offers.pictures) DropdownMenuItem({ Text("Photos") }, {
-                    onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, leadingIcon = { Icon(MossIcon.Image.vector, null) })
-                if (offers.files) DropdownMenuItem({ Text("Files") }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
-                offers.commands.forEach { command ->
-                    DropdownMenuItem({ Text(command.title) }, { scope.launch { model.run(command) }; onClose() }, leadingIcon = { Icon(MossIcon.Plugin.vector, null) })
-                }
-                offers.modes.forEach { mode ->
-                    DropdownMenuItem({ Text(mode.name) }, { scope.launch { model.setMode(mode) }; onClose() },
-                        leadingIcon = { Icon(if (mode.selected) MossIcon.Check.vector else MossIcon.Bolt.vector, null) })
-                }
-            }
+    val sessionRows: @Composable ColumnScope.() -> Unit = {
+        if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
+        if (offers.pictures) DropdownMenuItem({ Text("Photos") }, {
+            onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }, leadingIcon = { Icon(MossIcon.Image.vector, null) })
+        if (offers.files) DropdownMenuItem({ Text("Files") }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
+        offers.commands.forEach { command ->
+            DropdownMenuItem({ Text(command.title) }, { scope.launch { model.run(command) }; onClose() }, leadingIcon = { Icon(MossIcon.Plugin.vector, null) })
         }
-        return
+        offers.modes.forEach { mode ->
+            DropdownMenuItem({ Text(mode.name) }, { scope.launch { model.setMode(mode) }; onClose() },
+                leadingIcon = { Icon(if (mode.selected) MossIcon.Check.vector else MossIcon.Bolt.vector, null) })
+        }
     }
-    Column(
-        modifier.widthIn(max = 300.dp).fillMaxWidth()
-            .shadow(16.dp, RoundedCornerShape(32.dp), ambientColor = c.text.copy(alpha = 0.3f), spotColor = c.text.copy(alpha = 0.3f))
-            .background(if (c.dark) c.card else c.background, RoundedCornerShape(32.dp))
-            .border(0.5.dp, c.stroke, RoundedCornerShape(32.dp))
-            .heightIn(max = 420.dp).verticalScroll(rememberScrollState())
-            .padding(10.dp),
-    ) {
-        when (page) {
-            Page.rows -> {
-                offers.modes.forEach { mode ->
-                    PickerRow(mode.name, MossIcon.Bolt.vector, selected = mode.selected) {
-                        scope.launch { model.setMode(mode) }
+    val panel: @Composable (Modifier) -> Unit = { place ->
+        Column(
+            place.widthIn(max = 300.dp).fillMaxWidth()
+                .shadow(16.dp, RoundedCornerShape(32.dp), ambientColor = c.text.copy(alpha = 0.3f), spotColor = c.text.copy(alpha = 0.3f))
+                .background(if (c.dark) c.card else c.background, RoundedCornerShape(32.dp))
+                .border(0.5.dp, c.stroke, RoundedCornerShape(32.dp))
+                .heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+                .padding(10.dp),
+        ) {
+            when (page) {
+                Page.rows -> {
+                    offers.modes.forEach { mode ->
+                        PickerRow(mode.name, MossIcon.Bolt.vector, selected = mode.selected) {
+                            scope.launch { model.setMode(mode) }
+                        }
+                    }
+                    if (offers.pictures && camera) PickerRow("Camera", MossIcon.Camera.vector) { onClose(); takePhoto() }
+                    if (offers.pictures) PickerRow("Photos", MossIcon.Image.vector) {
+                        onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    if (offers.files) PickerRow("Files", MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
+                    if (offers.commands.isNotEmpty()) PickerRow("Plugins", MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }
+                    if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow("Effort", MossIcon.Speed.vector, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
+                    if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow("Model", MossIcon.Chip.vector, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
+                }
+                Page.effort -> {
+                    PickerBack("Effort") { page = Page.rows }
+                    offers.efforts.forEach { level ->
+                        PickerRow(level.replaceFirstChar { it.uppercase() }, MossIcon.Speed.vector, selected = level == offers.effort) { scope.launch { model.setEffort(level) }; onClose() }
                     }
                 }
-                if (offers.pictures && camera) PickerRow("Camera", MossIcon.Camera.vector) { onClose(); takePhoto() }
-                if (offers.pictures) PickerRow("Photos", MossIcon.Image.vector) {
-                    onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
-                if (offers.files) PickerRow("Files", MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
-                if (offers.commands.isNotEmpty()) PickerRow("Plugins", MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }
-                if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow("Effort", MossIcon.Speed.vector, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
-                if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow("Model", MossIcon.Chip.vector, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
-            }
-            Page.effort -> {
-                PickerBack("Effort") { page = Page.rows }
-                offers.efforts.forEach { level ->
-                    PickerRow(level.replaceFirstChar { it.uppercase() }, MossIcon.Speed.vector, selected = level == offers.effort) { scope.launch { model.setEffort(level) }; onClose() }
-                }
-            }
-            Page.model -> {
-                PickerBack("Model") { page = Page.rows }
-                // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
-                ModelGroup.groups(offers.models).forEach { group ->
-                    val here = group.contains(offers.model)
-                    PickerRow(group.title, MossIcon.Chip.vector, selected = here) {
-                        if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
-                        else { scope.launch { model.setModel(group.base) }; onClose() }
-                    }
-                    if (here && group.hasModes) {
-                        group.speeds.forEach { speed ->
-                            Box(Modifier.padding(start = 28.dp)) {
-                                PickerRow(speed.label, MossIcon.Bolt.vector, selected = speed.choice.id == offers.model) { scope.launch { model.setModel(speed.choice) }; onClose() }
+                Page.model -> {
+                    PickerBack("Model") { page = Page.rows }
+                    // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
+                    ModelGroup.groups(offers.models).forEach { group ->
+                        val here = group.contains(offers.model)
+                        PickerRow(group.title, MossIcon.Chip.vector, selected = here) {
+                            if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
+                            else { scope.launch { model.setModel(group.base) }; onClose() }
+                        }
+                        if (here && group.hasModes) {
+                            group.speeds.forEach { speed ->
+                                Box(Modifier.padding(start = 28.dp)) {
+                                    PickerRow(speed.label, MossIcon.Bolt.vector, selected = speed.choice.id == offers.model) { scope.launch { model.setModel(speed.choice) }; onClose() }
+                                }
                             }
                         }
                     }
                 }
-            }
-            Page.plugins -> {
-                PickerBack("Plugins") { page = Page.rows }
-                offers.commands.forEach { command -> PickerRow(command.title, MossIcon.Plugin.vector) { scope.launch { model.run(command) }; onClose() } }
+                Page.plugins -> {
+                    PickerBack("Plugins") { page = Page.rows }
+                    offers.commands.forEach { command -> PickerRow(command.title, MossIcon.Plugin.vector) { scope.launch { model.run(command) }; onClose() } }
+                }
             }
         }
     }
+
+    val coding = model.kind == ConversationKind.codingSession
+    val keys = keyboard.getBottom(LocalDensity.current)
+    val up = keys > with(LocalDensity.current) { 160.dp.roundToPx() }
+    val overKeys = remember { up }
+    // It opened over the keys and they went (or the app is no longer in front): it goes too, never jumping to the other place.
+    val front = inFront()
+    val gone = overKeys && (!up || !front)
+    LaunchedEffect(gone) { if (gone) onClose() }
+    if (gone) return
+    if (overKeys) {
+        OverKeys(LocalView.current.rootView.height - keys, onClose) {
+            if (coding) Surface(shape = RoundedCornerShape(24.dp), color = c.card, shadowElevation = 3.dp) {
+                Column(Modifier.widthIn(min = 224.dp).width(IntrinsicSize.Max).padding(vertical = 8.dp).verticalScroll(rememberScrollState()), content = sessionRows)
+            } else panel(Modifier)
+        }
+    } else if (coding) {
+        Box(modifier) {
+            DropdownMenu(true, onClose, modifier = Modifier.widthIn(min = 224.dp), shape = RoundedCornerShape(24.dp), containerColor = c.card, content = sessionRows)
+        }
+    } else panel(modifier)
 }
 
 @Composable
