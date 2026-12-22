@@ -109,8 +109,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     }
 
     /// A swipe either opens or closes the panel, all the way: this far in its direction decides it, or a quick flick.
-    static let swipe: CGFloat = 18
-    static let flick: CGFloat = 40
+    static var swipe: CGFloat { 18 }
+    static var flick: CGFloat { 40 }
 
     /// Whether a swipe that went this far (and would end there by its speed) opens a closed panel, or closes an open one.
     static func swipes(open: Bool, dx: CGFloat, predicted: CGFloat) -> Bool {
