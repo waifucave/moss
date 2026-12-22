@@ -16,6 +16,7 @@ import {
   APPROVAL_PENDING,
   APPROVAL_STATES,
   NO_INTERNET,
+  NO_INTERNET_CARD,
   OTHER_CARDS,
   ATTACHMENTS,
   BASIC,
@@ -64,7 +65,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS });
+const runtime = mockRuntime({ cards: SEALED_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,

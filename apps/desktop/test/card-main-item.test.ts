@@ -219,8 +219,10 @@ test("the no-internet card is its title, one plain sentence with no label, Wait 
   expect(page.indexOf(">Wait<")).toBeLessThan(page.indexOf(">Allow<"));
 });
 
-test("where a part places the no-internet card's fields, its sentence is a step quieter than its title", () => {
+test("where a part places the no-internet card's fields, its title reads first and its sentence is a step quieter", () => {
   const value = { type: "text" as const, text: "LFM3-VL 2B answers until the connection is back." };
-  expect(fieldPage({ cardId: "card_x", token: "se_1", field: "what", value, quiet: true })).toContain('<p class="text quiet">');
-  expect(fieldPage({ cardId: "card_x", token: "se_1", field: "what", value })).toContain('<p class="text">');
+  const page = (titled?: boolean) => fieldPage({ cardId: "card_x", token: "se_1", field: "what", value, ...(titled === undefined ? {} : { titled }) });
+  expect(page(true)).toContain(".seal-what .text { font-size: 0.9em; color: var(--moss-card-muted");
+  expect(page(true)).toContain(".seal-title body { font-size: 1em; color: var(--moss-card-text");
+  expect(page(true).replace(/<style>\.seal-title[^<]*<\/style>\n/, "")).toBe(page());
 });

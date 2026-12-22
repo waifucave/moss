@@ -121,6 +121,8 @@ export async function prove(what: () => Promise<void>): Promise<never> {
   } finally {
     socket.end();
     await daemon.stop();
+    // One that was just being let go for being idle has a few seconds of its own to end in (the agent SDK's grace is 3 s).
+    for (const end = Date.now() + 5_000; engineMemory() !== undefined && Date.now() < end;) await Bun.sleep(200);
     check("nothing of the engine is left running", engineMemory() === undefined, engineMemory());
     // The runner is thrown away. On a Mac a bot's small disk may still be letting go of its folder.
     try { rmSync(root, { recursive: true, force: true }); } catch (err) { console.log(`its folder stays on the runner: ${(err as Error).message}`); }

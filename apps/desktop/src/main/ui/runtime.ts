@@ -1665,7 +1665,7 @@ export class UiRuntime {
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
-      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, ...(element === "field:what" && card.kind === "change" && card.change === "local-model" ? { quiet: true } : {}) });
+      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, ...(card.kind === "change" && card.change === "local-model" ? { titled: true } : {}) });
     }
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
