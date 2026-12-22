@@ -67,6 +67,9 @@ internal object MessageMotion {
     const val NEW_WORDS = 0.3 / SPEED
     val CHANGES = CubicBezierEasing(.3f, (1 + BOUNCE * .5).toFloat(), .45f, 1f)
 
+    /** The list lays a new row out under its end and then goes there: for so long the row's own place is not a way it goes, in seconds. */
+    const val PLACED = 0.04
+
     /** A row drawn again later stands at once. */
     const val FRESH = 1_000L
 }
@@ -158,7 +161,7 @@ internal fun Modifier.moves(room: ChatRoom?, after: Int, comes: Boolean = false,
             if (at != null) {
                 if (moves.y.isNaN()) {
                     if (comes && sent && room.field != Rect.Zero) moves.push(room.field.left + 14.dp.toPx() - (at.x + if (end) p.width - moves.bubble else 0), room.field.top + 2.dp.toPx() - at.y, 1.0)
-                } else if (room.makes && moves.y != at.y) {
+                } else if (room.makes && moves.y != at.y && moves.since(moves.arrives, room.now) >= MessageMotion.PLACED) {
                     moves.push(0f, moves.y - at.y, MessageMotion.near(max(0, after - 1)))
                     room.start(moves)
                 }
