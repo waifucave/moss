@@ -547,6 +547,7 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      ...(card.kind === "change" && card.change === "local-model" ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });

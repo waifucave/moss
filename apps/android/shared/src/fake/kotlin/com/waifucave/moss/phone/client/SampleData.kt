@@ -346,6 +346,16 @@ object SampleData {
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /** The card with no internet, as the engine makes it (`local-model/card.ts`): its title, one sentence, Wait and Allow. */
+    val noInternetCard = Card("card_0ff1e001", "change", session = "s_alpha", bot = "alpha", origin = "user",
+        issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "f".repeat(64),
+        fields = linkedMapOf(
+            "title" to SealedValue.Text("No internet. Use the local model instead?"),
+            "what" to SealedValue.Text("LFM3-VL 2B answers until the connection is back."),
+        ),
+        options = listOf(CardOption("wait", CardOption.Kind.deny, "Wait"), CardOption("allow", CardOption.Kind.approve, "Allow")),
+    )
+
     /** A plugin's OK card with a checkbox per child plugin; one label holds a line break (drawn as ⏎). */
     val pluginOkCard = Card("card_6c5d4e3f", "plugin-ok", computer = computerName, origin = "user",
         issuedAt = ago(15), expiresAt = Long.MAX_VALUE, hash = "e".repeat(64),

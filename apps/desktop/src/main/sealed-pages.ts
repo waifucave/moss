@@ -396,6 +396,8 @@ export function ownCardPage(input: {
   /** A plugin's OK card or update card: the page offers a Review (the owner's ruling, 2026-11-13), advice the app
    *  fetches for this page alone and shows as text; it never answers the card. */
   reviewable?: boolean;
+  /** The no-internet card: what it says (`what`) is one plain sentence under its title, with no label and nothing behind a control. */
+  sentence?: boolean;
 }): string {
   // The fields in the core's own order (§5.5), read at once.
   const fields = CARD_FIELD_ORDER.filter((name) => {
@@ -437,21 +439,23 @@ export function ownCardPage(input: {
   const footnote = who === undefined ? "" : `<p class="who" data-who="${esc(input.who?.bot !== undefined ? "bot" : "plugin")}">${esc(sealedEscape(who))}</p>`;
   const titleField = input.fields.title as SealedValue | undefined;
   const title = titleField?.type === "text" ? titleField.text : undefined;
+  const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
   const sub = [title, input.computer ?? undefined].filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   const head = input.summary !== undefined
     ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
-    : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : "A request"}</p>${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
+    : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : "A request"}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(said))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
   // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
   // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the
   // same control, and a main item that was cut for the first look is there whole. Its title and place are already in the
   // head, so a card with nothing else has no control.
   const present = new Set<string>(fields);
+  if (said !== undefined) present.delete("what");
   const mains = input.summary !== undefined ? [] : mainFieldNames((name) => present.has(name));
   const views = new Map(mains.map((name) => [name, mainView(name, input.fields[name] as SealedValue)] as const));
   const anyCut = [...views.values()].some((v) => v.cut);
   const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
   // The title and the place the head already says whole are not a reason for a control of their own.
-  const saidInHead = (name: string): boolean => (name === "title" && titleField?.type === "text") || (name === "computer" && input.computer != null && textOfField(input.fields.computer) === input.computer);
+  const saidInHead = (name: string): boolean => (name === "title" && titleField?.type === "text") || (name === "what" && said !== undefined) || (name === "computer" && input.computer != null && textOfField(input.fields.computer) === input.computer);
   const worthOpening = behind.some((name) => !saidInHead(name) || views.has(name));
   const shortenedNote = anyCut ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
   const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;

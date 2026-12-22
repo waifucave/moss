@@ -259,11 +259,11 @@ fn a_card_is_typed_for_the_app() {
     // The card with no internet: a subject this build may not know is no part of what is read, so the phone can answer it.
     let offline = content_of(&json!({
         "id": "card_cccccccc", "kind": "change", "change": "local-model", "subject": "local-model", "session": "b_luna", "bot": "luna", "origin": "user", "issuedAt": 1, "expiresAt": null,
-        "fields": { "title": { "type": "text", "text": "No internet. Use the local model instead?" }, "detail": { "type": "rows", "rows": [{ "label": "Allow", "value": "a" }, { "label": "Wait", "value": "b" }] } },
-        "options": [{ "id": "allow", "kind": "approve", "label": "Allow" }, { "id": "wait", "kind": "deny", "label": "Wait" }],
+        "fields": { "title": { "type": "text", "text": "No internet. Use the local model instead?" }, "what": { "type": "text", "text": "LFM3-VL 2B answers until the connection is back." } },
+        "options": [{ "id": "wait", "kind": "deny", "label": "Wait" }, { "id": "allow", "kind": "approve", "label": "Allow" }],
     }));
     assert!(offline.unreadable.is_empty());
-    assert_eq!(offline.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Allow", "Wait"]);
+    assert_eq!(offline.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Wait", "Allow"]);
 
     // Fails closed: a value of an unknown kind, an option of an unknown kind, a checkbox with no label.
     let bad = content_of(&json!({

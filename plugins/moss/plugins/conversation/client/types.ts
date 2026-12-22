@@ -189,6 +189,8 @@ export interface ApprovalItem extends ItemBase {
   cardId: string;
   /** What the card asks about. Absent: a tool call. */
   cardKind?: ApprovalCardKind;
+  /** What a `change` card changes, when the engine says. */
+  subject?: string;
   /** The card's options, in the core's order: one sealed button each. Absent: one Deny, one Approve. */
   options?: ApprovalOption[];
   /** A plugin's card (`confirm`, `plugin-ok`): whose. The sealed `source` field names it too. */

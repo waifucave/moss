@@ -52,6 +52,8 @@ export interface ApprovalCard extends CardBase {
   kind: "approval";
   /** A tool call (not a plugin's OK or a provider's): the app says it in a line and a preview, which the card places. */
   tool?: boolean;
+  /** Its question is the sealed title, its sentence goes under it, and its answers are said in words (the no-internet card). */
+  titled?: true;
   /** Its answers' ids and kinds; absent, one approve and one deny. */
   options?: readonly CardOptionMeta[];
 }
@@ -82,7 +84,8 @@ export interface SealedButtonPlan {
  * deny option), in this order: an "always" answer on its own sealed label, then ✕, then ✓ (↗ for a link) at the
  * trailing end. A card that lists no options gets the first of each kind.
  */
-export function sealedButtons(card: { kind: "approval" | "link"; options?: readonly CardOptionMeta[] }): SealedButtonPlan[] {
+export function sealedButtons(card: { kind: "approval" | "link"; titled?: true; options?: readonly CardOptionMeta[] }): SealedButtonPlan[] {
+  if (card.titled === true) return (["deny", "approve"] as const).flatMap((kind) => (card.options ?? []).filter((o) => o.kind === kind).map((o) => ({ approve: kind === "approve", option: o.id, look: "label" as const })));
   const accept: SealedButtonPlan["look"] = card.kind === "link" ? "open" : "check";
   const options = card.options ?? [];
   if (options.length === 0) return [{ approve: false, look: "cross" }, { approve: true, look: accept }];

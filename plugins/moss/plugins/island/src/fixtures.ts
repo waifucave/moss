@@ -52,7 +52,18 @@ export const QUESTIONS_2: QuestionCard = {
   ],
 };
 
+/** The one card with no internet: its title asks, one sentence under it, Wait and Allow in words. */
+export const NO_INTERNET: ApprovalCard = {
+  id: "no-internet", kind: "approval", titled: true, source: ALPHA, issuedAt: 0,
+  options: [{ id: "wait", kind: "deny" }, { id: "allow", kind: "approve" }],
+};
+
 export const SEALED: SealedFixtures = {
+  "no-internet": {
+    title: "No internet. Use the local model instead?",
+    what: "LFM3-VL 2B answers until the connection is back.",
+    options: { allow: "Allow", wait: "Wait" },
+  },
   "approval-1": {
     source: "Alpha · Bash",
     what: "Run a command that deletes the build folder and rebuilds the site",

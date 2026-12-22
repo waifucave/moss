@@ -38,6 +38,14 @@ final class CardFieldsTests: XCTestCase {
         XCTAssertEqual(CardView.labels["host"], "Site")
     }
 
+    func testTheNoInternetCardIsWholeAndHasNothingToOpen() {
+        let c = SampleData.noInternetCard
+        XCTAssertTrue(c.drawnWhole)
+        XCTAssertEqual(c.cutFields, [])
+        XCTAssertEqual(c.what, "LFM3-VL 2B answers until the connection is back.")
+        XCTAssertEqual(c.options.map(\.label), ["Wait", "Allow"])
+    }
+
     @MainActor
     func testACutCardIsAnsweredOnlyOnceEveryCutPartWasOpened() async {
         let fake = FakeEngineClient(scenario: .manyPaths)

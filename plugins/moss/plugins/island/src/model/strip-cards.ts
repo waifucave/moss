@@ -26,7 +26,7 @@ export interface StripBotInfo {
 
 /** A pending card as the island draws it: a subset of the island's `IslandCard`, kept in sync by the layer build. */
 export type IslandStripCard =
-  | { id: string; kind: "approval"; tool?: boolean; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] }
+  | { id: string; kind: "approval"; tool?: boolean; titled?: true; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] }
   | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
 /** Pairing words belong in a local window. */
@@ -51,6 +51,6 @@ export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotI
       ...options,
     };
     if (c.kind === "elicitation") return { ...base, kind: "link" as const };
-    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}) };
+    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "change" && c.subject === "local-model" ? { titled: true as const } : {}) };
   });
 }

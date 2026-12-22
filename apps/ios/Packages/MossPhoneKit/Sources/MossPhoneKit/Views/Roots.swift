@@ -44,6 +44,7 @@ public struct AppLaunch {
             case "tallCardChat": l.scenario = .tallCardChat
             case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
+            case "noInternet": l.scenario = .noInternet
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK

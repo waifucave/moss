@@ -72,7 +72,7 @@ await prove(async () => {
   mark();
   await send(bot, "What is the capital of Australia? One word.");
   const card = await aCard(bot);
-  check("a card asks", card?.fields.title?.text === "No internet. Use the local model instead?" && card.options.map((o) => o.label).join() === "Allow,Wait", card);
+  check("a card asks", card?.fields.title?.text === "No internet. Use the local model instead?" && card.options.map((o) => o.label).join() === "Wait,Allow", card);
   await send(second, "What is the capital of Italy? One word.");
   await aCard(second);
   await send(code, "What is the capital of Spain? One word.");

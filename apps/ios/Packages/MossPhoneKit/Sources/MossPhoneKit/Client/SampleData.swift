@@ -399,6 +399,12 @@ public enum SampleData {
              ],
              options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
 
+    /// The card with no internet, as the engine makes it (core/src/local-model/card.ts): its title, one sentence, Wait and Allow.
+    public static let noInternetCard = Card(id: "card_offl0001", kind: "change", session: "s_alpha", bot: "alpha", origin: "user",
+             issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "f", count: 64),
+             fields: ["title": .text("No internet. Use the local model instead?"), "what": .text("LFM3-VL 2B answers until the connection is back.")],
+             options: [CardOption(id: "wait", kind: .deny, label: "Wait"), CardOption(id: "allow", kind: .approve, label: "Allow")])
+
     /// A card that lists nine files, the ninth one that matters: the list is cut at eight and its buttons wait until it is opened.
     public static let manyPathsCard = Card(id: "card_paths0009", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
              issuedAt: ago(30), expiresAt: now + 570_000, hash: String(repeating: "d", count: 64),

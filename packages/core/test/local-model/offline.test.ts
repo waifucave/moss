@@ -141,8 +141,11 @@ describe("no internet: ask", () => {
 
   test("the card says it in a few words, with Allow and Wait, and offers no always", () => {
     const card = noInternetCard("b_luna", "luna", "Small");
-    expect(card.fields.title).toEqual({ type: "text", text: "No internet. Use the local model instead?" });
-    expect(card.options!.map((o) => [o.label, o.kind, o.remember])).toEqual([["Allow", "approve", undefined], ["Wait", "deny", undefined]]);
+    expect(card.fields).toEqual({
+      title: { type: "text", text: "No internet. Use the local model instead?" },
+      what: { type: "text", text: "Small answers until the connection is back." },
+    });
+    expect(card.options!.map((o) => [o.label, o.kind, o.remember])).toEqual([["Wait", "deny", undefined], ["Allow", "approve", undefined]]);
   });
 });
 

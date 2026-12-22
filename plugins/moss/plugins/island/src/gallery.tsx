@@ -7,7 +7,7 @@ import { cardGeometry, ISLAND, islandRect, stripRect, topInset, waitingRect, typ
 import { FLUID } from "./model/fluid";
 import { MORPH } from "./model/morph";
 import { NEEDS_YOU, tabState } from "./model/tabs";
-import { APPROVAL, APPROVAL_2, APPROVAL_ALWAYS, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
+import { APPROVAL, APPROVAL_2, APPROVAL_ALWAYS, LINK, NO_INTERNET, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
 import { QuestionCardContent, SealedCardContent } from "./ui/CardContent";
 import { LiquidCard } from "./ui/Liquid";
 import { NeedsYou, OpenIsland } from "./ui/OpenIsland";
@@ -215,6 +215,14 @@ export const ISLAND_STORIES: Story[] = [
     height: 200,
     sealed: { visible: 5 },
     render: () => <Desktop shape={NOTCH} width={W} height={200}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={APPROVAL_ALWAYS} />} /></Desktop>,
+  },
+  {
+    id: "island/card-no-internet",
+    title: "Card on top: no internet, Wait or Allow",
+    width: W,
+    height: 200,
+    sealed: { visible: 4 },
+    render: () => <Desktop shape={NOTCH} width={W} height={200}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={NO_INTERNET} />} /></Desktop>,
   },
   {
     id: "island/card-link",

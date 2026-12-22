@@ -13,6 +13,7 @@ import {
   answerLabels,
   questionAnswered,
   sealedButtons,
+  sourceLabel,
   questionHeader,
   questionPosition,
   type ApprovalCard,
@@ -47,9 +48,10 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
   const { ref, tokens } = useCardTokens(ISLAND_CARD_SOURCES);
   const [all, setAll] = useState(false);
   const tool = card.kind === "approval" && card.tool === true;
+  const titled = card.kind === "approval" && card.titled === true;
   const plan = sealedButtons(card);
   // More than one plain approve (the card's order rule): each sits on a row of its own width (a long label wraps in its frame), never past the card.
-  const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 ? "" : undefined;
+  const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 || titled ? "" : undefined;
   const buttons = plan.map((button) => (
     <SealedSlot
       key={button.option ?? (button.approve ? "approve" : "deny")}
@@ -69,7 +71,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
             </span>
           ) : null}
           <Glyph name={kindGlyph(card.kind)} />
-          <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : <kit.Field name="source" lines={1} />}</span>
+          <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : titled ? sourceLabel(card) : <kit.Field name="source" lines={1} />}</span>
           {card.computer ? <span className="clv-card-header-trailing">{card.computer}</span> : null}
         </div>
         {tool ? (
@@ -98,7 +100,8 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
           <>
             <div className="clv-answer-line" data-multi={multi}>
               <div className="clv-answer-words">
-                <kit.Field name="what" lines={lines} />
+                {titled ? <kit.Field name="title" lines={lines} /> : null}
+                <kit.Field name="what" lines={lines} {...(titled ? { className: "clv-card-sentence" } : {})} />
                 {card.kind === "link" ? (
                   <span className="clv-host-line">
                     <Glyph name="lock" />
