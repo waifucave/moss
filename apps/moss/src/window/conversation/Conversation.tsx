@@ -424,8 +424,9 @@ const PIECES = [replyPieces];
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 /** What the person said after a message of the bot's. */
 const repliedTo = (all: readonly Message[], i: number): { replied?: string } => {
-  const next = all[i]!.from === "bot" ? all.slice(i + 1).find((m) => m.from === "user") : undefined;
-  return next === undefined ? {} : { replied: next.text };
+  if (all[i]!.from !== "bot") return {};
+  for (let n = i + 1; n < all.length; n++) if (all[n]!.from === "user") return { replied: all[n]!.text };
+  return {};
 };
 
 const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** What the person said next: the option of a choice they took. */ replied?: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
