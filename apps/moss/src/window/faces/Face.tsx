@@ -2,7 +2,7 @@
 // MOSS and any plugin draw the same face; what stays here is MOSS's: the mood in words in the bot list (MoodWords).
 import { FaceCanvas, faceMotion, type Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { MOOD_WORDS } from "../../shared/view";
-import { statusPhrase } from "../../shared/status-line";
+import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import type { BotFace } from "../../shared/view";
 
 /** Whether faces hold still (the renders; the system's reduced-motion setting is the kit's own default otherwise). */

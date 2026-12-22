@@ -32,7 +32,7 @@ import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
-import { statusPhrase } from "../../shared/status-line";
+import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;

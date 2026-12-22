@@ -52,7 +52,7 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
   "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
-  "note", "plugin_message", "session_message", "message_delivery",
+  "note", "plugin_message", "session_message", "message_delivery", "turn_step",
 ]);
 
 /** The most messages one `message_delivery` or `turn_started` names (`MESSAGE_DELIVERY_MAX` in the protocol). */
