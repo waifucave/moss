@@ -279,11 +279,12 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     while (driver.init === undefined && Date.now() - t0 < 10_000) await Bun.sleep(20);
     // The 2026-10-01 tool-surface ruling: chat's built-ins are an ALLOWED list (`Options.tools`,
     // `toolsFor`) — with no Exa key stored (this daemon's throwaway Keychain service holds none) its
-    // search tool is `WebSearch` — and every MCP tool starts DEFERRED, so chat's one capability tool,
-    // `Browser`, is NOT in `init.tools` (it loads through `ToolSearch`; `tool-surface-e2e.test.ts`
-    // proves the deferred half). `advisor` is allowed but advertised only when a reviewer resolves.
+    // search tool is `WebSearch` — and every MCP tool starts DEFERRED. Chat has no capability tool
+    // any more (`Browser` was its one, until the Browser tool left on 2026-12-22), so nothing deferred
+    // joins `init.tools` (`tool-surface-e2e.test.ts` proves the deferred half). `advisor` is allowed
+    // but advertised only when a reviewer resolves.
     const chatCaps = Object.entries(MOSS_CAPABILITY_TOOLS).filter(([, f]) => (f.modes as readonly string[]).includes("chat")).map(([n]) => n);
-    expect(chatCaps).toEqual(["mcp__moss__browser__browser"]);
+    expect(chatCaps).toEqual([]);
     const expected = toolsFor("chat", { exaKeyPresent: false })!.filter((t) => t !== "advisor");
     expect([...driver.init!.tools].sort()).toEqual(expected);
     expect(expected).toEqual(["AskUserQuestion", "ToolSearch", "WebFetch", "WebSearch"]);

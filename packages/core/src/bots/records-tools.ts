@@ -81,7 +81,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
             type: "object", additionalProperties: false, description: "Pins for its living-bot face; a trait left out comes from its name.",
             properties: {
               shape: { type: "string", enum: [...BOT_FACE_SHAPES] },
-              color: { type: "string", description: `One of ${BOT_FACE_COLORS.join(", ")}, or #rrggbb.` },
+              color: { type: "string", description: `One of ${BOT_FACE_COLORS.join(", ")}, or #rrggbb. ink is black in light mode and white in dark.` },
               eyes: { type: "string", enum: [...BOT_FACE_EYES] },
               material: { type: "string", enum: [...BOT_FACE_MATERIALS] },
               temper: { type: "string", enum: [...BOT_FACE_TEMPERS] },

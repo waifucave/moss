@@ -531,7 +531,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .menu-bar-panel .composer__box { padding: 2px 0; border: none; box-shadow: none; background: transparent; align-items: center; }
 .menu-bar-panel .composer__box textarea { min-width: 0; padding-inline: 0; font-size: 15px; }
 .menu-bar-panel .composer .mic { background: transparent; color: var(--text); }
-.menu-bar-panel .send { background: var(--tint); width: 27px; height: 27px; }
+.menu-bar-panel .send { background: var(--tint); color: var(--tint-ink, inherit); width: 27px; height: 27px; }
 .menu-bar-panel .send:disabled { opacity: .48; }
 .menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 2px 9px; display: flex; align-self: flex-start; }
 .solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }

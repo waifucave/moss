@@ -40,7 +40,6 @@ function deps(): CapabilityDeps {
     computer: { computerUse: () => undefined },
     computerUseEnabled: () => true, // every server, so every name is covered
     computerUseAvailable: () => true,
-    browser: { browser: { tabs: () => ({ tabs: [], activeTabId: undefined }) as never, openTab: () => "t", ...panel } },
     office: { office: { ...panel, dirsOf: () => [] as never } },
     lsp: { lsp: () => undefined },
   };
@@ -139,7 +138,7 @@ describe("P8b-35: the wire name a child sees is the name the table carries", () 
         }
       }
     }
-    expect(checked).toBeGreaterThan(10);
+    expect(checked).toBeGreaterThanOrEqual(10); // was 11 with the Browser tool's schema
     expect(problems).toEqual([]);
   });
 
@@ -170,12 +169,12 @@ describe("P8b-35: the wire name a child sees is the name the table carries", () 
 describe("N2: assertNoCapabilityCollision — the guard the router no longer runs for us", () => {
   test("a caller's server colliding with a daemon-owned name is REFUSED, naming it", () => {
     const owned = serversFor("code");
-    const plugin = { "moss__browser": { type: "sdk" as const, name: "moss__browser", instance: {} } };
+    const plugin = { "moss__office": { type: "sdk" as const, name: "moss__office", instance: {} } };
     expect(() => assertNoCapabilityCollision(plugin, owned)).toThrow(CapabilityNameCollisionError);
     try {
       assertNoCapabilityCollision(plugin, owned);
     } catch (err) {
-      expect((err as CapabilityNameCollisionError).server).toBe("moss__browser");
+      expect((err as CapabilityNameCollisionError).server).toBe("moss__office");
       expect((err as { code?: string }).code).toBe("capability_name_collision");
     }
   });

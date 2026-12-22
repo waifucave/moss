@@ -143,7 +143,7 @@ describe("bundled host halves reach only the plugin API's host members", () => {
 
   test("the scan sees every bundled host half (the moss tree's and Alpha's)", () => {
     const ids = halves.map((h) => h.id);
-    for (const id of ["alpha", "moss/browser", "moss/notifications", "moss/web", "moss/fish-audio", "moss/provider-gcp", ...Object.keys(SKIPPED)]) expect(ids).toContain(id);
+    for (const id of ["alpha", "moss/notifications", "moss/web", "moss/fish-audio", "moss/provider-gcp", ...Object.keys(SKIPPED)]) expect(ids).toContain(id); // moss/browser left with the Browser tool plugin (2026-12-22)
     for (const h of halves) expect(h.files.length).toBeGreaterThan(0);
   });
 

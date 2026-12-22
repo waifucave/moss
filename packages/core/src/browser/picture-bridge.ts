@@ -14,6 +14,7 @@ import type { PicturePublishMeta } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { ApiCallContext } from "../plugin-host/api/router";
 import { toolCallOf, type PictureSessions } from "../pictures/api";
+import type { ToolCallContext } from "../contracts/live-pictures";
 import type { EngineLivePictures } from "../pictures/live-pictures";
 
 export interface TabFrame {
@@ -38,15 +39,16 @@ export interface BrowserPicturesOptions {
 export type BrowserPictureBridge = ((ctx: ApiCallContext, tabId: string) => void) & {
   /** A session ended: the tab subscriptions made for it are let go, so a later frame never makes a picture for it. */
   sessionEnded(session: string): void;
+  /** The built-in browser attach drove a tab for a session (no plugin API call to read the call from: the
+   *  broker names the session and the serving plugin itself). Same picture, same frame source. */
+  drive(session: string, pluginId: string, tabId: string): void;
 };
 
 export function browserPictureBridge(o: BrowserPicturesOptions): BrowserPictureBridge {
   const live = new Map<string, { session: string; stop: Unsubscribe }>();
-  const drives = (ctx: ApiCallContext, tabId: string): void => {
+  const follow = (call: ToolCallContext, tabId: string): void => {
     if (o.frames === undefined) return;
     try {
-      const call = toolCallOf(ctx, o.sessions);
-      if (!call.declares) return;
       const key = `${call.session}\u0000${call.pluginId}\u0000${tabId}`;
       if (live.has(key)) return;
       let publisher: ReturnType<EngineLivePictures["publish"]> | undefined;
@@ -81,7 +83,27 @@ export function browserPictureBridge(o: BrowserPicturesOptions): BrowserPictureB
       // not a tool call a session made, or its server doesn't declare a picture: the tool goes on without one
     }
   };
+  const drives = (ctx: ApiCallContext, tabId: string): void => {
+    if (o.frames === undefined) return;
+    try {
+      const call = toolCallOf(ctx, o.sessions);
+      if (!call.declares) return;
+      follow(call, tabId);
+    } catch {
+      // not a tool call a session made, or its server doesn't declare a picture: the tool goes on without one
+    }
+  };
   return Object.assign(drives, {
+    drive(session: string, pluginId: string, tabId: string): void {
+      if (o.frames === undefined) return;
+      try {
+        const known = o.sessions.get(session);
+        if (known === undefined) return;
+        follow({ session, kind: known.kind, ...(known.bot !== undefined ? { bot: known.bot } : {}), pluginId, tool: "js", callId: "", declares: true, open: true }, tabId);
+      } catch {
+        // a session the engine doesn't know: no picture, and the attach goes on without one
+      }
+    },
     sessionEnded(session: string): void {
       for (const [key, entry] of [...live]) {
         if (entry.session !== session) continue;

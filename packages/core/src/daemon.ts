@@ -97,7 +97,7 @@ import { MossFence } from "./fence/fence";
 import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
-import { dropPluginServers, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
+import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings } from "./approvals/tool-settings";
 import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
@@ -152,6 +152,7 @@ import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, ty
 import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
 import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
+import { makeBrowserAttachGate } from "./approvals/browser-attach-gate";
 import { deferredCommands, type ApprovedRuns, type DeferredCommands } from "./bots/deferred-commands";
 import { APPROVED_RUN_MAX_MS, approvedRunFence, approvedRunner } from "./bots/approved-run";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
@@ -2128,19 +2129,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     legacyComputer: () => computerUseLegacyComputerFrom(computerUseRuntime.settings()),
     // Offered only where its helper is present (a MOSS that ships none offers no computer tool).
     computerV2Present: () => computerUseRuntime.helper.present(),
-    // THE SAME four closures `registerBrowserTool` gets below — `mintPanelTab` and
-    // `panelCommands.dispatch` are what emit `panel_tab_opened`/`panel_tab_activated`/
-    // `panel_command`, so a capability with its own would open tabs nobody can see and dispatch
-    // commands `panel.commandResult` could never answer (P8b-20).
-    browser: {
-      browser: {
-        tabs: (sid) => foldPanelTabs(store.read(sid)),
-        openTab: (p) => mintPanelTab(hub, p),
-        dispatch: (cmd) => panelCommands.dispatch(cmd),
-        harnesses: (sid) => hub.attachedHarnesses(sid),
-        dangerousDomainsAdded,
-      },
-    },
+    // One browser tool where OpenSky runs (the owner's ruling): the core Browser capability is left
+    // out for a session an OpenSky plugin would serve; MOSS's built-in browser is its `builtin` attach then.
+    // No Browser capability any more (the owner's one-browser ruling): OpenSky's js tool is the one
+    // browser door, on MOSS's built-in browser as on the person's own. `mintPanelTab` and
+    // `panelCommands.dispatch` stay the panel's own doors, below.
     // The identical trio all three office tools take. `dirsOf` is `store.dirs` — never
     // `writableRoots` — so the daemon's fence and the app-side `OfficeAgentBroker` fence agree
     // on what "this session's working directories" means.
@@ -4337,6 +4330,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     listing: () => pluginMcp?.toolListing() ?? [],
     emit: (event) => void mossServer?.coreEvent({ ...event }),
   });
+  // The retired Browser tool's permission carries onto OpenSky's js tool, shown there from now on.
+  const migratedBrowserPermission = migrateBrowserPermission(loadSettings(dirs.settingsPath));
+  if (migratedBrowserPermission !== undefined) {
+    saveSettings(dirs.settingsPath, migratedBrowserPermission);
+    connectorPermissions.noteWritten(migratedBrowserPermission);
+    toolSettings.noteWritten(migratedBrowserPermission);
+  }
   Object.assign(mossLaneHandlers, laneMethodHandlers(toolPermissionMethods({
     listing: () => pluginMcp?.toolListing() ?? [],
     toolSettings,
@@ -4537,6 +4537,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     onConnectorPermissionsSaved: (next) => { connectorPermissions.noteWritten(next); },
     // ComputerV2 (2026-10-08): Settings → Computer Use's local-only RPCs.
     computerUse: computerUseRuntime.control,
+    // One browser tool where OpenSky runs: capabilities.list reports the Browser capability not live then.
     browserLink: computerUseRuntime.browserLink,
     // The session's wake triggers end before its agent tabs close (`ComputerUseRuntime.sessionArchived`).
     onSessionArchived: (sid) => { void pluginHost?.preview?.ended(sid); computerUseRuntime.sessionArchived(sid); },
@@ -6581,6 +6582,32 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             );
             if (e.type === "tab_changed") hostSupervision?.frames.viewportChanged(e.tab.id);
           },
+          // The built-in browser attach (OpenSky's `builtin` browser): the Browser tool's own setting
+          // still decides here. Off (or blocked) refuses every attach request; ask raises the same
+          // per-site card its acting verbs raised, under the same rule key, so a kept answer carries
+          // over; always lets it through. The broker's level decides the rest, as it did for the tool.
+          attachGate: makeBrowserAttachGate({
+            broker: () => daemonParts?.broker,
+            // The retired Browser tool's choices keep their meaning here: its availability off still
+            // turns browsing off, and its permission (migrated onto OpenSky's js at boot, read here
+            // as the fallback until then) still decides the card.
+            setting: () => {
+              if (toolSettings.availabilityOf("browser", "Browser") === "off") {
+                return { setting: "deny" as const, message: "Browsing is turned off in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
+              }
+              const migrated = toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "mcp__opensky__js", (server, name) => toolSettings.availabilityOf(server, name));
+              if (migrated !== undefined) return migrated;
+              const legacy = connectorPermissions.table()["browser"]?.["Browser"];
+              if (legacy === "allow") return { setting: "allow" as const };
+              if (legacy === "deny") return { setting: "deny" as const, message: "Browsing is set to always block in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
+              return undefined;
+            },
+            levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
+            computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
+            scratch: mossHome,
+          }),
+          browserDrives,
+          dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),
         },
         // Cloud computers (§9.2): the folders and providers of the plugin registry, through the one plugin host.

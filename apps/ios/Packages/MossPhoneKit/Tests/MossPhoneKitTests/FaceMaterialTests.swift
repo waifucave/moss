@@ -16,6 +16,20 @@ final class FaceMaterialTests: XCTestCase {
         XCTAssertEqual(glow.radius, 0.61)
     }
 
+    /// Black with light eyes in light mode, white with the usual dark eyes in dark, the same bot flipped in place.
+    func testTheNeutralBotFlipsWithTheAppearance() async throws {
+        let engine = FaceEngine.shared
+        engine.make(key: "neutral", name: "Fern", face: BotFaceSpec(color: "ink"), mood: "idle")
+        defer { engine.drop(key: "neutral") }
+        let light = try XCTUnwrap(engine.pose(key: "neutral", dt: 0, px: 40, dark: false))
+        let dark = try XCTUnwrap(engine.pose(key: "neutral", dt: 0, px: 40, dark: true))
+        XCTAssertEqual([light.fill, light.eye], ["#141414", "#F6F4EE"])
+        XCTAssertEqual([dark.fill, dark.eye], ["#FAFAFA", "#1B1D2B"])
+        XCTAssertEqual(light.eyes, dark.eyes)
+        engine.make(key: "neutral", name: "Fern", face: BotFaceSpec(color: "coral"), mood: "idle")
+        XCTAssertEqual(try XCTUnwrap(engine.pose(key: "neutral", dt: 0, px: 40, dark: false)).eye, "#1B1D2B")
+    }
+
     func testNoMaterialDrawsFlat() async throws {
         let face = try JSONDecoder().decode(BotFaceSpec.self, from: Data("{}".utf8))
         XCTAssertNil(FaceGlow(material: face.material, fill: "#E5A72E"))

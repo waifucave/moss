@@ -49,6 +49,17 @@ describe("the browser tool's picture", () => {
     expect(w.list()[0]!.id).not.toBe(first);
   });
 
+  test("drive(): the built-in attach's tab (no plugin API call) is the session's picture, under the serving plugin", () => {
+    const w = world();
+    w.drives.drive("s_a", "moss/opensky-browser", "tab_9");
+    expect(w.list()).toEqual([]);
+    w.frames.emit("tab_9", frame());
+    expect(w.list()).toEqual([expect.objectContaining({ session: "s_a", bot: "alpha", publisher: "moss/opensky-browser", tool: "js", width: 64, height: 48 })]);
+    // An unknown session makes no picture and doesn't throw.
+    expect(() => w.drives.drive("s_unknown", "moss/opensky", "tab_10")).not.toThrow();
+    expect(w.frames.count("tab_10")).toBe(0);
+  });
+
   test("no source, a server that declares no picture, an unknown session: no picture, and the tool call goes on", () => {
     const none = world(false);
     expect(() => none.drives(ctx("s_a"), "tab_1")).not.toThrow();

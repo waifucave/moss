@@ -177,7 +177,7 @@ public actor FakeEngineClient: EngineClient {
         case .paleRail:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
-                botList[i].face = BotFaceSpec(shape: "tile", color: "#FAFAF8", eyes: "round", seed: 70)
+                botList[i].face = BotFaceSpec(shape: "tile", color: "ink", eyes: "round", seed: 70)
             }
         case .seenSpacing:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)

@@ -137,6 +137,30 @@ test("a bot's delegated agent has no Always of its own: it falls under its bot's
 });
 
 
+test("an OpenSky js call that only looks is judged as a whole tool call at every level (read-only refuses it, ask cards it, automatic runs it)", async () => {
+  // js is not a Browser tool to the check (its manifest declares no browserTools): one call is one
+  // judgement, whatever the code inside it only reads. Pinned so a change here is a choice, not a drift.
+  const jsSetup = (level: Level) => {
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio" });
+    const check = botApprovalCheck(broker, { levelOf: () => level });
+    return { broker, check };
+  };
+  const look = { code: "nodeRepl.write(await tab.snapshot())" };
+  const ro = jsSetup("read-only");
+  expect((await ro.check(ctxOf("alpha"), () => "user")("js", look, run))?.behavior).toBe("deny");
+  expect(ro.broker.cards()).toHaveLength(0);
+  const auto = jsSetup("automatic");
+  expect((await auto.check(ctxOf("alpha"), () => "user")("js", look, run))?.behavior).toBe("allow");
+  expect(auto.broker.cards()).toHaveLength(0);
+  const asked = jsSetup("ask-risky");
+  const card1 = answerNext(asked.broker, "approve");
+  expect((await asked.check(ctxOf("alpha"), () => "user")("js", look, run))?.behavior).toBe("allow");
+  await card1;
+  const card2 = answerNext(asked.broker, "deny");
+  expect((await asked.check(ctxOf("alpha"), () => "user")("js", look, run))?.behavior).toBe("deny");
+  await card2;
+});
+
 test("the card's act is words from the session's last read, never a bare ref; a secure field's text is not shown", async () => {
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask", localComputer: "Studio" });
   const elements = new Map([["e12", { role: "button", name: "Say hello", secure: false }], ["e3", { role: "textbox", name: "Password", secure: true }], ["e4", { role: "textbox", name: "Email", secure: false }]]);

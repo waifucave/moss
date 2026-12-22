@@ -1,6 +1,6 @@
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { FaceCanvas, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { FaceCanvas, faceCss, makeBot, NEUTRAL } from "@waifucave/moss-plugin-sdk/ui/faces";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { Conversation } from "./conversation/Conversation";
 import { bridge } from "./bridge";
@@ -80,8 +80,10 @@ export function MenuPanel({ preview }: { preview?: string }) {
   if (!view || !prefs) return null;
   const cards = view.cards.filter(c => !c.own && (!c.bot || c.bot === bot?.id));
   const mood = cards.length ? "asking" : view.botsRun?.state === "paused" ? "asleep" : bot?.mood ?? "idle";
-  const tint = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]).color;
-  return <div className="menu-bar-panel" ref={box} style={{ "--tint": tint } as CSSProperties}>
+  const look = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]);
+  // On the neutral bot's black or white the send arrow flips too; on every other colour it is the panel's text.
+  const tint = { "--tint": faceCss(look), ...(look.colorName === NEUTRAL[0] ? { "--tint-ink": "var(--on-primary)" } : {}) };
+  return <div className="menu-bar-panel" ref={box} style={tint as CSSProperties}>
     <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
       <MossIcon name="sidebar" size={17} />
     </button>

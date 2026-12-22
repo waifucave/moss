@@ -627,6 +627,15 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/opensky-browser": {
+      "name": "@waifucave/moss-plugin-opensky-browser",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/panel": {
       "name": "@waifucave/moss-plugin-panel",
       "version": "0.0.0",
@@ -1717,6 +1726,8 @@
     "@waifucave/moss-plugin-office": ["@waifucave/moss-plugin-office@workspace:plugins/office"],
 
     "@waifucave/moss-plugin-opensky": ["@waifucave/moss-plugin-opensky@workspace:plugins/moss/plugins/opensky"],
+
+    "@waifucave/moss-plugin-opensky-browser": ["@waifucave/moss-plugin-opensky-browser@workspace:plugins/moss/plugins/opensky-browser"],
 
     "@waifucave/moss-plugin-panel": ["@waifucave/moss-plugin-panel@workspace:plugins/moss/plugins/panel"],
 
