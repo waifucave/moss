@@ -30,7 +30,9 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
+  const picks: string[] = [];
   const runtime = runtimeWith({
+    menu: () => picks.shift() ?? null,
     api: () => api,
     core: () => core,
     spot: (name) => (name === "sidebar.app" ? { shape: "list" } : undefined),
@@ -46,7 +48,7 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     </TestLayer>,
   );
   await act(() => settle());
-  return { routes, core };
+  return { routes, core, picks };
 }
 
 describe("closing a session's tab", () => {
@@ -130,10 +132,11 @@ describe("the sidebar entry", () => {
   });
 
 
-  test("deleting a session (the deletion lane): its row's button asks the engine once, by id; the engine's card decides", async () => {
-    const { core, routes } = await mount();
-    const button = document.querySelector("[data-delete-session=agent-1]") as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("Delete this session…");
+  test("deleting a session (the deletion lane): the item in its row's menu asks the engine once, by id; the engine's card decides", async () => {
+    const { core, routes, picks } = await mount();
+    picks.push("delete");
+    const button = document.querySelector("[data-session-menu=agent-1]") as HTMLButtonElement;
+    expect(button.getAttribute("aria-label")).toBe("Session menu");
     fireEvent.click(button);
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.delete").map((c) => c.params)).toEqual([{ id: "agent-1" }]);

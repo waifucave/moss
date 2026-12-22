@@ -8,6 +8,11 @@ export const IconSearch = iconComponent("search", 18, "cl-sidebar-icon");
 export const IconOutputs = iconComponent("shapes", 18, "cl-sidebar-icon");
 export const IconPlugins = iconComponent("plugin", 18, "cl-sidebar-icon");
 export const IconMore = iconComponent("more", 18, "cl-sidebar-icon");
+export const IconMoreSmall = iconComponent("more", 16, "cl-sidebar-icon");
+/** A folder on another environment. */
+export const IconElsewhere = iconComponent("monitor", 14, "cl-sidebar-icon");
+/** A session whose environment can't be reached. */
+export const IconOffline = iconComponent("cloud-off", 16, "cl-sidebar-icon");
 export const IconChevronDown = iconComponent("chevron-down", 14, "cl-sidebar-icon");
 export const IconChevronRight = iconComponent("chevron-right", 14, "cl-sidebar-icon");
 export const IconBranch = iconComponent("branch", 14, "cl-sidebar-icon");

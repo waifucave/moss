@@ -12,7 +12,7 @@ import { S } from "./strings";
 /** The plugin setting that keeps the width (a hidden device setting in moss.json). */
 export const SIDEBAR_WIDTH_KEY = "sidebarWidth";
 /** The sidebar's width when the person has set none (the owner judges it in the pictures: one line to change). */
-export const SIDEBAR_DEFAULT = 264;
+export const SIDEBAR_DEFAULT = 323;
 /** The least and the most a kept width may be (moss.json holds the same range), and the most the window's room allows. */
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
@@ -88,7 +88,8 @@ export function useSidebarResize({ kept, onKeep, root, sidebar, rev }: Options):
   };
 
   const limits = geo.win > 0 ? sidebarLimits(geo.win) : undefined;
-  const drawn = width !== undefined && limits !== undefined ? clampWidth(width, limits.min, limits.max) : (width ?? SIDEBAR_DEFAULT);
+  // The default is held to the room too: a small window keeps its conversation readable.
+  const drawn = limits !== undefined ? clampWidth(width ?? SIDEBAR_DEFAULT, limits.min, limits.max) : (width ?? SIDEBAR_DEFAULT);
   const offered = limits !== undefined && geo.stock && geo.win >= NARROW_WINDOW && limits.max > limits.min;
   const handle: ReactNode = offered && limits !== undefined ? (
     <Divider

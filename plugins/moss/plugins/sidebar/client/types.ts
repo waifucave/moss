@@ -81,6 +81,8 @@ export interface SidebarSession {
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
+  /** Its environment can't be reached now. */
+  offline?: boolean;
 }
 
 /** A project folder and the sessions in it. */
@@ -102,6 +104,8 @@ export interface SidebarProject {
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
   path: string;
+  /** The environment that holds it, when it isn't this one. */
+  elsewhere?: string;
   sessions: SidebarSession[];
 }
 
@@ -142,8 +146,6 @@ export interface SidebarProps {
   onMore?: () => void;
   /** A new session in one project. */
   onNewSession?: (projectId: string) => void;
-  /** The deletion lane: asks the engine to delete a session; its sealed card names what goes and decides. None: no button. */
-  onDeleteSession?: (sessionId: string) => void;
   /** Close a finished agent's or session's tab. */
   onCloseAgent?: (id: string) => void;
   /** Which finished rows get that button (all, when absent): the host says where closing does something. */
@@ -159,7 +161,8 @@ export interface SidebarProps {
   windows?: readonly string[];
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
-  /** A row's menu (a secondary click), at a point in the page. */
+  /** A row's menu (its three dots, or a secondary click), at a point in the page: its window, and deleting it (the engine's sealed card
+   *  names what goes and decides). */
   onSessionMenu?: (sessionId: string, at: { x: number; y: number }) => void;
   /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;

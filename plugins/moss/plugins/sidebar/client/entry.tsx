@@ -127,6 +127,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   };
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
   const [link, setLink] = useState<LinkState | undefined>(undefined);
+  const [here, setHere] = useState<string>();
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
@@ -153,6 +154,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const showLink = (): void => {
       const all = [...known.values()];
       setLink(linkOf(all));
+      setHere(all.find((c) => c.link === "self")?.name);
       setOfflineComputers(new Set(all.filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
     };
     const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
@@ -240,7 +242,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     if (!project) {
       project = s.pinned
         ? { id, path: id, sessions: [], name: "Pinned" }
-        : { id, path, sessions: [], name: folderName(path), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
+        : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
       if (s.pinned) projects.unshift(project);
       else projects.push(project);
     }
@@ -260,6 +262,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
+      ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
     };
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
@@ -304,9 +307,14 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   // A row's menu: its session to a window of its own, or (one already there) its window brought forward.
   const menu = useMenu();
   const windows = props.windows ?? [];
-  const sessionMenu = props.onOpenWindow === undefined ? undefined : (id: string, at: { x: number; y: number }) => {
+  const sessionMenu = props.onOpenWindow === undefined && !core ? undefined : (id: string, at: { x: number; y: number }) => {
     const own = windows.includes(id);
-    void Promise.resolve(menu([{ id: "window", label: own ? S.showWindow : S.openInWindow }], at)).then((picked) => {
+    const items = [
+      ...(props.onOpenWindow !== undefined ? [{ id: "window", label: own ? S.showWindow : S.openInWindow }] : []),
+      ...(core ? [{ id: "delete", label: S.deleteSession }] : []),
+    ];
+    void Promise.resolve(menu(items, at)).then((picked) => {
+      if (picked === "delete") return void (core!.call as (m: string, p: unknown) => Promise<unknown>)("session.delete", { id }).catch(() => undefined);
       if (picked !== "window") return;
       if (own) go({ kind: "agent", agentId: id });
       else props.onOpenWindow?.(id);
@@ -349,7 +357,6 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       {...(link ? { link } : {})}
       onNew={() => go({ kind: "new" })}
       onNewSession={() => go({ kind: "new" })}
-      {...(core ? { onDeleteSession: (id: string) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.delete", { id }).catch(() => undefined) } : {})}
       // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
