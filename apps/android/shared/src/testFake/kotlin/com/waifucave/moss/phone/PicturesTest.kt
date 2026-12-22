@@ -419,6 +419,12 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     val client = remember {
                         sampleClient.also { fake ->
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
+                            if (picture.name == "moss-ink-chat") {
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation("s_juniper", listOf(
+                                    ChatMessage("s_juniper#1", MessageRole.user, "Help me plan a morning walk before work.", now - 90000),
+                                    ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
+                            }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
                                 fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
@@ -566,7 +572,7 @@ private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, sheet: St
         "ink" -> listOf("tile" to "coral", "dome" to "ink", "drop" to "sky")
         else -> listOf("dome" to "mint", "loaf" to "orchid")
     }
-    val size = if (sheet == "ink") 84 else 120
+    val size = if (sheet == "ink") 78 else 120
     Column(Modifier.fillMaxSize().background(MossTheme.colors.background),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
         Text("Living bots · ${mood.name} · $size + 24", color = MossTheme.colors.text)
