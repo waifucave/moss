@@ -1,0 +1,62 @@
+name: zz try (removed before review)
+on:
+  push:
+    branches: ["lane/ctl-ci-inside-limits"]
+    paths: [".github/workflows/zz-try.yml"]
+permissions:
+  contents: read
+  packages: read
+env:
+  RUST_TOOLCHAIN: 1.99.1
+jobs:
+  apt:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, n: 1 }
+          - { runner: ubuntu-24.04, n: 2 }
+          - { runner: ubuntu-24.04, n: 3 }
+          - { runner: ubuntu-24.04-arm, n: 1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: |
+          cat /etc/apt/apt-mirrors.txt || true; cat /etc/apt/sources.list.d/*.sources | head -40; ls /etc/apt/apt.conf.d; cat /etc/apt/apt.conf.d/*zure* /etc/apt/apt.conf.d/80* 2>/dev/null || true
+          time bash scripts/ci/apt-retry.sh update -qq
+          sudo apt-get -qq --print-uris install -y --no-install-recommends ffmpeg fonts-freefont-ttf fonts-wqy-zenhei fonts-ipafont-gothic fonts-unifont > /tmp/uris || true
+          wc -l /tmp/uris; head -4 /tmp/uris; tail -2 /tmp/uris
+          if [ "$(uname -m)" = x86_64 ]; then bases="http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu http://us.archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu"; else bases="http://ports.ubuntu.com/ubuntu-ports http://azure.ports.ubuntu.com/ubuntu-ports"; fi
+          for b in $bases; do
+            for p in universe/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb main/f/fonts-freefont/fonts-freefont-ttf_20211204+svn4273-2_all.deb; do
+              curl -s -m 40 -o /dev/null -w "$b ${p##*/} %{http_code} %{size_download} B %{time_total} s %{speed_download} B/s\n" "$b/pool/$p" || echo "$b slow or failed"
+            done
+          done
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - run: bash scripts/ci/apt-retry.sh update -qq
+      - run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build, with what runs sampled every 10 s
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          XZ_DEFAULTS: "-T0"
+        run: |
+          nproc; free -g; xz --version; rpm --version
+          ( while sleep 10; do echo "[sample] $(date +%T) load $(cut -d' ' -f1 /proc/loadavg) free $(free -m | awk '/Mem/{print $7}')M $(ps -eo pcpu,etimes,comm,args --sort=-pcpu | awk 'NR>1 && NR<5 {print $1"%",$2"s",substr($0,index($0,$3),90),"|"}' | tr '\n' ' ')"; done ) &
+          bun scripts/build-packages.ts --arch x64 --check; rc=$?; kill %1; ls -la apps/desktop/out/dist | head -40; exit $rc
+      - run: |
+          for f in apps/desktop/out/dist/*.deb; do ar p "$f" data.tar.xz > /tmp/d.xz; xz -l /tmp/d.xz; (time xz -t -T1 /tmp/d.xz) 2>&1 | grep real; (time xz -t -T0 /tmp/d.xz) 2>&1 | grep real; done
+          for f in apps/desktop/out/dist/*.rpm; do rpm -qp --qf '%{PAYLOADCOMPRESSOR} %{PAYLOADFLAGS}\n' "$f"; done
