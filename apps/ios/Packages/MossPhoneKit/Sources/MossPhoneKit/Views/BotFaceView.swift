@@ -108,11 +108,6 @@ public struct BotFaceView: View {
         .frame(width: size * Self.canvasScale, height: size * Self.canvasScale)
         .frame(width: size, height: size)
         .task(id: playback) { await animate(playback) }
-        #if DEBUG
-        .onChange(of: [onScreen, drawerPaused, scenePhase == .active], initial: true) { _, now in
-            FaceProbe.shared.note("\(name)\(Int(size))", onScreen: now[0], covered: now[1], active: now[2])
-        }
-        #endif
         .onAppear { onScreen = true }
         .onScrollVisibilityChange(threshold: 0.01) { visible in
             if tracksScroll { onScreen = visible }
