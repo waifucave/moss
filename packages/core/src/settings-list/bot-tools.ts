@@ -5,7 +5,7 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
-import { liveSdkSettings, updateSdkSettings } from "../sdk-files";
+import { ReadRule as readRule, readRules, setReadRule } from "./reads";
 
 export function managesSettings(record: Pick<BotRecordView, "madeBy" | "manageSettings"> | undefined) {
   return record?.madeBy.kind === "default" || (record?.madeBy.kind === "move" && record.madeBy.plugin === "alpha") || record?.manageSettings === true;
@@ -22,9 +22,11 @@ export interface SettingsTools {
   dispatch(method: string, params: unknown): Promise<unknown>;
   step(params: { bot: string; provider?: string; index?: number }): Promise<unknown>;
   routines(): Pick<RoutineEngine, "edit" | "read"> | undefined;
+  /** The read rules or the saved secrets changed here: an open Settings reads them again. */
+  changed?(what: "reads" | "secrets"): void;
 }
 
-const actions = {
+export const SETTINGS_ACTIONS = {
   "bot.records": "List bots and their session IDs",
   "bot.create": "name, optional instructions, model, effort and face. Undo with bot.remove",
   "bot.edit": "id, patch with name, model, effort, face or visualAnswers. Restore previous fields with bot.edit",
@@ -61,6 +63,7 @@ const actions = {
   "reads.deny": "rule such as Read(~/Private/**). Undo with reads.remove",
   "reads.remove": "exact rule. Restore with reads.deny",
 } as const;
+const actions = SETTINGS_ACTIONS;
 type Action = keyof typeof actions;
 type Params = Record<string, unknown>;
 
@@ -84,7 +87,6 @@ const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/
 const denied = { text: "No change made.", isError: true };
 const ok = (text: string) => ({ text, isError: false });
 const show = (v: unknown) => ok(JSON.stringify(v));
-const readRule = z.string().max(2048).regex(/^Read(?:\(.+\))?$/);
 
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
   // Do not accept RPC control fields, card answers, grants, or credential material from the model.
@@ -124,15 +126,11 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
     const q = SESSIONS_METHODS.routineEdit.params.parse(p);
     return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });
   }
-  if (a === "reads.list") return show((liveSdkSettings(d.home).permissions?.deny ?? []).filter(r => readRule.safeParse(r).success));
+  if (a === "reads.list") return show(readRules(d.home));
   if (a === "reads.deny" || a === "reads.remove") {
     const rule = readRule.parse(p.rule);
-    updateSdkSettings(d.home, s => {
-      const before = s.permissions?.deny ?? [];
-      if (!Array.isArray(before) || before.some(x => typeof x !== "string")) throw Error();
-      const deny = a === "reads.deny" ? before.includes(rule) ? before : [...before, rule] : before.filter(x => x !== rule);
-      return { ...s, permissions: { ...s.permissions, deny } };
-    });
+    setReadRule(d.home, rule, a === "reads.deny");
+    d.changed?.("reads");
     return ok((a === "reads.deny" ? "Denied " : "Removed ") + rule + ". " + actions[a]);
   }
   const r = await d.dispatch(a, a === "plugin.auth.signOut" || a === "plugin.remove" ? { ...p, card: true } : p) as Params;

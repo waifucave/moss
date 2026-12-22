@@ -18,6 +18,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import { BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -191,6 +192,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
   let attachMode: "attached" | "by-folder" = "attached";
+  const disabled = new Set<string>();
+  const renamed = new Map<string, string>();
   const toolType = { id: "bot:juniper.toolType", title: "Tool type", kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", change: "yes" };
   /** The lease `main.get` answers: held here unless a test (or a render scene's file) moves it. */
   let lease: Record<string, unknown> = o.lease ?? { main: FAKE_DEVICE, holder: FAKE_DEVICE, heldBy: { kind: "self" }, epoch: 1, expiresAt: null, refresher: FAKE_DEVICE, state: "held" };
@@ -213,6 +216,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const router = new FakeCardRouter({ clock: realClock, hostLive: true });
   const keys = new FakeProgramAnswerKeys();
   const tools = new FakeToolSettings();
+  const settings = new FakeSettings({
+    bots: () => bots.list().map((b) => ({ id: b.id, name: typeof b.name === "string" ? b.name : b.name.en })), mode: () => attachMode, model: "anthropic/claude-sonnet",
+    tools: () => PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({ pluginId: p.id, name: p.name, server: p.server, tools: tools.list().filter((r) => r.server === p.server) })),
+  });
   for (const p of PLUGINS) tools.declare(p.server, { ...p.tools } as Record<string, "preload" | "on-demand">);
   for (const v of TOOL_VALUES) {
     if (v.availability !== undefined) tools.setAvailability(v.server, v.tool, v.availability);
@@ -606,7 +613,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", enabled: p.enabled, state: "running" })), ...(readme ? [] : [{ id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", labels: ["Relay"] }])] };
+        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+          { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
+          { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
         piece("tools", method);
         const rows = tools.list();
@@ -674,19 +683,66 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "main.get":
         return { lease: leaseNow() };
       case "settings.list": {
-        const entry = { id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attachMode, belongs: "person", change: "yes", asOf: now };
-        return { computers: [{ computer: "Studio", device: FAKE_DEVICE, self: true, online: true, asOf: now, entries: [entry, toolType] }] };
+        const all = settings.list(FAKE_DEVICE, now) as { computers: { entries: unknown[] }[] };
+        all.computers[0]!.entries.push(toolType);
+        return all;
       }
+      case "settings.choices":
+        return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {
+        const said = (entry: unknown): unknown => {
+          event("computers", { type: "settings_changed", computer: String(params.computer), ids: [String(params.id)] });
+          return { applied: true, entry };
+        };
         if (params.id === toolType.id && (params.value === "normal" || params.value === "script")) {
           toolType.value = params.value;
-          return { applied: true, entry: toolType };
+          return said(toolType);
         }
-        if (params.id !== "computers.mode" || (params.value !== "attached" && params.value !== "by-folder")) throw new RpcError(-32600, "computers.mode takes attached or by-folder");
-        attachMode = params.value;
-        const entry = { id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attachMode, belongs: "person", change: "yes", asOf: now };
-        return { applied: true, entry };
+        if (params.id === "computers.mode") {
+          if (params.value !== "attached" && params.value !== "by-folder") throw new RpcError(-32600, "computers.mode takes attached or by-folder");
+          attachMode = params.value;
+          return said({ id: "computers.mode", value: attachMode, change: "yes" });
+        }
+        const kept = settings.set(String(params.computer), String(params.id), params.value as never);
+        if (kept === undefined) throw new RpcError(-32600, `There is no setting ${String(params.id)}`);
+        return said(kept);
       }
+      case "reads.list":
+        return { rules: settings.rules };
+      case "reads.deny": {
+        const typed = String(params.rule);
+        if (!/^[~/]/.test(typed)) throw new RpcError(-32602, "Type a folder or file, like ~/Private");
+        settings.rules = [...settings.rules, `Read(${typed}/**)`];
+        return { rules: settings.rules };
+      }
+      case "reads.remove":
+        settings.rules = settings.rules.filter((r) => r !== params.rule);
+        return { rules: settings.rules };
+      case "secret.saved":
+        return { secrets: settings.secrets };
+      case "secret.save":
+        settings.secrets = [...settings.secrets.filter((x) => x.name !== params.name), { name: String(params.name), purpose: String(params.purpose), lastUsedHere: null }];
+        return { secrets: settings.secrets };
+      case "secret.remove":
+        settings.secrets = settings.secrets.filter((x) => x.name !== params.name);
+        return { secrets: settings.secrets };
+      case "notify.mutes":
+        return { muted: settings.muted };
+      case "notify.setMuted":
+        settings.muted = [...settings.muted.filter((x) => x !== params.pluginId), ...(params.muted === true ? [String(params.pluginId)] : [])];
+        return { ok: true };
+      case "plugin.setEnabled":
+        disabled[params.enabled === true ? "delete" : "add"](String(params.id));
+        event("plugins", { type: "plugin_changed", id: String(params.id) });
+        return { applied: true };
+      case "plugin.remove":
+        return { applied: false, card: "card_plugin_remove_01" };
+      case "device.rename":
+        renamed.set(String(params.id), String(params.name));
+        event("devices", { type: "device_changed", device: { id: String(params.id), name: String(params.name) } });
+        return { applied: true };
+      case "main.set":
+        return { applied: false, card: "card_main_set_0001" };
       case "account.signIn":
         if ("refuse" in signInAnswer) throw new RpcError(-32600, signInAnswer.refuse);
         return { url: signInAnswer.url };
@@ -695,7 +751,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         event("devices", { type: "account_changed", account });
         return { ok: true };
       case "device.list":
-        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
+        return { devices: [{ id: FAKE_DEVICE, name: renamed.get(FAKE_DEVICE) ?? "Studio", kind: "desktop", isThis: true, isMain: true }, { id: "devphone000000000001", name: renamed.get("devphone000000000001") ?? "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
         return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card

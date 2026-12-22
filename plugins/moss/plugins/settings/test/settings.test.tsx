@@ -29,8 +29,8 @@ describe("the settings window", () => {
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    // Keys and sign-ins is listed only where the host gives its doors (the Keys tab's own test).
-    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 1);
+    // Keys and sign-ins, Models and Private files are listed only where the host gives their doors (their own tests).
+    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 3);
     expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual([
       "Account", "Appearance", "Notifications", "Devices", "Plugins", "Tools", "Approval level",
     ]);
@@ -98,7 +98,8 @@ describe("the settings window", () => {
     expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Attached", "By folder (Beta 1)"]);
     expect(within(group).getByRole("radio", { name: "Attached" }).getAttribute("aria-checked")).toBe("true");
     // The extras sit behind the question mark, not under the title.
-    fireEvent.click(screen.getByRole("button", { name: "More about this" }));
+    const row = document.querySelector<HTMLElement>("[data-item='computers.mode']")!;
+    fireEvent.click(within(row).getByRole("button", { name: "More about this" }));
     expect(screen.getByRole("tooltip").textContent).toContain("Attached: one at a time");
     fireEvent.click(within(group).getByRole("radio", { name: "By folder (Beta 1)" }));
     expect(onSetAttach).toHaveBeenCalledTimes(1);
@@ -191,13 +192,13 @@ describe("the settings window", () => {
     expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Asked for: Ask before risky actions, edits allowed");
   });
 
-  test("a level that cannot be changed here is said, not a choice, and its question mark says where; one that can is a choice, one option a line", () => {
+  test("a level that cannot be changed here is said, not a choice, one that can is a choice, one option a line", () => {
     const h = setup({ section: "levels", onRequestLevel: undefined });
-    // Said, not drawn as a choice that can't be pressed; the question mark says where.
+    // Said, not drawn as a choice that can't be pressed.
     expect(screen.queryAllByRole("radiogroup")).toEqual([]);
     expect([...document.querySelectorAll("[data-level]")].length).toBeGreaterThan(0);
     fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
-    expect(screen.getByRole("tooltip").textContent).toBe("What its bots may do without asking you first. Change a level in MOSS, under Approval level.");
+    expect(screen.getByRole("tooltip").textContent).toBe("What bots and agents may do without asking you first. A coding session can have a level of its own.");
     cleanup();
     setup({ section: "levels", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
@@ -303,6 +304,8 @@ describe("the language chooser", () => {
 });
 
 describe("the Tools tab", () => {
+  /** A plugin's tools open under its row. */
+  const unfold = () => fireEvent.click(screen.getByRole("button", { name: "Reel's tools, one by one" }));
   const tools = {
     plugins: [{
       pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
@@ -312,10 +315,12 @@ describe("the Tools tab", () => {
     }],
   };
 
-  test("each plugin is a heading with its tools by their own names, three choices each, and a row that sets them all", () => {
+  test("each plugin is one row that sets all its tools; its tools open under it by their own names, three choices each", () => {
     const onSetTool = mock((_s: string, _t: string | undefined, _p: string) => undefined);
     setup({ section: "tools", tools, onSetTool });
     expect(screen.getByText("Reel")).toBeTruthy();
+    expect(screen.queryByText("Export")).toBeNull();
+    unfold();
     expect(screen.getByText("Export")).toBeTruthy();
     expect(screen.queryByText("mcp__reel-reel__Export")).toBeNull();
     const group = screen.getByRole("radiogroup", { name: "What Export may do" });
@@ -371,6 +376,7 @@ describe("the Tools tab", () => {
     ] }] };
     const onSetAvailability = mock((_s: string, _t: string | undefined, _a: string) => undefined);
     setup({ section: "tools", tools: withSetting, onSetAvailability });
+    unfold();
     const offered = screen.getByRole("radiogroup", { name: "Whether Export is offered" });
     expect(within(offered).getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Off", "false"], ["On demand (default)", "true"], ["Always on", "false"]]);
     // The permission beside it is its own: Export is blocked and still offered.
@@ -391,12 +397,14 @@ describe("the Tools tab", () => {
       { name: "Cut", permission: "ask" as const, availability: "always" as const, declared: "preload" as const, cardRules: [] },
     ] }] };
     setup({ section: "tools", tools: withSetting, onSetAvailability: mock(() => undefined) });
+    unfold();
     fireEvent.click(screen.getAllByRole("button", { name: "More about this" }).at(-1)!);
     expect(screen.getAllByText("A conversation already running may keep it loaded until it starts over.")).toHaveLength(1);
   });
 
   test("an engine that doesn't serve the tool setting shows the three permissions only", () => {
     setup({ section: "tools", tools });
+    unfold();
     expect(screen.queryByRole("radiogroup", { name: "Whether Export is offered" })).toBeNull();
     expect(screen.queryByText("Offered to bots and agents")).toBeNull();
   });
@@ -404,6 +412,7 @@ describe("the Tools tab", () => {
   test("a card's Always allow for one bot is on the tool's row and is taken back there", () => {
     const onTakeBackRule = mock((_s: string, _t: string, _b: string) => undefined);
     setup({ section: "tools", tools, onTakeBackRule });
+    unfold();
     expect(screen.getByText("Always allowed for Alpha, on Delta only")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take back Alpha's Always allow for Export" }));
     expect(onTakeBackRule).toHaveBeenCalledWith("reel-reel", "Export", "alpha");

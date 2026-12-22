@@ -35,7 +35,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.set"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -195,6 +195,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "device.pair.join": press(DEVICES_MANAGE),
   "device.pair.cancel": press(DEVICES_MANAGE),
   "device.revoke": press(DEVICES_MANAGE),
+  // A device's name, by the person's own press: a name is no grant, so no card (protocol/src/devices.ts, `change: "core"`).
+  "device.rename": press(DEVICES_MANAGE),
   // Making a computer the main one (lane XC 5c): the person's own press asks, and the engine decides on its own sealed
   // card ("Make this computer the main computer?", raised by that computer itself: `main.set` answers `applied: false`
   // with its card, here or on the other computer). As with removing a device, nothing here applies it.
@@ -235,6 +237,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "settings.list": read(APP_SETTINGS),
   "settings.choices": read(APP_SETTINGS),
   "settings.set": press(APP_SETTINGS),
+  // The files bots and coding sessions may not read (Settings, Private files; role app, userOnly and windowOnly): the settings part's alone too.
+  "reads.list": read(APP_SETTINGS),
+  "reads.deny": press(APP_SETTINGS),
+  "reads.remove": press(APP_SETTINGS),
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),

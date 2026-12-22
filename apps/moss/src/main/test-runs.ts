@@ -540,6 +540,16 @@ const MENU_LIST_CHECK = `(async () => {
   check(true);
 })()`;
 
+/** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
+const SETTINGS_PRESS = (selector: string): string => `(async () => {
+  for (let i = 0; i < 80; i++) {
+    const b = document.querySelector(${JSON.stringify(selector)});
+    if (b && !b.disabled) { b.click(); b.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 300)); return; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("nothing to press at ${selector.replace(/["`\\]/g, "'")}");
+})()`;
+
 export const SCENES: readonly Scene[] = [
   { name: "menu-bar", go: { menu: "fern" } },
   { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
@@ -599,6 +609,19 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-keys-add", go: { page: "settings", section: "keys", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const b = document.querySelector("[data-keys-add-open]"); if (!b) throw new Error("no Add a provider on Keys and sign-ins"); b.click(); })()` },
   { name: "settings-tab-devices", go: { page: "settings", section: "devices", strip: false } },
   { name: "settings-tab-devices-attach", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-item='computers.mode']"); if (!c) throw new Error("no how-agents-reach row on the Devices page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-tab-devices-environment", go: { page: "settings", section: "devices", strip: false }, run: SETTINGS_PRESS("[aria-label=\"Laptop's settings\"]") },
+  { name: "settings-tab-keys-secret", go: { page: "settings", section: "keys", strip: false }, run: SETTINGS_PRESS("[data-item=secrets] .cl-settings__button--wide") },
+  { name: "settings-tab-models", go: { page: "settings", section: "models", strip: false } },
+  { name: "settings-tab-models-open", go: { page: "settings", section: "models", strip: false }, run: SETTINGS_PRESS("[data-item='model.default'] button[aria-expanded]") },
+  { name: "settings-tab-menu-bar", go: { page: "settings", section: "menu-bar", strip: false } },
+  { name: "settings-tab-voice", go: { page: "settings", section: "voice", strip: false } },
+  { name: "settings-tab-plugins", go: { page: "settings", section: "plugins", strip: false } },
+  { name: "settings-tab-plugins-one", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='moss/web']") },
+  { name: "settings-tab-plugins-added", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='weather-notes']") },
+  { name: "settings-tab-tools", go: { page: "settings", section: "tools", strip: false } },
+  { name: "settings-tab-tools-open", go: { page: "settings", section: "tools", strip: false }, run: SETTINGS_PRESS(".cl-settings__fold") },
+  { name: "settings-tab-privacy", go: { page: "settings", section: "privacy", strip: false } },
+  { name: "settings-tab-notifications-bots", go: { page: "settings", section: "notifications", strip: false }, run: SETTINGS_PRESS(".cl-settings__fold-row") },
   { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
   { name: "settings-tab-notifications", go: { page: "settings", section: "notifications", strip: false } },
   { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },

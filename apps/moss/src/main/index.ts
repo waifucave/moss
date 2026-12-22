@@ -50,6 +50,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { OWN_ELEMENT, SealedFrames } from "./sealed";
+import { SETTINGS_CALLS, settingsParams } from "./settings-calls";
 import { parsePressRef } from "./press-bound";
 import { FRESH_LIMIT_MS, SEALED_BARS, ownCardPage } from "./sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
@@ -1101,6 +1102,13 @@ function wireBridge(): void {
     const level = str(a.level, 32);
     if (computer === undefined || level === undefined || !personPressed(w)) return false;
     return engine.setLevel(computer, level);
+  });
+  // Settings' own calls (settings-calls.ts): a read any time, a change only right after the person's press.
+  handle("moss:settings-call", (w, a) => {
+    const method = str(a.method, 64);
+    const kind = method !== undefined && Object.hasOwn(SETTINGS_CALLS, method) ? SETTINGS_CALLS[method] : undefined;
+    if (method === undefined || kind === undefined || (kind === "press" && !personPressed(w))) return { ok: false as const };
+    return engine.settingsCall(method, settingsParams(method, a.params));
   });
   // How agents reach other environments: the person's own pick in Settings, through the one settings list.
   handle("moss:set-attach-mode", (w, a) => {

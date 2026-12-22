@@ -28,10 +28,10 @@ export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
 /** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
  *  `tab`: the tab to open at (a link that means one subject); without it, the face. */
-export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; tab?: string }) {
+export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
+      <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} rev={props.rev ?? 0} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
     </div>
   );
 }
@@ -47,7 +47,7 @@ export function pluginGroups(rows: readonly BotSetting[]): { pluginId: string; n
   return [...groups.values()];
 }
 
-function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string }) {
+function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; rev: number }) {
   const id = props.bot.id;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
@@ -70,6 +70,14 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string }) 
     void bridge().models().then((m) => setModels("waiting" in m ? "waiting" : m));
     void bridge().setup().then((st) => setDflt("waiting" in st ? undefined : st.default));
   }, [id]);
+  // Changed from the conversation or another device while the panel is open.
+  const seen = useRef(props.rev);
+  useEffect(() => {
+    if (seen.current === props.rev) return;
+    seen.current = props.rev;
+    load();
+    loadRows();
+  }, [props.rev]);
   const edit = async (patch: BotEdit, said: string): Promise<boolean> => {
     const ok = await bridge().editBot(id, patch);
     setNote(ok ? said : "The engine didn't take the change.");

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonEndpoint, dial } from "../src/main/client";
 import { MossEngine } from "../src/main/engine";
+import { settingsParams } from "../src/main/settings-calls";
 import { startAccountSignIn } from "../src/main/account-sign-in";
 import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
@@ -84,7 +85,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
     addPlugin: (from) => engine.addPlugin("link" in from ? from : "file" in from ? { file: "/nowhere.md" } : { folder: "/nowhere" }),
-    settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
+    settings: () => engine.settings(), settingsCall: (m, p) => engine.settingsCall(m, settingsParams(m, p)), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
@@ -360,9 +361,9 @@ describe("Settings", () => {
     expect([...r.container.querySelectorAll(".cl-settings__group")].map(el => el.textContent))
       .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Appearance", "Notifications", "Approval level", "Archived bots", "Devices"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
-    await until(() => r.container.querySelector("[data-settings=devices]")?.textContent?.includes("Phone") === true);
+    await until(() => r.container.querySelector("[data-item=devphone000000000001]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
     await until(() => r.container.querySelector("[role=radiogroup][aria-label=\"Laptop's level\"]") !== null);
     const laptop = r.container.querySelector("[role=radiogroup][aria-label=\"Laptop's level\"]")!;
@@ -418,6 +419,75 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("what MOSS changes by itself is changed by hand too: each kind of row goes to the engine as its own call, and nothing goes that isn't one of Settings' calls", async () => {
+    const { e, engine } = await setup();
+    const page = (section: string) => h(SettingsPage, { bots: engine.view().bots, section });
+    const r = render(page("models"));
+    const find = <T extends Element = HTMLButtonElement>(selector: string) => r.container.querySelector<T>(selector);
+    await until(() => find("[data-item='model.default'] button[aria-expanded]")?.disabled === false);
+    expect(find("[data-item='model.default']")!.textContent).toContain("Claude Sonnet · Anthropic");
+    await click(find("[data-item='model.default'] button[aria-expanded]"));
+    // Only what can run is offered: no model of a provider with no key.
+    expect([...r.container.querySelectorAll("[data-pick] [role=radio]")].map((b) => b.textContent)).toEqual(["Claude Sonnet · Anthropic", "Claude Haiku · Anthropic"]);
+    await click(find("[data-pick] [data-value='anthropic/claude-haiku']"));
+    await until(() => find("[data-item='model.default']")!.textContent!.includes("Claude Haiku"));
+
+    r.rerender(page("voice"));
+    await until(() => find("[aria-label='Speak replies']") !== null);
+    await click(find("[aria-label='Speak replies']"));
+    await until(() => find("[aria-label='Speak replies']")!.getAttribute("aria-checked") === "false");
+    expect(callsOf(e, "settings.set")).toEqual([
+      { computer: "Studio", id: "model.default", value: "anthropic/claude-haiku" },
+      { computer: "Studio", id: "plugin:moss/voice.speakReplies", value: false },
+    ]);
+
+    r.rerender(page("tools"));
+    await until(() => find("section[data-item=opensky]") !== null);
+    await click(find("section[data-item=opensky] [aria-expanded=false]"));
+    await click(find("[aria-label='What Type may do'] [data-value=allow]"));
+    await until(() => find("[aria-label='What Type may do'] [data-value=allow]")!.getAttribute("aria-checked") === "true");
+    expect(callsOf(e, "tool.setPermission")).toEqual([{ server: "opensky", tool: "Type", permission: "allow" }]);
+
+    r.rerender(page("plugins"));
+    await until(() => find("[data-plugin-settings=weather-notes]") !== null);
+    await click(find("[role=switch][aria-label='Fish Audio']"));
+    await until(() => find("[role=switch][aria-label='Fish Audio']")!.getAttribute("aria-checked") === "false");
+    expect(callsOf(e, "plugin.setEnabled")).toEqual([{ id: "fish-audio", enabled: false }]);
+    await click(find("[data-plugin-settings=weather-notes]"));
+    await until(() => r.container.textContent!.includes("Remove plugin"));
+    await click([...r.container.querySelectorAll("button")].find((b) => b.textContent === "Remove")!);
+    // Always behind the engine's card.
+    await until(() => callsOf(e, "plugin.remove").length === 1);
+    expect(callsOf(e, "plugin.remove")).toEqual([{ id: "weather-notes", card: true }]);
+    await until(() => r.container.textContent!.includes("Look for the card to confirm."));
+
+    r.rerender(page("devices"));
+    await until(() => find("[aria-label='Rename Phone']") !== null);
+    await click(find("[aria-label='Rename Phone']"));
+    await act(async () => { fireEvent.change(find<HTMLInputElement>("input[aria-label='Rename Phone']")!, { target: { value: "Pocket" } }); });
+    await act(async () => { fireEvent.submit(find<HTMLInputElement>("input[aria-label='Rename Phone']")!.closest("form")!); });
+    await until(() => callsOf(e, "device.rename").length === 1);
+    expect(callsOf(e, "device.rename")).toEqual([{ id: "devphone000000000001", name: "Pocket" }]);
+    expect(await engine.settingsCall("bot.delete", { id: "juniper" })).toEqual({ ok: false });
+    expect(callsOf(e, "bot.delete")).toEqual([]);
+    r.unmount();
+  });
+
+  test("a change made from the conversation or another device shows in an open Settings", async () => {
+    const { e, engine } = await setup();
+    const draw = () => h(SettingsPage, { bots: [], section: "notifications", settingsRev: engine.view().settingsRev ?? 0, devicesRev: engine.view().devicesRev ?? 0 });
+    const r = render(draw());
+    const sw = () => r.container.querySelector("[role=switch][aria-label='Bot replies on your phone']");
+    await until(() => sw()?.getAttribute("aria-checked") === "true");
+    // As MOSS's own tool changes it: the engine's call, with no press in this window.
+    await engine.settingsCall("settings.set", { computer: "Studio", id: "push.message", value: false });
+    await until(() => (engine.view().settingsRev ?? 0) > 0);
+    await act(async () => { r.rerender(draw()); });
+    await until(() => sw()?.getAttribute("aria-checked") === "false");
+    expect(callsOf(e, "settings.set")).toHaveLength(1);
+    r.unmount();
+  });
+
   test("Appearance: the look is a choice of light, dark or the system's, read from the engine and kept there on a press, and the app icon is automatic or one face, kept by main on a press; no theme plugin or text size row", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "appearance" }));
@@ -457,9 +527,9 @@ describe("Settings", () => {
     const r = render(h(SettingsPage, { bots: [], section: "notifications" }));
     // The tab is listed from the first paint; its switches come once the engine has answered for the notifier.
     expect(r.container.querySelector("[data-section=notifications]")).not.toBeNull();
-    await until(() => r.container.querySelectorAll("[role=switch]").length === 4);
+    const four = () => ["When a bot needs you", "When a background agent finishes", "When a routine fails", "Sounds"].filter((name) => r.container.querySelector(`[role=switch][aria-label="${name}"]`) !== null);
+    await until(() => four().length === 4);
     expect(callsOf(e, "plugin.settings.get").some((p) => p.id === "moss/notifications")).toBe(true);
-    expect(r.container.querySelectorAll("[role=switch]")).toHaveLength(4);
     const needsYou = r.container.querySelector('[role=switch][aria-label="When a bot needs you"]')!;
     expect(needsYou.getAttribute("aria-checked")).toBe("true");
     await act(async () => { fireEvent.click(needsYou); });
@@ -673,12 +743,14 @@ describe("Settings", () => {
     const draw = () => h(SettingsPage, { bots: [], section: "devices", pairing: engine.view().pairing, devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
     const redraw = async (): Promise<void> => { await act(async () => { r.rerender(draw()); }); };
-    await until(() => r.container.querySelector("[data-device]") !== null);
+    const device = (name: string) => [...r.container.querySelectorAll<HTMLElement>(".cl-settings__row[data-item]")].find((el) => el.querySelector(".cl-settings__label")?.textContent === name)!;
+    await until(() => device("Phone") !== undefined);
     // This computer has no Remove button; the phone does. A row says what the device is and when it was seen.
-    expect(r.container.querySelector("[data-device=devphone000000000001] button")?.textContent).toBe("Remove");
-    expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) button")).toBeNull();
-    expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · MOSS · MOSS Code · last seen /);
-    expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Environment · online now");
+    const buttons = (name: string) => [...device(name).querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttons("Phone")).toEqual(["Rename", "Remove"]);
+    expect(buttons("Studio")).toEqual(["Rename"]);
+    expect(device("Phone").querySelector(".cl-settings__detail")?.textContent).toMatch(/^Phone · MOSS · MOSS Code · Last seen /);
+    expect(device("Studio").querySelector(".cl-settings__detail")?.textContent).toBe("Environment · This device · Main · Online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
     // "Pair a device" says what it does behind its question mark, never in a line under its title.
     expect(r.container.querySelector("[data-pairing]")?.textContent).not.toContain("No account needed");
@@ -748,7 +820,7 @@ describe("Settings", () => {
     await redraw();
     expect(r.container.querySelector("[data-pairing]")?.textContent).toContain("The pairing didn't finish: the words didn't match");
     // Removing a device asks the engine to revoke, which is a sealed card: nothing is applied here.
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-device=devphone000000000001] button")!); });
+    await act(async () => { fireEvent.click(r.container.querySelector("[aria-label='Remove Phone']")!); });
     await until(() => callsOf(e, "device.revoke").length === 1);
     expect(callsOf(e, "device.revoke")[0]).toEqual({ id: "devphone000000000001" });
     r.unmount();
@@ -757,20 +829,20 @@ describe("Settings", () => {
   test("Settings: the relay is read, chosen and saved at once; a relay plugin the links don't take is not listed", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "devices", devicesRev: 0 }));
-    await until(() => r.container.querySelector("[data-relay=n0] input") !== null && (r.container.querySelector("[data-relay=n0] input") as HTMLInputElement).disabled === false);
-    expect((r.container.querySelector("[data-relay=n0] input") as HTMLInputElement).checked).toBe(true);
-    expect(r.container.querySelector("[data-relay-plugin]")).toBeNull();
+    const relay = (value: string) => r.container.querySelector<HTMLButtonElement>(`[role=radiogroup][aria-label=Relay] [data-value=${value}]`);
+    await until(() => relay("n0")?.disabled === false);
+    expect(relay("n0")!.getAttribute("aria-checked")).toBe("true");
     expect(r.container.textContent).not.toContain("Coming in a later version");
-    expect((r.container.querySelector("[data-relay-save]") as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-relay=custom] input")!); });
-    await act(async () => { fireEvent.change(r.container.querySelector("[data-relay-url]")!, { target: { value: "http://not-https.example.test" } }); });
-    expect((r.container.querySelector("[data-relay-save]") as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { fireEvent.change(r.container.querySelector("[data-relay-url]")!, { target: { value: "https://relay.example.test" } }); });
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-relay-save]")!); });
-    await until(() => (r.container.querySelector("[data-relay-note]")?.textContent ?? "") === "Saved. The links use it now.");
+    // A server of one's own is kept once it has an https address; the other two at the press.
+    await act(async () => { fireEvent.click(relay("custom")!); });
+    const form = () => r.container.querySelector("[data-relay-custom]")!;
+    await act(async () => { fireEvent.change(form().querySelector("input")!, { target: { value: "http://not-https.example.test" } }); });
+    expect(form().querySelector("button")!.disabled).toBe(true);
+    await act(async () => { fireEvent.change(form().querySelector("input")!, { target: { value: "https://relay.example.test" } }); });
+    await act(async () => { fireEvent.submit(form()); });
+    await until(() => form().querySelector("button") === null);
     expect(callsOf(e, "device.relay.set")).toEqual([{ mode: "custom", url: "https://relay.example.test" }]);
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-relay=off] input")!); });
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-relay-save]")!); });
+    await act(async () => { fireEvent.click(relay("off")!); });
     await until(() => callsOf(e, "device.relay.set").length === 2);
     expect(callsOf(e, "device.relay.set")[1]).toEqual({ mode: "off" });
     r.unmount();

@@ -1,7 +1,7 @@
 // The settings window's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour
 // around them, 16 px at Lucide's 2 stroke (a 1.3 px line, as the reference app's). Decorative: each is
 // hidden from assistive tech, and the control or text beside it carries the meaning.
-import { ArrowLeft, PanelTop, Terminal, Archive, Bell, Brain, Check, Cpu, FileText, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, Search, ShieldCheck, Smile, User, Wrench, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Boxes, ChevronDown, FileLock, Mic, PanelTop, Terminal, Archive, Bell, Brain, Check, Cpu, FileText, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, Search, ShieldCheck, Smile, User, Wrench, X, type LucideIcon } from "lucide-react";
 import type { SettingsSection } from "./types";
 
 function icon(Glyph: LucideIcon, size = 16) {
@@ -13,15 +13,19 @@ function icon(Glyph: LucideIcon, size = 16) {
 export const SECTION_ICONS: Record<SettingsSection, () => ReturnType<ReturnType<typeof icon>>> = {
   account: icon(User),
   keys: icon(KeyRound),
+  models: icon(Boxes),
   devices: icon(MonitorSmartphone),
   appearance: icon(Palette),
   notifications: icon(Bell),
   plugins: icon(Puzzle),
   tools: icon(Wrench),
+  privacy: icon(FileLock),
   levels: icon(ShieldCheck),
 };
 export const IconBack = icon(ArrowLeft);
 export const IconMenuBar = icon(PanelTop);
+export const IconVoice = icon(Mic);
+export const IconChevron = icon(ChevronDown);
 export const IconToolType = icon(Terminal);
 export const IconClose = icon(X, 18);
 export const IconSearch = icon(Search);

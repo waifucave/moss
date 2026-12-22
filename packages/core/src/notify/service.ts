@@ -103,7 +103,7 @@ export function writeNotifyMute(home: string, pluginId: string, muted: boolean):
 }
 
 /** `notify.mutes` and `notify.setMuted`: the user's alone (the app, the CLI), never a plugin's or a bot's. */
-export function notifyMuteMethods(o: { home: string }): Record<string, MethodHandler> {
+export function notifyMuteMethods(o: { home: string; changed?: () => void }): Record<string, MethodHandler> {
   const M = APP_METHODS;
   const userOnly = (ctx: { caller: { kind: string } }) => {
     if (ctx.caller.kind !== "user") throw new ContractError("refused", "only you choose which plugins may notify you");
@@ -114,6 +114,7 @@ export function notifyMuteMethods(o: { home: string }): Record<string, MethodHan
       userOnly(ctx);
       if (unmutable(pluginId)) throw new ContractError("refused", `${pluginId} is part of MOSS itself, whose notices can't be muted`);
       writeNotifyMute(o.home, pluginId, muted);
+      o.changed?.();
       return { ok: true as const };
     }),
   };

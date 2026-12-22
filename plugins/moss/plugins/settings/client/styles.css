@@ -572,9 +572,6 @@
 }
 
 /* Tools: a plugin's group, each tool with its three-way control and, under it, a card's saved rule for one bot. */
-.cl-settings__tool-group {
-  margin-block-end: var(--moss-space-l);
-}
 
 /* A tool's row: the label keeps a readable width, and controls that do not fit beside it wrap onto their own line under it, at the
    end; a card's rule sits on a line of its own under the controls. */
@@ -694,15 +691,6 @@
   font-size: var(--moss-font-size-caption);
   overflow-wrap: anywhere;
   user-select: text;
-}
-
-.cl-settings__relay {
-  margin-top: var(--moss-space-l);
-}
-
-.cl-settings__relay-options {
-  flex-wrap: wrap;
-  margin-block: var(--moss-space-s);
 }
 
 /* Keys and sign-ins: a key's field opens in the row's place; the providers not connected sit under "Add a provider", with a search. */
@@ -828,4 +816,99 @@ li:first-child > .cl-settings__group {
 
 [data-app-settings] .cl-settings__page {
   padding: var(--moss-space-xl) max(var(--moss-space-l), calc((100% - 1032px) / 2));
+}
+
+/* A long list to pick from (the models), under its row: a search, then one choice a line. */
+.cl-settings__pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  padding: var(--moss-space-m) 0;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-settings__pick > .cl-settings__search {
+  max-width: 20rem;
+}
+
+.cl-settings__pick-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-settings__pick-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-m);
+  min-height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-settings__pick-option:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-settings__pick-option[aria-checked="true"] {
+  background: var(--moss-color-selected);
+}
+
+/* Something to add, on one line that wraps: its fields and the button that keeps it. */
+.cl-settings__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--moss-space-s);
+  padding: var(--moss-space-m) 0;
+}
+
+.cl-settings__input--number {
+  width: 96px;
+}
+
+.cl-settings__button--danger {
+  color: var(--moss-color-danger);
+}
+
+/* Rows that open under one: the chevron turns, and what opens sits in from the edge. */
+.cl-settings__fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+}
+
+.cl-settings__fold:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-settings__fold-row {
+  width: 100%;
+  border-width: 0 0 var(--moss-line-width);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  text-align: start;
+  cursor: pointer;
+}
+
+[aria-expanded="true"] > .cl-settings-icon {
+  transform: rotate(180deg);
+}
+
+.cl-settings__folded {
+  padding-inline-start: var(--moss-space-l);
 }
