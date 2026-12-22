@@ -212,6 +212,164 @@ index cc25758..1444d2a 100644
  /// Draw the in-window menu bar.
  pub fn menu_bar(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
      ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("interface-language"), app.ui.language));
+diff --git a/crates/ui-egui/src/panels/caption_export.rs b/crates/ui-egui/src/panels/caption_export.rs
+index 43cddee..2d75a25 100644
+--- a/crates/ui-egui/src/panels/caption_export.rs
++++ b/crates/ui-egui/src/panels/caption_export.rs
+@@ -96,7 +96,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
+             if c.clicked() {
+                 close = true;
+             }
+-            let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(app.tokens.accent));
++            let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent));
+             elems.push(("captionExport.ok".into(), o.rect, "OK".into()));
+             if o.clicked() {
+                 apply = true;
+diff --git a/crates/ui-egui/src/panels/dialogs.rs b/crates/ui-egui/src/panels/dialogs.rs
+index 8a8ee76..24d74d7 100644
+--- a/crates/ui-egui/src/panels/dialogs.rs
++++ b/crates/ui-egui/src/panels/dialogs.rs
+@@ -158,7 +158,7 @@ fn audio_gain(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
+                 if c.clicked() {
+                     keep = false;
+                 }
+-                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(app.tokens.accent));
++                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent));
+                 elems.push(("audioGain.ok".into(), o.rect, "OK".into()));
+                 if o.clicked() {
+                     apply = true;
+@@ -290,7 +290,7 @@ fn add_tracks(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
+             }
+             ui.add_space(10.0);
+             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(app.tokens.accent));
++                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent));
+                 elems.push(("addTracks.ok".into(), o.rect, "OK".into()));
+                 if o.clicked() {
+                     apply = true;
+@@ -392,7 +392,7 @@ fn delete_tracks(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
+                 }
+                 let o = ui.add_enabled(
+                     draft.video || draft.audio || (draft.captions && !cnames.is_empty()),
+-                    egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(app.tokens.accent),
++                    egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent),
+                 );
+                 elems.push(("deleteTracks.ok".into(), o.rect, "OK".into()));
+                 if o.clicked() {
+diff --git a/crates/ui-egui/src/panels/export_mode/preview.rs b/crates/ui-egui/src/panels/export_mode/preview.rs
+index 8cbc4b4..5744cec 100644
+--- a/crates/ui-egui/src/panels/export_mode/preview.rs
++++ b/crates/ui-egui/src/panels/export_mode/preview.rs
+@@ -310,7 +310,7 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Re
+         t.accent
+     };
+     ui.painter().rect_filled(go, 15.0, fill_color);
+-    ui.painter().text(go.center(), Align2::CENTER_CENTER, button_label, Tokens::semibold(13.0), if go_enabled { Color32::WHITE } else { t.text_faint });
++    ui.painter().text(go.center(), Align2::CENTER_CENTER, button_label, Tokens::semibold(13.0), if go_enabled { crate::quiet::on_accent() } else { t.text_faint });
+     reg.add("export.button", go, button_label);
+     reg.flush(app);
+ 
+diff --git a/crates/ui-egui/src/panels/export_mode/quick.rs b/crates/ui-egui/src/panels/export_mode/quick.rs
+index 59edb39..ea7631a 100644
+--- a/crates/ui-egui/src/panels/export_mode/quick.rs
++++ b/crates/ui-egui/src/panels/export_mode/quick.rs
+@@ -81,7 +81,10 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
+     let busy = is_export_busy(app);
+     let q = &mut app.ui.export;
+     let area = egui::Area::new(egui::Id::unique("quick-export")).order(egui::Order::Foreground).fixed_pos(anchor).show(ctx, |ui| {
+-        egui::Frame::popup(ui.style()).show(ui, |ui| {
++        let frame = egui::Frame::popup(ui.style());
++        // MOSS: a card of the panel's, with a card's margin.
++        let frame = if crate::moss_quiet::hosted() { frame.inner_margin(crate::moss_quiet::CARD_PAD as i8) } else { frame };
++        frame.show(ui, |ui| {
+             ui.set_width(340.0);
+             ui.horizontal(|ui| {
+                 ui.label(egui::RichText::new(tl!("Quick Export")).strong().size(14.0));
+@@ -112,7 +115,7 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
+                 ui.label(egui::RichText::new(tlf!("Estimated file size: {size}", size = est.as_deref().unwrap_or("–"))).color(t.text_dim).size(11.5));
+                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                     let r = ui.add(
+-                        egui::Button::new(egui::RichText::new(tl!("Export")).color(Color32::WHITE))
++                        egui::Button::new(egui::RichText::new(tl!("Export")).color(crate::quiet::on_accent()))
+                             .fill(t.accent)
+                             .corner_radius(12.0)
+                             .min_size(vec2(90.0, 26.0)),
+@@ -153,14 +156,15 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
+ /// A left-aligned selectable list row of a fixed width.
+ pub(super) fn list_row(ui: &mut egui::Ui, t: &Tokens, selected: bool, text: &str, width: f32) -> egui::Response {
+     let (r, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
++    let hosted = crate::moss_quiet::hosted();
+     let bg = if selected {
+-        t.accent
++        if hosted { t.pressed } else { t.accent }
+     } else if resp.hovered() {
+         t.hover
+     } else {
+         Color32::TRANSPARENT
+     };
+-    ui.painter().rect_filled(r, 3.0, bg);
+-    ui.painter().text(pos2(r.min.x + 6.0, r.center().y), Align2::LEFT_CENTER, text, Tokens::ui(12.5), if selected { Color32::WHITE } else { t.text });
++    ui.painter().rect_filled(r, if hosted { 6.0 } else { 3.0 }, bg);
++    ui.painter().text(pos2(r.min.x + 6.0, r.center().y), Align2::LEFT_CENTER, text, Tokens::ui(12.5), if selected && !hosted { Color32::WHITE } else { t.text });
+     resp
+ }
+diff --git a/crates/ui-egui/src/panels/frame_export.rs b/crates/ui-egui/src/panels/frame_export.rs
+index 47a3e43..7407516 100644
+--- a/crates/ui-egui/src/panels/frame_export.rs
++++ b/crates/ui-egui/src/panels/frame_export.rs
+@@ -197,7 +197,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                     elems.push(("exportFrame.cancel".into(), r.rect, "Cancel".into()));
+                     let r = ui.add_enabled(
+                         !d.name.trim().is_empty() && !d.folder.trim().is_empty(),
+-                        egui::Button::new(egui::RichText::new("OK").color(egui::Color32::WHITE)).fill(app.tokens.accent),
++                        egui::Button::new(egui::RichText::new("OK").color(crate::quiet::on_accent())).fill(app.tokens.accent),
+                     );
+                     apply = r.clicked();
+                     elems.push(("exportFrame.export".into(), r.rect, "OK".into()));
+diff --git a/crates/ui-egui/src/panels/interchange_export.rs b/crates/ui-egui/src/panels/interchange_export.rs
+index c83e55a..7ba22b6 100644
+--- a/crates/ui-egui/src/panels/interchange_export.rs
++++ b/crates/ui-egui/src/panels/interchange_export.rs
+@@ -161,7 +161,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
+             if c.clicked() {
+                 close = true;
+             }
+-            let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(app.tokens.accent));
++            let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent));
+             elems.push((format!("{p}.ok"), o.rect, "OK".into()));
+             if o.clicked() {
+                 apply = true;
+diff --git a/crates/ui-egui/src/panels/media_dialogs.rs b/crates/ui-egui/src/panels/media_dialogs.rs
+index 3d6aa8f..4145a3c 100644
+--- a/crates/ui-egui/src/panels/media_dialogs.rs
++++ b/crates/ui-egui/src/panels/media_dialogs.rs
+@@ -297,7 +297,7 @@ fn link_media(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                         action = Some(id);
+                     }
+                 }
+-                let r = ui.add_enabled(d.candidate.is_some(), egui::Button::new(RichText::new(tl!("Link")).color(Color32::WHITE)).fill(accent));
++                let r = ui.add_enabled(d.candidate.is_some(), egui::Button::new(RichText::new(tl!("Link")).color(crate::quiet::on_accent())).fill(accent));
+                 push(&mut elems, "linkMedia.link", &r, "Link");
+                 if r.clicked() {
+                     action = Some("link");
+@@ -468,7 +468,7 @@ fn create_proxies(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                 let r = ui.button(tl!("Cancel"));
+                 push(&mut elems, "proxies.cancel", &r, "Cancel");
+                 keep &= !r.clicked();
+-                let r = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(Color32::WHITE)).fill(app.tokens.accent));
++                let r = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent));
+                 push(&mut elems, "proxies.ok", &r, "OK");
+                 ok = r.clicked();
+             });
+@@ -602,7 +602,7 @@ fn project_manager(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                 keep &= !r.clicked();
+                 let r = ui.add_enabled(
+                     !d.destination.is_empty() && !d.sequences.is_empty(),
+-                    egui::Button::new(RichText::new(tl!("OK")).color(Color32::WHITE)).fill(app.tokens.accent),
++                    egui::Button::new(RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent),
+                 );
+                 push(&mut elems, "pm.ok", &r, "OK");
+                 ok = r.clicked();
 diff --git a/crates/ui-egui/src/panels/monitor.rs b/crates/ui-egui/src/panels/monitor.rs
 index 774a36d..3deae6f 100644
 --- a/crates/ui-egui/src/panels/monitor.rs
@@ -296,6 +454,28 @@ index 774a36d..3deae6f 100644
      // ---- controls row: timecode | zoom | res | wrench | duration
      let dur_tc = format_time(mark_out.map(|o| o + rate.frame_duration()).unwrap_or(duration) - range_start, rate, drop_frame, time_display, 48000);
      let (bar, zoom_bar) = controls_row(app, ui, rect, which, time, rate, drop_frame, time_display, origin, &dur_tc);
+diff --git a/crates/ui-egui/src/panels/multicam.rs b/crates/ui-egui/src/panels/multicam.rs
+index 70f0ffe..4320852 100644
+--- a/crates/ui-egui/src/panels/multicam.rs
++++ b/crates/ui-egui/src/panels/multicam.rs
+@@ -213,7 +213,7 @@ pub fn show_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                 if r.clicked() {
+                     action = Some("cancel");
+                 }
+-                let r = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(Color32::WHITE)).fill(accent));
++                let r = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(accent));
+                 push(&mut elems, format!("{pre}.ok"), &r, "OK");
+                 if r.clicked() {
+                     action = Some("ok");
+@@ -502,7 +502,7 @@ pub fn show_edit_cameras(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                 if r.clicked() {
+                     action = Some("cancel");
+                 }
+-                let r = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(Color32::WHITE)).fill(tokens.accent));
++                let r = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(tokens.accent));
+                 push(&mut elems, "editCameras.ok", &r, "OK");
+                 if r.clicked() {
+                     action = Some("ok");
 diff --git a/crates/ui-egui/src/panels/project.rs b/crates/ui-egui/src/panels/project.rs
 index e003e21..816b979 100644
 --- a/crates/ui-egui/src/panels/project.rs
@@ -344,6 +524,45 @@ index 586b80a..60602ef 100644
  fn script_and_source_menu(ui: &mut egui::Ui, id: ItemId, kind: &ItemKind, actions: &mut Actions) {
      if !matches!(kind, ItemKind::Script(_)) && ui.button(tl!("Open in Source Monitor")).clicked() {
          actions.push(("source.open".into(), json!({"item": id.0})));
+diff --git a/crates/ui-egui/src/panels/remix.rs b/crates/ui-egui/src/panels/remix.rs
+index c1fe319..8a3c37d 100644
+--- a/crates/ui-egui/src/panels/remix.rs
++++ b/crates/ui-egui/src/panels/remix.rs
+@@ -80,7 +80,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
+                 if c.clicked() {
+                     close = true;
+                 }
+-                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(app.tokens.accent));
++                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(app.tokens.accent));
+                 elems.push(("remixProperties.ok".into(), o.rect, "OK".into()));
+                 if o.clicked() {
+                     apply = true;
+diff --git a/crates/ui-egui/src/panels/sequence_settings.rs b/crates/ui-egui/src/panels/sequence_settings.rs
+index c39f666..be87087 100644
+--- a/crates/ui-egui/src/panels/sequence_settings.rs
++++ b/crates/ui-egui/src/panels/sequence_settings.rs
+@@ -541,7 +541,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
+             });
+             ui.add_space(10.0);
+             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(accent));
++                let o = ui.add(egui::Button::new(egui::RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(accent));
+                 elems.push(("sequenceSettings.ok".into(), o.rect, "OK".into()));
+                 if o.clicked() {
+                     apply = true;
+diff --git a/crates/ui-egui/src/panels/shortcuts_dialog.rs b/crates/ui-egui/src/panels/shortcuts_dialog.rs
+index d03ea11..4d2491c 100644
+--- a/crates/ui-egui/src/panels/shortcuts_dialog.rs
++++ b/crates/ui-egui/src/panels/shortcuts_dialog.rs
+@@ -977,7 +977,7 @@ fn footer(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &Tokens) -> Option<bool>
+         });
+         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+             let ok = ui.add(
+-                egui::Button::new(RichText::new(tl!("OK")).size(13.0).color(Color32::WHITE)).fill(t.accent).min_size(vec2(72.0, 28.0)).corner_radius(14.0),
++                egui::Button::new(RichText::new(tl!("OK")).size(13.0).color(crate::quiet::on_accent())).fill(t.accent).min_size(vec2(72.0, 28.0)).corner_radius(14.0),
+             );
+             app.auto.add("shortcuts.ok", ok.rect, "OK");
+             if ok.clicked() {
 diff --git a/crates/ui-egui/src/panels/timeline.rs b/crates/ui-egui/src/panels/timeline.rs
 index 13b90a6..c816027 100644
 --- a/crates/ui-egui/src/panels/timeline.rs
@@ -540,10 +759,10 @@ index 13b90a6..c816027 100644
          if let Some(g) = app.session.state.gap_selection.filter(|g| g.track == r.track) {
              let x0 = layout.x_of(g.range.start).max(content.min.x - 1.0);
 diff --git a/crates/ui-egui/src/panels/timeline/clips.rs b/crates/ui-egui/src/panels/timeline/clips.rs
-index 54ff0c8..0c9b5d1 100644
+index 54ff0c8..25fb258 100644
 --- a/crates/ui-egui/src/panels/timeline/clips.rs
 +++ b/crates/ui-egui/src/panels/timeline/clips.rs
-@@ -198,6 +198,10 @@ pub(super) fn draw_clip(
+@@ -198,8 +198,16 @@ pub(super) fn draw_clip(
              Color32::from_rgb(r, g, b)
          },
      );
@@ -552,8 +771,35 @@ index 54ff0c8..0c9b5d1 100644
 +        return;
 +    }
      let inr = in_range(app, it);
-     let fill = if !it.enabled {
+-    let fill = if !it.enabled {
++    let hosted = crate::moss_quiet::hosted();
++    let base = if hosted { crate::quiet::tone(it, kind, base) } else { base };
++    let fill = if hosted {
++        base
++    } else if !it.enabled {
          // Keep the configured label hue when disabled, with an opaque darker fill (#1190).
+         Color32::from_rgb(base.r() / 2, base.g() / 2, base.b() / 2)
+     } else if inr {
+@@ -272,7 +280,9 @@ pub(super) fn draw_clip(
+             Align2::LEFT_CENTER,
+             label,
+             Tokens::ui(11.5),
+-            if it.custom_label_color.is_some() && u32::from(fill.r()) * 299 + u32::from(fill.g()) * 587 + u32::from(fill.b()) * 114 > 140_000 {
++            if hosted {
++                if it.enabled { t.text } else { t.text_dim }
++            } else if it.custom_label_color.is_some() && u32::from(fill.r()) * 299 + u32::from(fill.g()) * 587 + u32::from(fill.b()) * 114 > 140_000 {
+                 Color32::BLACK
+             } else if it.enabled {
+                 Color32::from_rgb(0xd9, 0xd9, 0xd9)
+@@ -309,7 +319,7 @@ pub(super) fn draw_clip(
+         clip_p.add(egui::Shape::convex_polygon(vec![tr, tr + vec2(0.0, tri), tr - vec2(tri, 0.0)], Color32::from_white_alpha(220), Stroke::NONE));
+     }
+     // 1 pt black separator at the clip's left edge
+-    p.line_segment([pos2(body.min.x + 0.5, body.min.y), pos2(body.min.x + 0.5, body.max.y)], Stroke::new(1.0, Color32::BLACK));
++    p.line_segment([pos2(body.min.x + 0.5, body.min.y), pos2(body.min.x + 0.5, body.max.y)], Stroke::new(1.0, if hosted { t.panel_bg } else { Color32::BLACK }));
+     if selected {
+         p.rect_stroke(body.shrink(1.0), 0.0, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
+         p.rect_stroke(body, 0.0, Stroke::new(2.0, t.clip_selected_border), StrokeKind::Inside);
 diff --git a/crates/ui-egui/src/panels/timeline/layout.rs b/crates/ui-egui/src/panels/timeline/layout.rs
 index 2ca2b02..054cbd1 100644
 --- a/crates/ui-egui/src/panels/timeline/layout.rs
@@ -594,7 +840,7 @@ index 2ca2b02..054cbd1 100644
      }
  }
 diff --git a/crates/ui-egui/src/panels/timeline/ruler.rs b/crates/ui-egui/src/panels/timeline/ruler.rs
-index 72abd5d..dda8c8c 100644
+index 72abd5d..0a9f72a 100644
 --- a/crates/ui-egui/src/panels/timeline/ruler.rs
 +++ b/crates/ui-egui/src/panels/timeline/ruler.rs
 @@ -27,6 +27,11 @@ pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, se
@@ -609,7 +855,18 @@ index 72abd5d..dda8c8c 100644
      // background of the whole top block
      p.rect_filled(Rect::from_min_max(rect.min, pos2(rect.max.x, ruler.max.y)), 0.0, t.panel_bg);
      // current timecode: Premiere's big blue timecode
-@@ -222,7 +227,7 @@ fn draw_markers(app: &mut FilmcraftApp, ui: &egui::Ui, clip: &egui::Painter, lay
+@@ -66,6 +71,10 @@ pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, se
+         (Icon::Wrench, "settings", false, false, tl!("Timeline Display Settings")),
+     ];
+     for (icon, key, on, toggle, tip) in toggles {
++        // MOSS: a narrow panel's column has room for some of them; the others are in the menus.
++        if crate::moss_quiet::hosted() && key != "settings" && x + 58.0 > ruler.min.x {
++            continue;
++        }
+         let r = Rect::from_min_size(pos2(x, y), vec2(28.0, 28.0));
+         let resp = ui.interact(r, egui::Id::unique(("tl-toggle", key)), Sense::click()).on_hover_text(tip);
+         app.auto.add(&format!("timeline.toggle.{key}"), r, tip);
+@@ -222,7 +231,7 @@ fn draw_markers(app: &mut FilmcraftApp, ui: &egui::Ui, clip: &egui::Painter, lay
  
  /// The Timeline Display Settings popup from the ruler toolbar: thumbnails, waveforms, edit
  /// markers and the track-height presets.
@@ -630,12 +887,51 @@ index d586fca..aebd3df 100644
          && super::timeline_volume::on_line(seq, layout, clip, pos)
      {
          return Grab::Volume { track, clip };
+diff --git a/crates/ui-egui/src/panels/transition_controls.rs b/crates/ui-egui/src/panels/transition_controls.rs
+index 6851738..7642a57 100644
+--- a/crates/ui-egui/src/panels/transition_controls.rs
++++ b/crates/ui-egui/src/panels/transition_controls.rs
+@@ -597,7 +597,7 @@ pub fn duration_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
+             // one row high: a right-to-left layout would otherwise take the window's whole height
+             let row = egui::vec2(ui.available_width().max(220.0), ui.spacing().interact_size.y);
+             ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-                let o = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(egui::Color32::WHITE)).fill(accent));
++                let o = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(accent));
+                 elems.push(("transitionDuration.ok".into(), o.rect, "OK".into()));
+                 apply |= o.clicked();
+                 let c = ui.button(tl!("Cancel"));
+diff --git a/crates/ui-egui/src/panels/tts.rs b/crates/ui-egui/src/panels/tts.rs
+index 007ed4c..37717d9 100644
+--- a/crates/ui-egui/src/panels/tts.rs
++++ b/crates/ui-egui/src/panels/tts.rs
+@@ -466,7 +466,7 @@ fn button(ui: &mut egui::Ui, t: &Tokens, r: Rect, icon: Icon, text: &str, primar
+     let resp = ui.interact(r, egui::Id::unique(id), Sense::click());
+     let p = ui.painter();
+     let (bg, fg) = match (primary, active) {
+-        (true, true) => (if resp.hovered() { t.accent_hover } else { t.accent }, egui::Color32::WHITE),
++        (true, true) => (if resp.hovered() { t.accent_hover } else { t.accent }, crate::quiet::on_accent()),
+         (_, false) => (t.field_bg, t.text_faint),
+         (false, true) => (if resp.hovered() { t.hover } else { t.field_bg }, t.text),
+     };
+diff --git a/crates/ui-egui/src/panels/voiceover.rs b/crates/ui-egui/src/panels/voiceover.rs
+index 4be3455..5dbb6a1 100644
+--- a/crates/ui-egui/src/panels/voiceover.rs
++++ b/crates/ui-egui/src/panels/voiceover.rs
+@@ -327,7 +327,7 @@ fn settings_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
+             if c.clicked() {
+                 close = true;
+             }
+-            let o = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(Color32::WHITE)).fill(accent));
++            let o = ui.add(egui::Button::new(RichText::new(tl!("OK")).color(crate::quiet::on_accent())).fill(accent));
+             elems.push(("voiceover.ok".into(), o.rect, "OK".into()));
+             if o.clicked() {
+                 apply = true;
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..41a9fc1
+index 0000000..e393b38
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,842 @@
+@@ -0,0 +1,854 @@
 +//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
 +//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
 +//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -982,11 +1278,8 @@ index 0000000..41a9fc1
 +    p.add(egui::Shape::line(vec![pos2(x, top - 4.0), pos2(x, bottom - 1.0)], Stroke::new(2.0, t.playhead)));
 +}
 +
-+/// A clip in the small timeline: its mark and its name on a quiet tone of its own label.
-+#[allow(clippy::too_many_arguments)]
-+pub(crate) fn clip(app: &FilmcraftApp, p: &egui::Painter, body: Rect, it: &TrackItem, kind: TrackKind, selected: bool, label: Color32, t: &Tokens) {
-+    // `body` is the row less a point above and under.
-+    let r = Rect::from_min_max(pos2(body.min.x, body.min.y - 1.0), pos2((body.max.x - 3.0).max(body.min.x + 2.0), body.max.y + 1.0 - ROW_GAP));
++/// A clip's ground: a quiet tone of its kind, or of the label it was given.
++pub(crate) fn tone(it: &TrackItem, kind: TrackKind, label: Color32) -> Color32 {
 +    let q = parts::palette();
 +    let plain = match kind {
 +        TrackKind::Video => (Color32::from_rgb(0xCF, 0xD5, 0xE0), Color32::from_rgb(0x3A, 0x42, 0x52)),
@@ -994,7 +1287,21 @@ index 0000000..41a9fc1
 +    };
 +    let own = it.custom_label_color.is_some() || !matches!(it.label, filmcraft_project::Label::Iris | filmcraft_project::Label::Caribbean | filmcraft_project::Label::Forest | filmcraft_project::Label::Violet | filmcraft_project::Label::Lavender);
 +    let base = if own { mix(label, q.card, if q.dark { 0.55 } else { 0.62 }) } else if q.dark { plain.1 } else { plain.0 };
-+    let fill = if it.enabled { base } else { mix(base, q.field, 0.6) };
++    if it.enabled { base } else { mix(base, q.field, 0.6) }
++}
++
++/// What is written on the accent: it is near white in the dark.
++pub(crate) fn on_accent() -> Color32 {
++    if parts::hosted() { parts::palette().on_strong } else { Color32::WHITE }
++}
++
++/// A clip in the small timeline: its mark and its name on a quiet tone of its own label.
++#[allow(clippy::too_many_arguments)]
++pub(crate) fn clip(app: &FilmcraftApp, p: &egui::Painter, body: Rect, it: &TrackItem, kind: TrackKind, selected: bool, label: Color32, t: &Tokens) {
++    // `body` is the row less a point above and under.
++    let r = Rect::from_min_max(pos2(body.min.x, body.min.y - 1.0), pos2((body.max.x - 3.0).max(body.min.x + 2.0), body.max.y + 1.0 - ROW_GAP));
++    let q = parts::palette();
++    let fill = tone(it, kind, label);
 +    let round = CornerRadius::same(parts::CELL_R);
 +    p.rect_filled(r, round, fill);
 +    if selected {
@@ -1433,7 +1740,8 @@ index 0000000..41a9fc1
 +fn bubble(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens) {
 +    let Some(picture) = PICTURE.get() else { return };
 +    let Some((_, _, kind)) = panels::effect_controls::selected_clips(app).into_iter().next() else { return };
-+    if app.playback.playing || app.tl.drag.is_some() || app.ui.eyedropper.is_some() {
++    // The whole timeline leaves no room under the picture: the bubble would lie on it.
++    if app.playback.playing || app.tl.drag.is_some() || app.ui.eyedropper.is_some() || !small_timeline() {
 +        return;
 +    }
 +    // Over the words that are selected; for a clip, whose own place is under the bar, right under the picture.
