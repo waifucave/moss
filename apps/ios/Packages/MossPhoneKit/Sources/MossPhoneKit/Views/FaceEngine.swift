@@ -4,6 +4,7 @@ import JavaScriptCore
 /// One frame of a bot, as the kit's `poseOf` gives it: plain numbers in a 1000 by 1000 square.
 struct FacePose: Decodable, Sendable {
     var fill: String
+    var eye: String
     var outline: [[Double]]
     var foot: Double
     var x: Double, y: Double, roll: Double, sx: Double, sy: Double
@@ -41,7 +42,7 @@ final class FaceEngine {
           return JSON.stringify(poseOf(B, S, px, { dark: dark }));
         }
         function __shape(key) { var B = __bots[key]; return B ? JSON.stringify({ outline: B.outline, foot: B.foot }) : ''; }
-        // A frame with no JSON: the moving numbers written into one typed array the app reads in place, the fill returned.
+        // A frame with no JSON: the moving numbers written into one typed array the app reads in place, the fill and the eyes' colour returned.
         // x, y, roll, sx, sy, foot, then the eye count, then each eye's length and its points.
         var __out = new Float64Array(1024);
         function __frame(key, dt, px, dark) {
@@ -62,7 +63,7 @@ final class FaceEngine {
           var o = __out, n = 0;
           o[n++] = p.x; o[n++] = p.y; o[n++] = p.roll; o[n++] = p.sx; o[n++] = p.sy; o[n++] = p.foot; o[n++] = p.eyes.length;
           for (var e = 0; e < p.eyes.length; e++) { var pts = p.eyes[e]; o[n++] = pts.length; for (var i = 0; i < pts.length; i++) o[n++] = pts[i]; }
-          return p.fill;
+          return p.fill + '|' + p.eye;
         }
         function __drop(key) { delete __bots[key]; delete __lives[key]; }
         function __colorName(name, shape, color, eyes, temper, seed) {
@@ -95,7 +96,7 @@ final class FaceEngine {
     /// the one read at `make`. No JSON per frame (it was about 8 KB, encoded and decoded on the main actor each frame).
     func pose(key: String, dt: Double, px: Double, dark: Bool) -> FacePose? {
         guard ready, let shape = shapes[key],
-              let fill = context.objectForKeyedSubscript("__frame").call(withArguments: [key, dt, px, dark])?.toString(), !fill.isEmpty,
+              let colours = context.objectForKeyedSubscript("__frame").call(withArguments: [key, dt, px, dark])?.toString().split(separator: "|"), colours.count == 2,
               let out = context.objectForKeyedSubscript("__out") else { return nil }
         let ctx = context.jsGlobalContextRef
         guard let obj = JSValueToObject(ctx, out.jsValueRef, nil), let raw = JSObjectGetTypedArrayBytesPtr(ctx, obj, nil) else { return nil }
@@ -110,7 +111,7 @@ final class FaceEngine {
             guard len >= 0, n + len <= count else { break }
             eyes.append(Array(o[n..<(n + len)])); n += len
         }
-        return FacePose(fill: fill, outline: shape.outline, foot: o[5], x: o[0], y: o[1], roll: o[2], sx: o[3], sy: o[4], eyes: eyes)
+        return FacePose(fill: String(colours[0]), eye: String(colours[1]), outline: shape.outline, foot: o[5], x: o[0], y: o[1], roll: o[2], sx: o[3], sy: o[4], eyes: eyes)
     }
 
     /// The frame as it was made before (the whole pose as JSON, decoded here): kept only so the cost row can print both.
@@ -122,7 +123,7 @@ final class FaceEngine {
     private var colourNames: [String: String] = [:]
 
     /// The kit's own name for the colour of the bot with this name and these pins (`makeBot(...).colorName`): one of the ten,
-    /// or `custom` for a face colour pinned as a hex. What a card in this bot's reply wears is decided by this, the desktop's function.
+    /// `ink`, or `custom` for a face colour pinned as a hex. What a card in this bot's reply wears is decided by this, the desktop's function.
     func colorName(name: String, face: BotFaceSpec?) -> String? {
         guard ready else { return nil }
         let seedText = face?.seed.map(String.init) ?? ""

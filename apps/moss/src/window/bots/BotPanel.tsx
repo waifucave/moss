@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { bridge, shortTime } from "../bridge";
 import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
-import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { EYES, faceCss, makeBot, NEUTRAL, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
 import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
@@ -399,6 +399,8 @@ export function sizeWords(bytes: number): string {
 
 const SHAPE_WORDS: Record<Shape, string> = { ball: "Ball", drop: "Drop", dome: "Dome", bowl: "Bowl", pill: "Pill", loaf: "Loaf", tile: "Tile", peak: "Peak", gem: "Gem", cup: "Cup" };
 
+/** The colours a bot may wear; the last is black in light mode and white in dark. */
+const COLOURS = [...PALETTE, [NEUTRAL[0], faceCss({ colorName: NEUTRAL[0], color: "" })]] as const;
 const EYES_WORDS: Record<Eyes, string> = { round: "Round", tall: "Tall", dot: "Dots", calm: "Calm", capsule: "Capsule" };
 const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Restless", slow: "Slow", bright: "Bright" };
 
@@ -430,9 +432,9 @@ export function FacePicker(props: { name: string; face?: BotFace; onPick: (face:
       </div>
       <p className="ma2-face__label">Colour</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Colour">
-        {PALETTE.map(([c, hex]) => (
+        {COLOURS.map(([c, fill]) => (
           <button key={c} type="button" role="radio" aria-checked={made.colorName === c} className={`ma2-swatch ma2-swatch--color${made.colorName === c ? " is-on" : ""}`} onClick={() => set({ color: c })} title={c} aria-label={c} data-color={c}>
-            <span style={{ background: hex }} />
+            <span style={{ background: fill }} />
           </button>
         ))}
       </div>
