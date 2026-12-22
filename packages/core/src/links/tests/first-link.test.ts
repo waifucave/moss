@@ -1,7 +1,7 @@
 // What a phone needs from this side for its first connection: a pairing's code names the relay this environment is on
 // however soon after the start it is shown, and the log says in one plain line that a device came and was turned away. The
-// link process is in memory here (it says what the real one says, when the real one does); the real one's rows are the
-// phone core's (`native/phone-core/tests/engine.rs`) and `sidecar.test.ts`.
+// link process is in memory here (it says what the real one says, when the real one does); the real one's rows are in
+// `sidecar.test.ts`.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
