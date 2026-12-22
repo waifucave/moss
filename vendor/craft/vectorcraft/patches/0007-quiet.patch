@@ -402,7 +402,7 @@ index 262b875..6990a5b 100644
          return Ok(json!({"open": app.ui.open_panel}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..c566de2
+index 0000000..217a273
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,686 @@
@@ -729,7 +729,7 @@ index 0000000..c566de2
 +fn height(app: &VectorcraftApp, panel: &str) -> f32 {
 +    match panel {
 +        LAYERS => {
-+            let n = app.session.active().map_or(1, |d| d.doc.layers.iter().map(|l| 1 + l.children().map_or(0, <[_]>::len)).sum::<usize>());
++            let n = app.session.active().map_or(1, |d| d.doc.layers.iter().map(|l| 1 + l.children().map_or(0, |c| c.len())).sum::<usize>());
 +            (n.min(40) as f32 * 32.0 + 90.0).max(240.0)
 +        }
 +        "color" => 330.0,
