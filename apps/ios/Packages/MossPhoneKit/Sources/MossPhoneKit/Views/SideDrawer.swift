@@ -200,12 +200,18 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 let impact = UIImpactFeedbackGenerator(style: isOpen ? .medium : .light)
                 if UIApplication.shared.applicationState == .active { impact.prepare() }
                 settling = true
+                #if DEBUG
+                FaceProbe.shared.panel(moving: true)
+                #endif
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32),
                               completionCriteria: .logicallyComplete) {
                     displayedOpen = isOpen
                 } completion: {
                     guard request == snapID else { return }
                     settling = false
+                    #if DEBUG
+                    FaceProbe.shared.panel(moving: false)
+                    #endif
                     guard open == isOpen, UIApplication.shared.applicationState == .active else { return }
                     impact.impactOccurred()
                 }
