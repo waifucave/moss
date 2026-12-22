@@ -40,6 +40,7 @@ let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
 let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
 let saidTo: ((cardId: string, words: string) => void)[] = [];
+let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
@@ -49,7 +50,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
-    cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
+    cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
     botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), submitSecret: async () => false, pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
@@ -499,6 +500,18 @@ describe("MOSS's window", () => {
     await act(async () => { for (const f of saidTo) f("card_zzz", "<b>not this one</b>"); await new Promise((res) => setTimeout(res, 10)); });
     expect(r.container.querySelectorAll("[data-card-said]").length).toBe(1);
     r.unmount();
+  });
+
+  test("the no-internet card starts small and takes the height its page says; any other card starts at the usual one", async () => {
+    frameOf = (id) => `about:blank#${id}`;
+    try {
+      const r = await draw(view({ cards: [{ id: "card_net", bot: "juniper", kind: "change", short: true, place: "conversation" }, { id: "card_tool", bot: "juniper", kind: "tool", place: "conversation" }] }), { bot: "juniper", hasMore: false, messages: [] });
+      const height = (id: string) => (r.container.querySelector(`[data-card-frame=${id}]`) as HTMLElement).style.height;
+      expect([height("card_net"), height("card_tool")]).toEqual(["120px", "220px"]);
+      await act(async () => { for (const f of heightTo) f("card_net", 146); });
+      expect(height("card_net")).toBe("146px");
+      r.unmount();
+    } finally { frameOf = undefined; }
   });
 
   test("the cards go where the router placed them", async () => {
