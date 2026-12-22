@@ -254,15 +254,27 @@ enum AuditRunner {
             // walk the live app or take screenshots there. Resolve each issue once
             // afterwards, and use one picture for all crops on the settled screen.
             @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
-                var issues: [XCUIAccessibilityAuditIssue] = []
-                try app.performAccessibilityAudit(for: checks) { issue in
+                var issues: [XCUIAccessibilityAuditIssue] = [], others: [XCUIAccessibilityAuditIssue] = []
+                // Each other finding is named too: what it is, and which element. It fails as it did.
+                defer {
+                    for issue in others {
+                        let e = try? issue.element?.snapshot()
+                        print("IW AUDIT FAILED \(name) \(size ?? "default"): \(issue.compactDescription) :: \(firstLine(e?.label)) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero)")
+                    }
+                }
+                let began = Date()
+                func took() { print("IW audit time \(name) \(size ?? "default"): \(String(format: "%.1f", Date().timeIntervalSince(began))) s, \(elements.count) elements") }
+                do { try app.performAccessibilityAudit(for: checks) { issue in
                     if issue.auditType == .contrast {
                         if !issue.compactDescription.localizedCaseInsensitiveContains("nearly") { issues.append(issue) }
                         return true
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
-                    return [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType)
-                }
+                    if [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType) { return true }
+                    others.append(issue)
+                    return false
+                } } catch { took(); throw error }
+                took()
                 var failures = Set<String>()
                 let shot = evidence && !issues.isEmpty ? XCUIScreen.main.screenshot() : nil
                 if let shot {
