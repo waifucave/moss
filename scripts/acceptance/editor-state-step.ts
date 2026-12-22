@@ -181,6 +181,25 @@ async function closeOwnFile(ctx: ExampleCtx, s: string, name: string): Promise<v
   await sleep(500);
 }
 
+/** After the editor's trust page said Restricted Mode while its status bar did not yet: the editor is still starting (its status bar and
+ *  banner follow, and some commands aren't registered yet), and what a person opens in it then can be closed again by what is still to
+ *  come. In all four Mac runs whose next palette never opened (the newest 51006487472) the badge had not come 60 s after the file was
+ *  opened, and it was there in the picture at the end; every run read beside them had it first. So the row waits for the badge itself. */
+async function badgeFollows(ctx: ExampleCtx, s: string, what: string): Promise<void> {
+  const t0 = Date.now();
+  await until(`Restricted Mode shown in ${what}'s status bar, which its trust page already says`, 60_000, async () => ((await facts(ctx, s)).restrictedBadge ? true : undefined), async () => JSON.stringify(await facts(ctx, s).catch(() => "unreadable")).slice(0, 400));
+  out(`state_badge_followed_ms=${Date.now() - t0}`);
+}
+
+/** What the editor's page saw of the palette's F1: whether the key arrived, where, and how often the palette was shown and hidden since. */
+const WATCH_F1 = `(() => { const w = window; if (w.__mossPalette) { w.removeEventListener('keydown', w.__mossPalette.key, true); w.__mossPalette.seen.disconnect(); }
+  const open = () => !!document.querySelector('.quick-input-widget:not([style*="display: none"]) input');
+  const p = { keys: 0, target: '', shown: 0, hidden: 0, was: open() };
+  p.key = (e) => { if (e.key === 'F1') { p.keys++; const t = e.target; p.target = t && t.tagName ? t.tagName + '.' + String(t.className).slice(0, 40) : ''; } };
+  p.seen = new MutationObserver(() => { const now = open(); if (now !== p.was) { p.was = now; if (now) p.shown++; else p.hidden++; } });
+  w.addEventListener('keydown', p.key, true); p.seen.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] }); w.__mossPalette = p; return true; })()`;
+const READ_F1 = "(() => { const p = window.__mossPalette, a = document.activeElement; return JSON.stringify({ keys: p ? p.keys : -1, target: p ? p.target : '', shown: p ? p.shown : -1, hidden: p ? p.hidden : -1, focus: a ? a.tagName + '.' + String(a.className).slice(0, 40) : '', page_focused: document.hasFocus() }); })()";
+
 /** A command run from the editor's own command palette (F1, its name, a click on its row), as a person runs one. */
 async function palette(ctx: ExampleCtx, s: string, command: string): Promise<void> {
   // The row whose label is exactly the command, clicked, not whatever the list puts first (the defaults' "Open Default Keyboard
@@ -202,8 +221,10 @@ async function palette(ctx: ExampleCtx, s: string, command: string): Promise<voi
   const end = started + scaled(30_000);
   let seen = "";
   for (let reopens = 0; ; reopens++) {
+    await ctx.cdp.evaluate(s, WATCH_F1).catch(() => undefined);
     await chord(ctx, s, "F1", "F1", 112, false);
-    await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
+    await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined),
+      async () => `its F1, as the editor's page saw it: ${String(await ctx.cdp.evaluate(s, READ_F1).catch(() => "unreadable")).slice(0, 300)}`);
     await ctx.cdp.send("Input.insertText", { text: command }, s);
     const tryEnd = Math.min(end, Date.now() + 6_000);
     let row: { x: number; y: number } | undefined;
@@ -490,6 +511,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
       out(`state_before_trust_page header=${JSON.stringify(header)} says=${trustPageSays(String(header))} page=${JSON.stringify(page)}`);
       fail(`the folder wasn't in Restricted Mode before it was trusted (no Restricted Mode in the status bar; the editor's trust page says ${trustPageSays(String(header))}: ${String(header).slice(0, 160)}): the row can't show trust coming back`);
     }
+    if (!f0.restrictedBadge) await badgeFollows(ctx, s, "the folder");
     if (!f0.breadcrumbs) fail("the file showed no breadcrumbs before the setting");
     await pressStateKey(ctx, s);
     const f0k = await facts(ctx, s);
