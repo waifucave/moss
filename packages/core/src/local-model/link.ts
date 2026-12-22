@@ -1,23 +1,27 @@
-// Whether the person's own provider can be reached now. Two questions, asked only around a turn, never in the background:
+// Whether there is no internet, for a turn that can't reach its provider. Asked around a turn, and every few seconds while something waits for the
+// connection (`offline.ts`):
 //
 //   * is this computer on a network at all (an address of its own that isn't loopback or link-local)? Wi-Fi off, no cable;
-//   * does the provider's own host answer a plain connection? On a network with no way out it doesn't, and its name
-//     usually doesn't resolve either.
+//   * does the provider's own host answer a plain connection? One that refuses it answers too;
+//   * does another? A provider that is down is not "no internet", so when its host is silent MOSS's own meeting point is tried, which the engine
+//     talks to anyway to find the person's devices.
 //
-// Only the host the turn is going to anyway is asked, so nobody new hears of it. A provider on this computer or on the
+// Nobody new hears of it. A provider on this computer or on the
 // person's own network is never "no connection": a server that isn't running is said as that.
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 
 export interface LinkDeps {
   interfaces?(): ReturnType<typeof networkInterfaces>;
-  /** Whether a plain connection to the host opens within `ms`. */
+  /** Whether the host answers a plain connection within `ms`: it opens, or is refused. */
   reach?(host: string, port: number, ms: number): Promise<boolean>;
   /** Where a proxy is named (`HTTPS_PROXY`, …); default this process's. */
   env?: Record<string, string | undefined>;
 }
 
 const REACH_MS = 3_000;
+/** MOSS's handshake service (`links/handshake-rendezvous.ts`). */
+const ANOTHER = { host: "handshake.waifucave.com", port: 443 };
 
 export function onAnyNetwork(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()): boolean {
   for (const list of Object.values(interfaces)) {
@@ -35,7 +39,7 @@ const reachNow = (host: string, port: number, ms: number): Promise<boolean> => n
   const done = (yes: boolean): void => { clearTimeout(timer); socket.destroy(); resolve(yes); };
   const timer = setTimeout(() => done(false), ms);
   socket.once("connect", () => done(true));
-  socket.once("error", () => done(false));
+  socket.once("error", (err: NodeJS.ErrnoException) => done(err.code === "ECONNREFUSED" || err.code === "ECONNRESET"));
 });
 
 /** The host and port of an endpoint out on the internet; undefined for one on this computer or a private address. */
@@ -48,6 +52,9 @@ export function remoteHost(endpoint: string | undefined): { host: string; port: 
   if (/^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host)) return undefined;
   return { host, port: url.port !== "" ? Number(url.port) : url.protocol === "http:" ? 80 : 443 };
 }
+
+/** Whether a provider at `endpoint` is out on the internet; one whose address MOSS doesn't know is taken to be. */
+export const needsInternet = (endpoint: string | undefined): boolean => endpoint === undefined || remoteHost(endpoint) !== undefined;
 
 /** The proxy the providers' requests go through, when the environment names one: a direct connection would say nothing. */
 function proxyOf(env: Record<string, string | undefined>): { host: string; port: number } | undefined {
@@ -69,6 +76,7 @@ export async function noConnectionTo(endpoint: string | undefined, deps: LinkDep
   if (!onAnyNetwork((deps.interfaces ?? networkInterfaces)())) return true;
   if (remote === undefined) return false;
   const proxy = proxyOf(deps.env ?? process.env);
-  if (proxy !== undefined) return !(await (deps.reach ?? reachNow)(proxy.host, proxy.port, REACH_MS));
-  return !(await (deps.reach ?? reachNow)(remote.host, remote.port, REACH_MS));
+  const reach = deps.reach ?? reachNow;
+  if (proxy !== undefined) return !(await reach(proxy.host, proxy.port, REACH_MS));
+  return !(await reach(remote.host, remote.port, REACH_MS)) && !(await reach(ANOTHER.host, ANOTHER.port, REACH_MS));
 }

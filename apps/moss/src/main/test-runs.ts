@@ -197,7 +197,7 @@ export interface Scene {
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
   models?: "long";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
-  cards?: "three" | "long";
+  cards?: "three" | "long" | "offline";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
@@ -677,6 +677,10 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "busy" },
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
+  // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
+  { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
+  { name: "no-internet-routine", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },

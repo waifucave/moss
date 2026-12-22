@@ -5080,6 +5080,18 @@
                   "type": "string",
                   "maxLength": 128
                 },
+                "offline": {
+                  "type": "string",
+                  "enum": [
+                    "wait",
+                    "local",
+                    "skip"
+                  ]
+                },
+                "waitsForInternet": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "lastRunAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -5361,6 +5373,18 @@
                 "type": "string",
                 "maxLength": 128
               },
+              "offline": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "local",
+                  "skip"
+                ]
+              },
+              "waitsForInternet": {
+                "type": "boolean",
+                "const": true
+              },
               "lastRunAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -5462,6 +5486,21 @@
                     "type": "null"
                   }
                 ]
+              },
+              "offline": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "wait",
+                      "local",
+                      "skip"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": false
@@ -5553,6 +5592,18 @@
               "effort": {
                 "type": "string",
                 "maxLength": 128
+              },
+              "offline": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "local",
+                  "skip"
+                ]
+              },
+              "waitsForInternet": {
+                "type": "boolean",
+                "const": true
               },
               "lastRunAt": {
                 "type": "integer",

@@ -2,9 +2,9 @@
 // and a small one on the model MOSS runs itself (`profile.ts`). Per turn:
 //
 //   * the bot's model IS the local one (picked, or nothing else is set up): the small driver answers;
-//   * there is no connection: the small driver answers this turn, and the conversation says so in a few words. The
-//     person's model stays what it is, on disk and everywhere; the next turn asks again, and once there is a way out it
-//     runs on their model, told what was said meanwhile;
+//   * there is no connection: what the person decided for that (`offline.ts`: the card, or their setting). Either the small driver answers this turn,
+//     and the conversation says so in a few words, or the message waits in line. The person's model stays what it is, on disk and everywhere; once
+//     there is a way out it answers again, told what was said meanwhile. A routine's turn asks nobody: its own choice holds;
 //   * anything else, a wrong key, an empty account, a busy provider: the bot's own driver's answer stands. Another model
 //     never steps in for a problem the person should hear of.
 //
@@ -15,19 +15,17 @@ import type { BotSessionContext, DriverFactory } from "../bots/service";
 import { ContractError } from "../contracts/common";
 import { isLocalModel, LOCAL_MODEL_GONE, type LocalModelPresence } from "./address";
 import { caughtUp, type Meanwhile } from "./meanwhile";
-import { noConnectionTo, onAnyNetwork, type LinkDeps } from "./link";
+import { WAITING_NOTE, WAITING_TEXT, type Offline, type RoutineOffline } from "./offline";
 
 /** The record that says a turn was answered by the local model, and why (`continuity_warning`'s `warning`). */
 export const LOCAL_MODEL_NOTE = "local_model";
 
 export function localModelNoteText(name: string): string {
-  return `No connection: answered by ${name} on this computer. Your own model is back when the connection is.`;
+  return `No internet: answered by ${name} on this environment. Your own model is back when the connection is.`;
 }
 
 /** How long a provider may stay silent before its host is asked about: a network that swallows connections gives no error for a long time. */
 const SILENT_MS = 6_000;
-/** How long a turn that failed for want of a connection counts for the next ones, before their own model is tried anew. */
-const OFFLINE_KNOWN_MS = 60_000;
 
 export interface LocalAwareDeps {
   /** The bot's own driver. */
@@ -39,10 +37,11 @@ export interface LocalAwareDeps {
   endpointOf(model: string): string | undefined;
   /** What was said on the local model since the bot's own last answered, kept over a restart (`meanwhile.ts`). */
   meanwhile(sessionId: string): Meanwhile;
-  link?: LinkDeps;
+  offline: Pick<Offline, "likely" | "none" | "decide" | "hold">;
+  /** What a routine's turns do then: its own choice, else the setting. */
+  routine(id: string): RoutineOffline;
   /** A test's: how long the provider may stay silent. */
   silentMs?: number;
-  now?(): number;
   log?(line: string): void;
 }
 
@@ -58,7 +57,6 @@ class LocalAwareDriver implements SessionDriver {
   readonly #d: LocalAwareDeps;
   #small: SessionDriver | undefined;
   #running: SessionDriver | undefined;
-  #offlineUntil = 0;
   readonly #meanwhile: Meanwhile;
 
   constructor(ctx: BotSessionContext, d: LocalAwareDeps) {
@@ -68,8 +66,6 @@ class LocalAwareDriver implements SessionDriver {
     this.canFold = this.#own.canFold;
     this.#meanwhile = d.meanwhile(ctx.sessionId);
   }
-
-  get #now(): number { return this.#d.now?.() ?? Date.now(); }
 
   #smallDriver(): SessionDriver {
     const ctx = this.#ctx;
@@ -99,8 +95,7 @@ class LocalAwareDriver implements SessionDriver {
     }
     if (local === undefined || model.startsWith("winter-test/")) return this.#run(this.#own, this.#caughtUp(input), ctl);
     const endpoint = this.#d.endpointOf(model);
-    const knownOffline = !onAnyNetwork(this.#d.link?.interfaces?.()) || this.#now < this.#offlineUntil;
-    if (knownOffline && await noConnectionTo(endpoint, this.#d.link)) return this.#answerLocally(local, input, ctl);
+    if (this.#d.offline.likely() && await this.#d.offline.none(endpoint)) return this.#withoutInternet(local, input, ctl);
     if (ctl.signal.aborted) return { reason: "interrupted" };
     return this.#ownTurn(local, endpoint, input, ctl);
   }
@@ -116,7 +111,7 @@ class LocalAwareDriver implements SessionDriver {
     let heard = false;
     const look = (): void => {
       if (answered || heard || looking !== undefined) return;
-      looking = noConnectionTo(endpoint, this.#d.link).then((none) => {
+      looking = this.#d.offline.none(endpoint).then((none) => {
         if (none && !answered && !heard && !ctl.signal.aborted) { left = true; leave(); }
         else looking = undefined;
       });
@@ -140,24 +135,39 @@ class LocalAwareDriver implements SessionDriver {
       await this.#own.interrupt().catch(() => {});
       await own.catch(() => {});
       if (ctl.signal.aborted) return { reason: "interrupted" };
-      return this.#answerLocally(local, input, ctl);
+      return this.#withoutInternet(local, input, ctl);
     }
     if (!answered) await looking;
-    if (first.reason === "failed" && !answered && !heard && !ctl.signal.aborted && (left || await this.#failedForConnection(first, endpoint))) return this.#answerLocally(local, input, ctl);
+    if (first.reason === "failed" && !answered && !heard && !ctl.signal.aborted && (left || await this.#failedForConnection(first, endpoint))) return this.#withoutInternet(local, input, ctl);
     left = false;
     for (const e of held) ctl.record(e);
-    if (first.reason === "end_turn") { this.#offlineUntil = 0; this.#meanwhile.clear(); }
+    if (first.reason === "end_turn") this.#meanwhile.clear();
     return first;
   }
 
   /** A turn that ended failed before any retry was said: the runtime's words for a request that got no answer. */
   async #failedForConnection(end: TurnEnd, endpoint: string | undefined): Promise<boolean> {
     if (!/connect|network|ENOTFOUND|EAI_AGAIN|ECONN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|fetch failed|unable to resolve|timed? ?out/i.test(end.text ?? "")) return false;
-    return noConnectionTo(endpoint, this.#d.link);
+    return this.#d.offline.none(endpoint);
+  }
+
+  #withoutInternet(local: LocalModelPresence, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> | TurnEnd {
+    const session = this.#ctx.sessionId;
+    const endpoint = () => this.#d.endpointOf(this.#ctx.current().model);
+    if (input.from === "routine") {
+      const rule = this.#d.routine(input.routine);
+      if (rule === "local") return this.#answerLocally(local, input, ctl);
+      // Its result, to be written up by the bot: shown as it is instead (`BotService.#showRoutineResult`). A run that lost the connection: as it chose.
+      if (this.#ctx.kind === "bot" || rule === "skip") return { reason: "failed", failure: "error", text: "No internet." };
+      this.#d.offline.hold(session, endpoint);
+      return { reason: "interrupted", held: true };
+    }
+    if (this.#d.offline.decide({ session, endpoint, asks: input.from === "user" }) === "local") return this.#answerLocally(local, input, ctl);
+    ctl.record({ type: "continuity_warning", threadId: session, warning: WAITING_NOTE, text: WAITING_TEXT });
+    return { reason: "interrupted", held: true };
   }
 
   async #answerLocally(local: LocalModelPresence, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
-    this.#offlineUntil = this.#now + OFFLINE_KNOWN_MS;
     this.#d.log?.(`session ${this.#ctx.sessionId}: no connection to its model's provider; the local model answers this turn`);
     ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: LOCAL_MODEL_NOTE, text: localModelNoteText(local.name) });
     const end = await this.#onLocal(input, ctl);

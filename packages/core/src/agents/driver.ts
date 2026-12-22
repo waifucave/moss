@@ -383,12 +383,13 @@ export class AgentDriver implements SessionDriver {
       // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
       if (this.#stopping) return { reason: "stopped" };
       if (ctl.signal.aborted) return { reason: "interrupted" };
-      const end = await session.prompt(prompt);
+      const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
       if (this.#stopping) return { reason: "stopped", text: end.text };
       switch (end.stopReason) {
         case "cancelled":
+          if (end.held === true && !ctl.signal.aborted) return { reason: "interrupted", held: true };
           return ctl.signal.aborted ? { reason: "interrupted", text: end.text } : { reason: "cancelled", text: end.text, ...usageOf(end) };
         case "refusal":
           return { reason: "refusal", text: end.text, ...usageOf(end) };

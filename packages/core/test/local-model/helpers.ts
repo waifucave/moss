@@ -13,6 +13,7 @@ const GIB = 1024 ** 3;
 export const HAS_LOCAL_ENGINE = localEngineSdk() !== undefined;
 
 const cleanups: (() => unknown)[] = [];
+export const cleanUpWith = (fn: () => unknown): void => { cleanups.push(fn); };
 export async function cleanUp(): Promise<void> { for (const c of cleanups.splice(0).reverse()) await c(); }
 export function temp(): string {
   const d = mkdtempSync(join(tmpdir(), "moss-local-"));

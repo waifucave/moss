@@ -13,6 +13,7 @@ import type { BotRecordView, Level, Os, PluginSettingView, RelayView, SettingCho
 import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
+import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
@@ -43,6 +44,9 @@ export interface SettingsSources {
   /** The model MOSS runs itself: its state in words, whether it is on, and the switch. */
   localModel?(): { state: "ready" | "off" | "unavailable"; name?: string; reason?: string };
   setLocalModel?(on: boolean): Promise<void>;
+  /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
+  offline?(): { when: WhenOffline; routines: RoutineOffline };
+  setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
@@ -247,13 +251,34 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
 
   const own = s.localModel?.();
   if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
-    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up or there is no connection. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.`, apps: BOTH, kind: "toggle", value: own.state === "ready", belongs: "computer", rule: "open" }, async (value) => {
+    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.`, apps: BOTH, kind: "toggle", value: own.state === "ready", belongs: "computer", rule: "open" }, async (value) => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
       await s.setLocalModel!(value);
     });
   } else if (own?.reason !== undefined && own.name !== undefined) {
     // This computer can't run it: said, never tried.
-    put({ id: "model.local", section: "models", title: "Local model", help: "A small model that answers when no provider is set up or there is no connection.", apps: BOTH, kind: "state", value: cut(own.reason, 8192), belongs: "computer", rule: "no" });
+    put({ id: "model.local", section: "models", title: "Local model", help: "A small model that answers when no provider is set up or there is no internet.", apps: BOTH, kind: "state", value: cut(own.reason, 8192), belongs: "computer", rule: "no" });
+  }
+
+  const without = s.offline?.();
+  if (without !== undefined && s.setOffline !== undefined) {
+    const here = own?.state === "ready";
+    if (here) {
+      put({ id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [
+        { value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" },
+      ], value: without.when, belongs: "computer", rule: "open" }, async (value) => {
+        const when = WHEN_OFFLINE.find((v) => v === value);
+        if (when === undefined) throw new ContractError("invalid", "Choose ask, always or never.");
+        await s.setOffline!({ whenOffline: when });
+      });
+    }
+    put({ id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [
+      { value: "wait", title: "Wait until the internet is back" }, ...(here ? [{ value: "local", title: "Run on the local model" }] : []), { value: "skip", title: "Skip" },
+    ], value: without.routines === "local" && !here ? "wait" : without.routines, belongs: "computer", rule: "open" }, async (value) => {
+      const routines = ROUTINES_OFFLINE.find((v) => v === value);
+      if (routines === undefined) throw new ContractError("invalid", "Choose wait, local or skip.");
+      await s.setOffline!({ routines });
+    });
   }
 
   // ---- Devices

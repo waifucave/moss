@@ -1061,6 +1061,8 @@ links/testing.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
 local-model/meanwhile.ts | mkdirSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
 local-model/meanwhile.ts | readFileSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
 local-model/meanwhile.ts | rmSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/offline.ts | readFileSync | 1 | one tiny file in MOSS's own run folder, at the start and when the internet goes
+local-model/offline.ts | rmSync | 2 | the same tiny file, removed when the internet is back
 local-model/reading.ts | readdirSync | 1 | the local model's own folder under MOSS's home (sessions-runtime), a few files; never a live folder
 local-model/reading.ts | rmSync | 1 | the local model's own folder under MOSS's home (sessions-runtime), a few files; never a live folder
 local-model/service.ts | mkdirSync | 2 | MOSS's own run folder, made once before the engine starts

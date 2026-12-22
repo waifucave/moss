@@ -33,6 +33,7 @@ import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { botSegment, transcriptsDir } from "../sessions/ids";
 import type { SideThreadRun } from "../bots/service";
+import type { RoutineOffline } from "../local-model/offline";
 import { settingsDir } from "../bots/gate";
 import { readOwnFile } from "../bots/own-file";
 import { parseRoutine, patchRoutine, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
@@ -186,6 +187,15 @@ export interface RoutineEngineOptions {
    *  Absent: they can. While they can't, no key is minted and nothing is registered, and a routine file's webhook
    *  trigger lists with a note (its stored key is left alone). */
   webhooksAvailable?(): boolean;
+  /** What a run does with no internet (`local-model/offline.ts`): what a routine without a choice of its own does, whether its model can't be reached now,
+   *  and a call when it can again. Absent: a run is started whatever. */
+  internet?: {
+    rule(): RoutineOffline;
+    /** Whether the local model can run it. */
+    local(): boolean;
+    none(bot: string, model: string | undefined): Promise<boolean>;
+    whenBack(bot: string, model: string | undefined, fn: () => void): void;
+  };
   warn?: (message: string) => void;
 }
 
@@ -210,6 +220,8 @@ interface EngineState {
   deliveries?: Record<string, number>;
   /** The routines whose webhook key the user has been shown (`routine.webhookKey` shows it once). */
   keysShown?: Record<string, number>;
+  /** The routines whose run waits for the connection, by id, with why it was to run: one run each, however often it was due meanwhile. */
+  waiting?: Record<string, { why: string; extra?: string }>;
   /** Why MOSS paused a routine (a plugin's trigger over `PLUGIN_FIRES_PER_HOUR`), by id, while its file says paused. */
   pausedWhy?: Record<string, string>;
 }
@@ -256,7 +268,7 @@ export class RoutineEngine {
     this.#o = opts;
     const saved = readJson(this.#stateFile()) as Partial<EngineState> | undefined;
     const deliveries = saved?.deliveries !== null && typeof saved?.deliveries === "object" && !Array.isArray(saved.deliveries) ? saved.deliveries : {};
-    this.#state = { fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) } };
+    this.#state = { fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) } };
   }
 
   async start(): Promise<void> {
@@ -264,6 +276,12 @@ export class RoutineEngine {
     this.#started = true;
     mkdirSync(routinesDir(this.#o.home), { recursive: true });
     await this.rescan({ catchUp: true });
+    // What waited for the internet when the engine stopped: run now, or when the connection is back.
+    for (const [id, owed] of Object.entries(this.#state.waiting ?? {})) {
+      const l = this.#loaded.get(id);
+      delete this.#state.waiting![id];
+      if (l?.state === "active") void this.#run(l, owed.why, owed.extra);
+    }
     if (this.#o.watchFiles !== false) {
       try {
         this.#watcher = watch(routinesDir(this.#o.home), { recursive: true }, () => this.#soon());
@@ -328,7 +346,7 @@ export class RoutineEngine {
     if (l.state !== "active") throw new ContractError("refused", `the routine ${id} is ${l.state}`);
     return new Promise((resolve, reject) => {
       void this.#run(l, "the user", undefined, resolve).then((run) => {
-        if (run.outcome === "skipped") reject(new ContractError("refused", run.summary ?? "the run was skipped"));
+        if (run.outcome === "skipped" || run.outcome === "missed") reject(new ContractError("refused", run.summary ?? "the run was skipped"));
       }, reject);
     });
   }
@@ -803,6 +821,42 @@ export class RoutineEngine {
     }
   }
 
+  /** What a routine does with no internet: its own choice, else the setting; the local model only where there is one. */
+  offlineRule(id: string): RoutineOffline {
+    const rule = this.#loaded.get(id)?.routine.offline ?? this.#o.internet?.rule() ?? "wait";
+    return rule === "local" && this.#o.internet?.local() !== true ? "wait" : rule;
+  }
+
+  /** The one run of a routine that waited for the connection, once it is back. */
+  #whenBack(l: Loaded): void {
+    const id = l.routine.id;
+    this.#o.internet?.whenBack(l.bot, l.routine.model, () => {
+      const owed = this.#state.waiting?.[id];
+      const now = this.#loaded.get(id);
+      if (owed === undefined || !this.#started) return;
+      delete this.#state.waiting![id];
+      this.#saveState();
+      if (now?.state === "active") void this.#run(now, `${owed.why}, which waited for the internet`, owed.extra);
+    });
+  }
+
+  /** With no internet: the record of a run that doesn't start now, or undefined when it goes on (there is a connection, or the local model runs it). */
+  async #withoutInternet(l: Loaded, why: string, extra: string | undefined): Promise<RoutineRunView | undefined> {
+    const id = l.routine.id;
+    const waiting = this.#state.waiting?.[id] !== undefined;
+    if (this.#o.internet === undefined || !(await this.#o.internet.none(l.bot, l.routine.model))) return undefined;
+    const rule = this.offlineRule(id);
+    if (rule === "local") return undefined;
+    if (rule === "skip") return this.#record(l, { outcome: "missed", summary: "There was no internet; the routine skips a run then." });
+    if (!waiting) {
+      (this.#state.waiting ??= {})[id] = { why, ...(extra === undefined ? {} : { extra }) };
+      this.#saveState();
+      this.#whenBack(l);
+    }
+    const now = this.#o.clock.now();
+    return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: "No internet: it runs once when the connection is back." };
+  }
+
   async #run(l: Loaded, why: string, extra?: string, onSession?: (id: string) => void): Promise<RoutineRunView> {
     const id = l.routine.id;
     // A fire while its run is going starts nothing: counted on that run (its summary says so when it ends), with no
@@ -816,6 +870,8 @@ export class RoutineEngine {
     this.#running.add(id);
     this.#skippedWhileRunning.delete(id);
     try {
+      const instead = await this.#withoutInternet(l, why, extra);
+      if (instead !== undefined) return instead;
       const run = await this.#o.bots.runSideThread(l.bot, {
         routine: id, name: l.routine.name, text: extra === undefined ? l.routine.body : `${l.routine.body.trimEnd()}\n\n${extra}`,
         computer: this.#o.computer, level: l.level, ...(onSession === undefined ? {} : { onSession }),
@@ -896,6 +952,8 @@ export class RoutineEngine {
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
       ...(l.routine.model === undefined ? {} : { model: l.routine.model }),
       ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
+      ...(l.routine.offline === undefined ? {} : { offline: l.routine.offline }),
+      ...(this.#state.waiting?.[l.routine.id] === undefined ? {} : { waitsForInternet: true as const }),
       ...(last === undefined ? {} : { lastRunAt: last }),
       ...(l.state === "active" && l.nextRunAt !== undefined ? { nextRunAt: l.nextRunAt } : {}),
     };

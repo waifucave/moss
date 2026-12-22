@@ -38,7 +38,7 @@ export const SETTINGS_ACTIONS = {
   "account.signOut": "Sign out here. Sign in again to reconnect",
   "routine.list": "Optional bot. Create with the Routine tool",
   "routine.get": "bot, id",
-  "routine.edit": "bot, id, patch with schedule, name, instructions, paused, model or effort. Restore previous fields with routine.edit",
+  "routine.edit": "bot, id, patch with schedule, name, instructions, paused, model, effort or offline (wait, local, skip or null for the setting). Restore previous fields with routine.edit",
   "plugin.field": "Change a plugin field marked as requiring its own card. id is the plugin ID, field the setting key, value the new value. Undo with the prior value",
   "plugin.list": "List installed plugins including providers",
   "plugin.index.search": "query to find a plugin",

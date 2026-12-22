@@ -23,6 +23,7 @@
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
 import { NO_DEFAULT_MODEL_REASON } from "../../default-model";
+import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -138,8 +139,8 @@ export interface MossCodeDeps {
   /** The model MOSS runs itself (`local-model/`): what answers a session on it, and one whose own provider can't be reached. */
   local?: {
     now(): LocalModelPresence | undefined;
-    /** Whether there is no way to the model's provider now. */
-    noConnection(model: string): Promise<boolean>;
+    /** With no way to the model's provider now: whether the local model answers this message or it waits (`local-model/offline.ts`). */
+    withoutInternet(model: string, o: { session: string; asks: boolean }): Promise<"local" | "wait" | undefined>;
     /** The last messages of the session, for a runtime of the local model that just started. */
     earlier(sessionId: string): string | undefined;
     meanwhile(sessionId: string): Meanwhile;
@@ -398,13 +399,20 @@ export class MossCodeBackend implements AgentBackend {
       this.#deps.log?.(`moss-code ${id}: started again ${why}`);
     };
     const remember = (key: string, redo: () => Promise<void>) => { applied.set(key, redo); };
-    const prompt = async (input: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
+    const prompt = async (input: Parameters<AcpAgentSession["prompt"]>[0] & { byUser?: boolean }): ReturnType<AcpAgentSession["prompt"]> => {
       const now = currentSignature();
       const state = current.state();
       // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
       const idle = state !== "prompting" && state !== "cancelling" && state !== "stopped";
       let away = false;
-      if (idle && own !== undefined && !isLocal()) away = own.now() !== undefined && await own.noConnection(model ?? this.#deps.defaultModel());
+      if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
+        const without = await own.withoutInternet(model ?? this.#deps.defaultModel(), { session: spec.sessionId, asks: input.byUser === true });
+        if (without === "wait") {
+          for (const fn of listeners) fn({ type: "notice", warning: WAITING_NOTE, text: WAITING_TEXT });
+          return { stopReason: "cancelled", text: "", held: true };
+        }
+        away = without === "local";
+      }
       const to = own !== undefined && (away || isLocal()) ? "local" : "own";
       if (idle && (to !== on || (to === "local" && full))) await restart(to, to === "own" ? "on its own model" : full ? "on the local model, its small context being full" : "on the local model");
       else if (idle && now !== signature) await restart(on, "for changed read rules or tool type");

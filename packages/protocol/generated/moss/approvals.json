@@ -124,7 +124,8 @@
                     "account-delete",
                     "session-delete",
                     "bot-delete",
-                    "home-erase"
+                    "home-erase",
+                    "local-model"
                   ]
                 },
                 "issuedAt": {
@@ -237,7 +238,8 @@
                     "account-delete",
                     "session-delete",
                     "bot-delete",
-                    "home-erase"
+                    "home-erase",
+                    "local-model"
                   ]
                 },
                 "binds": {
@@ -600,7 +602,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "issuedAt": {
@@ -713,7 +716,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "binds": {
@@ -1091,7 +1095,8 @@
                     "account-delete",
                     "session-delete",
                     "bot-delete",
-                    "home-erase"
+                    "home-erase",
+                    "local-model"
                   ]
                 },
                 "issuedAt": {
@@ -1508,7 +1513,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "issuedAt": {
@@ -1620,7 +1626,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "binds": {
@@ -1970,7 +1977,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "issuedAt": {

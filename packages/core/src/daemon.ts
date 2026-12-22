@@ -35,7 +35,8 @@ import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
 import { isLocalModel, localModel } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
-import { noConnectionTo } from "./local-model/link";
+import { noInternetCard } from "./local-model/card";
+import { Offline } from "./local-model/offline";
 import { keptMeanwhile } from "./local-model/meanwhile";
 import { LocalModelService } from "./local-model/service";
 import { smallSession } from "./local-model/small-session";
@@ -206,7 +207,7 @@ import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
 import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "./sync/plugins";
 import type { ComputerNode } from "./computers/node";
-import type { BotSide } from "./bots/wiring";
+import type { BotSide, BotSideOptions } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
 import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
@@ -242,7 +243,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
+import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -3863,6 +3864,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const p = providerOfTag(model);
     return p === undefined ? undefined : providerBaseUrlFor(settings, p) ?? catalogApiEndpointRawFor(p);
   };
+  // No internet: one owner of what waits, what was answered and the one card (`local-model/offline.ts`). The bots' side and the broker come with the parts.
+  let offlineParts: { side(): BotSide | undefined; broker?: MossApprovalBroker } | undefined;
+  const offline = new Offline({
+    home: mossHome,
+    setting: () => whenOfflineFrom(settings),
+    canAnswer: () => localModel() !== undefined,
+    ask: (session, answered) => offlineParts?.broker?.raiseHeld(noInternetCard(session, offlineParts.side()?.host.get(session)?.bot, localModel()?.name), (d) => answered(d.by === "card" ? d.allowed : undefined)),
+    withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
+    resume: () => offlineParts?.side()?.host.resume(),
+    stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
+    log: (line) => console.error(`[local-model] ${line}`),
+  });
+  void offline.start(endpointOfModel(setup.defaultModel() ?? ""));
+  const routineEndpoint = (bot: string, model: string | undefined): string | undefined => endpointOfModel(model ?? offlineParts?.side()?.bots.effective(bot).model ?? "");
+  const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
+    rule: () => routinesOfflineFrom(settings),
+    local: () => localModel() !== undefined,
+    none: (bot, model) => offline.none(routineEndpoint(bot, model)),
+    whenBack: (bot, model, fn) => offline.whenBack(routineEndpoint(bot, model), fn),
+  };
   // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
   // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself. A
   // default whose provider is signed out stays the person's to put right: no other model answers for it unseen.
@@ -4095,6 +4116,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     toolType: (bot) => toolTypeFrom(settings, bot),
     localModel: () => localModels.state(),
     setLocalModel: async (on) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, enabled: on } })); await followLocalModel(); },
+    offline: () => ({ when: whenOfflineFrom(settings), routines: routinesOfflineFrom(settings) }),
+    setOffline: async (patch) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, ...patch } })); await offline.look(); },
     setToolType: async (value, bot) => writeSettings((s) => ({
       ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
     })),
@@ -5556,6 +5579,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
+        offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
@@ -6180,6 +6204,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,
+          offline,
+          routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           log: (line) => console.error(`[local-model] ${line}`),
         });
@@ -6565,11 +6591,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
+        offline: { mayStart: (id) => offline.mayStart(id), routines: internetForRoutines },
         // Lane K's agents on the embedded runtime, over the bot side's host.
         agents: p.agents === false ? false : {
           socketPath: dirs.socketPath, spawn: (options) => embeddedSessions.spawn(options), doors: agentDoors,
           defaultModel: p.agents?.defaultModel ?? turnModel,
-          local: { now: localModel, noConnection: (model) => noConnectionTo(endpointOfModel(model)), meanwhile: (id) => keptMeanwhile(mossHome, id) },
+          local: {
+            now: localModel, meanwhile: (id) => keptMeanwhile(mossHome, id),
+            withoutInternet: async (model, o) => (await offline.none(endpointOfModel(model)) ? offline.decide({ ...o, endpoint: () => endpointOfModel(model) }) : undefined),
+          },
           ...(p.agents?.defaultModel === undefined ? { defaultEffort: () => setup.state().default?.effort } : {}),
           // The same provider fill as the bots': an agent's turn gets its provider and credential as a bot's does.
           fillProvider: p.agents?.fillProvider ?? ((model, options) => partsProviderFill(model, options)),

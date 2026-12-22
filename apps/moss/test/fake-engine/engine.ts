@@ -17,7 +17,7 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 import { FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
@@ -129,7 +129,7 @@ export interface FakeEngine {
   /** A card the engine raises now: pending, routed, and told to every connection that follows the approvals. */
   raise(card: Card): void;
   /** Makes the waiting cards the set a render scene names (the default two; with Cobalt's third; Juniper's with one long card): cards no longer in it are resolved, new ones raised. */
-  setCardSet(set: "default" | "three" | "long"): void;
+  setCardSet(set: "default" | "three" | "long" | "offline"): void;
   /** Runs before the next `card.list` is answered (a card raised between a connection's subscribe and its list). */
   beforeCardList(fn: () => void): void;
   /** Asks every app connection a request of the engine's own (`app.ping`, `app.quit`). */
@@ -865,7 +865,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
+      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

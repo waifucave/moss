@@ -40,6 +40,7 @@ fn the_protocols_fixtures_decode() {
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
     let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
+    let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
     assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
     assert_eq!(

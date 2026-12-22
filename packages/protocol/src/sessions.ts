@@ -264,6 +264,11 @@ export const RoutineView = z.object({
   /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
   model: utf16(256).optional(),
   effort: utf16(128).optional(),
+  /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
+   *  setting's (`model.routinesOffline`). */
+  offline: z.enum(["wait", "local", "skip"]).optional(),
+  /** A run of it waits for the connection now. */
+  waitsForInternet: z.literal(true).optional(),
   lastRunAt: Timestamp.optional(),
   nextRunAt: Timestamp.optional(),
 });
@@ -854,6 +859,8 @@ export const SESSIONS_METHODS = {
         model: utf16(256, 1).nullable().optional(),
         /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
         effort: utf16(128, 1).nullable().optional(),
+        /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
+        offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
       }).strict(),
     }),
     result: z.object({ routine: RoutineView }),

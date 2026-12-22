@@ -96,6 +96,9 @@ export const ChangeSubject = z.enum([
    *  (`account.delete`), a session or a bot's conversation (`session.delete`), a bot (`bot.delete`), and everything MOSS
    *  keeps on this computer (`home.erase`). */
   "account-delete", "session-delete", "bot-delete", "home-erase",
+  /** No internet: whether the model on this computer answers until the connection is back (Allow), or the messages wait for it (Wait). One card for
+   *  every chat on the computer, in the chat that asked. */
+  "local-model",
 ]);
 export type ChangeSubject = z.infer<typeof ChangeSubject>;
 

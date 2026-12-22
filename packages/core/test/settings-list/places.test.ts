@@ -21,7 +21,7 @@ const full: SettingsSources = {
   toolType: () => "normal", setToolType: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   defaultModel: () => "anthropic/claude-x",
-  localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {},
+  localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
   self: () => ({ name: "Studio", device: "a".repeat(32), os: "windows", level: "ask" }),
   mainName: () => "Studio",

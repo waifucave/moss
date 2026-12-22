@@ -3,7 +3,7 @@ name: local-model
 # The model MOSS runs itself, for real, on each system MOSS ships for: the agent runtime at the ref in `.github/local-model-runtime-ref` (its
 # engine isn't in a release yet) packed as its release packs it and laid over the installed one, the pinned engine and model staged as a build
 # stages them (scripts/local-model.ts), then scripts/ci/local-model-e2e.ts: a fresh home with nothing set up, messages sent as an app sends
-# them. On Linux once more with no network at all and a provider the person has set up: the local model answers and says so.
+# them. On Linux then scripts/ci/no-internet-e2e.ts: a provider the person has set up, on a network that goes away and comes back.
 #
 # Publishes nothing and pushes nothing. No model or engine goes into an artifact or a cache of this repository's.
 on:
@@ -14,6 +14,9 @@ on:
       - ".github/local-model-runtime-ref"
       - "scripts/local-model.ts"
       - "scripts/ci/local-model-e2e.ts"
+      - "scripts/ci/local-model-harness.ts"
+      - "scripts/ci/no-internet-e2e.ts"
+      - "scripts/ci/pretend-provider.ts"
       - "packages/core/src/local-model/**"
       - "packages/core/test/local-model/**"
   workflow_dispatch: {}
@@ -124,9 +127,22 @@ jobs:
           rm -rf "$RUNNER_TEMP/downloads"
       - name: Nothing set up
         run: bun scripts/ci/local-model-e2e.ts "$RESOURCES"
-      - name: No network at all, with a provider the person has (Linux)
+      # MOSS in a network of its own: one link (TEST-NET addresses, which nothing else has) to a pretend provider outside it. The script takes the
+      # link down and brings it up; with it down there is no network at all.
+      - name: No internet, with a provider the person has (Linux)
         if: runner.os == 'Linux'
-        run: sudo --preserve-env=GITHUB_ACTIONS,RESOURCES HOME="$HOME" unshare --net sh -c 'ip link set lo up && exec setpriv --reuid='"$(id -u)"' --regid='"$(id -g)"' --clear-groups '"$(command -v bun)"' scripts/ci/local-model-e2e.ts "$RESOURCES" --provider'
+        run: |
+          sudo ip netns add moss
+          sudo ip link add moss0 type veth peer name moss1
+          sudo ip link set moss1 netns moss
+          sudo ip addr add 203.0.113.1/24 dev moss0
+          sudo ip link set moss0 up
+          sudo ip netns exec moss ip link set lo up
+          sudo ip netns exec moss ip addr add 203.0.113.2/24 dev moss1
+          bun scripts/ci/pretend-provider.ts 203.0.113.1 8080 &
+          sudo --preserve-env=GITHUB_ACTIONS,RESOURCES HOME="$HOME" ip netns exec moss setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
+            env MOSS_E2E_PROVIDER=http://203.0.113.1:8080 MOSS_E2E_LINK=moss1 "$(command -v bun)" scripts/ci/no-internet-e2e.ts "$RESOURCES"
+          kill %1
       - name: What it adds to an installer
         run: |
           cd "$RESOURCES"

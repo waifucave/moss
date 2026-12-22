@@ -294,11 +294,15 @@ export interface RoutineRow {
   /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
   model?: string;
   effort?: string;
+  /** What a run does with no internet; absent: as Settings says. */
+  offline?: "wait" | "local" | "skip";
+  /** A run of it waits for the internet now. */
+  waitsForInternet?: true;
   nextRunAt?: number;
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
- *  a string sets it, null takes it out (the bot's own model runs it then). */
+ *  a string sets it, null takes it out (the bot's own model runs it then); `offline: null`: as Settings says. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
@@ -306,6 +310,7 @@ export interface RoutineEdit {
   paused?: boolean;
   model?: string | null;
   effort?: string | null;
+  offline?: "wait" | "local" | "skip" | null;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */

@@ -3,6 +3,7 @@
 // plugins with tools, and Settings' data. Made-up data for the tests and the renders only; nothing here is a real
 // person's, and the real engine never sees it.
 import { createHash } from "node:crypto";
+import { noInternetCard } from "../../../../packages/core/src/local-model/card";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
 
 export interface FixtureBot {
@@ -76,6 +77,12 @@ export const MEMORY: Readonly<Record<string, Readonly<Record<string, string>>>> 
 
 export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
+}
+
+/** The one card with no internet, as the engine makes it, in Juniper's conversation. */
+export function noInternetCardAt(now: number): Card {
+  const { kind, change, fields, options } = noInternetCard("bot:juniper", "juniper", "LFM3-VL 2B");
+  return sealedCard({ id: "card_no_internet", kind, ...(change === undefined ? {} : { change, subject: change }), computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now, expiresAt: null, fields, options: options! });
 }
 
 /** `third`: one more card waiting (Cobalt's), for the strip scene with three cards. */

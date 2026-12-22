@@ -373,6 +373,27 @@ describe("settings.set on this environment", () => {
     expect(await entry()).toBeUndefined();
   });
 
+  test("no internet: two choices in Models, changed like any other; without the local model only the routines' one, without it", async () => {
+    const w = world();
+    const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
+    w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
+    w.sources.setLocalModel = async () => {};
+    w.sources.offline = () => chosen;
+    w.sources.setOffline = async (p) => { if (p.whenOffline) chosen.when = p.whenOffline; if (p.routines) chosen.routines = p.routines; };
+    const entry = async (id: string) => { await w.list.refresh(); return (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === id); };
+    const values = (e: Awaited<ReturnType<typeof entry>>) => (e as { choices?: { value: string }[] }).choices!.map((c) => c.value);
+    expect(await entry("model.offline")).toMatchObject({ section: "models", kind: "choice", value: "ask", change: "yes" });
+    expect(values(await entry("model.offline"))).toEqual(["ask", "always", "never"]);
+    expect(values(await entry("model.routinesOffline"))).toEqual(["wait", "local", "skip"]);
+    await w.list.set(phone, { computer: "Studio", id: "model.offline", value: "never" });
+    await w.list.set(phone, { computer: "Studio", id: "model.routinesOffline", value: "local" });
+    expect([(await entry("model.offline"))!.value, (await entry("model.routinesOffline"))!.value]).toEqual(["never", "local"]);
+    await expect(w.list.set(phone, { computer: "Studio", id: "model.offline", value: "sometimes" })).rejects.toThrow();
+    w.sources.localModel = () => ({ state: "off", name: "Small", model: "local/small" });
+    expect(await entry("model.offline")).toBeUndefined();
+    expect([values(await entry("model.routinesOffline")), (await entry("model.routinesOffline"))!.value]).toEqual([["wait", "skip"], "wait"]);
+  });
+
   test("phone and desktop share independent choices for two bots and coding sessions", async () => {
     const w = world();
     const settings = Settings.parse({ schemaVersion: 3 });

@@ -12,6 +12,7 @@ import { removeSessionFiles } from "../../src/deletion/session-files";
 import { isLocalModel, localAddress, localModel, setLocalModel, type LocalModelPresence } from "../../src/local-model/address";
 import { LOCAL_MODEL_NOTE, withLocalModel, type LocalAwareDeps } from "../../src/local-model/bot-driver";
 import { noConnectionTo, onAnyNetwork, remoteHost } from "../../src/local-model/link";
+import { Offline } from "../../src/local-model/offline";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
 import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
 import { readingDir, readingPaths } from "../../src/local-model/reading";
@@ -23,7 +24,7 @@ import { isLocalServerProvider } from "../../src/runtime-sdk/model-plugins/local
 import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { runtimeModelId } from "../../src/runtime-sdk/model-tag";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, fakeLocalModel, HAS_LOCAL_ENGINE, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, HAS_LOCAL_ENGINE, temp } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -62,6 +63,12 @@ describe("whether there is a connection", () => {
     expect(await noConnectionTo("https://api.example.com/v1", { interfaces: wifi, reach: async () => true })).toBe(false);
     expect(await noConnectionTo("https://api.example.com/v1", { interfaces: alone, reach: async () => true })).toBe(true);
   });
+  test("a provider that is down is not 'no internet': another host answers, or its own refuses", async () => {
+    const asked: string[] = [];
+    const reach = async (host: string) => { asked.push(host); return host !== "api.example.com"; };
+    expect(await noConnectionTo("https://api.example.com/v1", { interfaces: wifi, reach, env: {} })).toBe(false);
+    expect(asked).toEqual(["api.example.com", "handshake.waifucave.com"]);
+  });
   test("where the requests go through a proxy, the proxy is what is asked", async () => {
     const asked: string[] = [];
     const reach = async (host: string, port: number) => { asked.push(`${host}:${port}`); return true; };
@@ -81,8 +88,14 @@ function own(turn: (input: TurnInput, ctl: TurnControl, stopped: Promise<void>) 
   };
 }
 
-function aware(d: { own: SessionDriver; home: string; ctx: BotSessionContext; reach?: () => boolean; interfaces?: () => never; local?: boolean; now?: () => number; endpoint?: string; silentMs?: number }) {
+function aware(d: { own: SessionDriver; home: string; ctx: BotSessionContext; reach?: () => boolean; interfaces?: () => never; local?: boolean; endpoint?: string; silentMs?: number }) {
   const small: { input: string; model: string; effort?: string }[] = [];
+  // The person chose "Always use the local model": what asks and what waits is in `offline.test.ts`.
+  const offline = new Offline({
+    home: d.home, setting: () => "always", canAnswer: () => true, ask: () => undefined, withdraw: () => {}, resume: () => {}, stillWaits: () => true,
+    link: { interfaces: d.interfaces ?? wifi, reach: async () => d.reach?.() ?? true, env: {} },
+  });
+  cleanUpWith(() => offline.close());
   const deps: LocalAwareDeps = {
     own: () => d.own,
     small: (ctx) => ({
@@ -97,9 +110,8 @@ function aware(d: { own: SessionDriver; home: string; ctx: BotSessionContext; re
     local: () => (d.local === false ? undefined : LOCAL),
     endpointOf: () => d.endpoint ?? "https://api.example.com/v1",
     meanwhile: (id) => keptMeanwhile(d.home, id),
-    link: { interfaces: d.interfaces ?? wifi, reach: async () => d.reach?.() ?? true, env: {} },
+    offline, routine: () => "wait",
     ...(d.silentMs === undefined ? {} : { silentMs: d.silentMs }),
-    ...(d.now === undefined ? {} : { now: d.now }),
   };
   return { driver: withLocalModel(deps)(d.ctx), small };
 }
@@ -134,7 +146,7 @@ describe("who answers a bot's turn", () => {
     const ctl = control();
     expect((await driver.turn(user("what's a leek?"), ctl)).text).toBe("from the local model");
     expect(small).toEqual([{ input: "what's a leek?", model: "local/small" }]);
-    expect(notes(ctl).map((n) => n.text)).toEqual(["No connection: answered by Small on this computer. Your own model is back when the connection is."]);
+    expect(notes(ctl).map((n) => n.text)).toEqual(["No internet: answered by Small on this environment. Your own model is back when the connection is."]);
     // The bot's own choice is as it was.
     expect(ctx.current()).toMatchObject({ model: "anthropic/claude", effort: "high" });
     up = true;
