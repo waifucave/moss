@@ -6,7 +6,6 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSocket } from "node:dgram";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { verifyAccountToken } from "@waifucave/moss-service-shared/account-token";
 import { startSignInStub } from "@waifucave/moss-test-harness/signin-stub";
@@ -28,6 +27,7 @@ import { HANDSHAKE_AUDIENCE, HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { harnessReady, startHandshake, type HandshakeHarness } from "../../../../../services/handshake/test/node/harness";
 import { MemoryRendezvous } from "../pairing";
+import { freePort } from "./free-port";
 
 setDefaultTimeout(120_000);
 
@@ -94,14 +94,6 @@ const until = async <T>(what: string, f: () => Promise<T | undefined> | T | unde
 };
 
 /** A UDP port free now on loopback, so an engine started again on the same home comes back where its peer last reached it. */
-async function freePort(): Promise<number> {
-  const sock = createSocket("udp4");
-  await new Promise<void>((r) => sock.bind(0, "127.0.0.1", () => r()));
-  const port = sock.address().port;
-  await new Promise<void>((r) => sock.close(() => r()));
-  return port;
-}
-
 /** An engine's contract secrets (its device key among them) kept in memory, as a test daemon's are, but across a restart:
  *  the same store is handed to the engine started again on that home, so it comes back as the same paired device. */
 function keptSecrets(home: string): MossSecretStore {
