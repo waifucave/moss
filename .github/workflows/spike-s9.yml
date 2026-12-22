@@ -1,70 +1,55 @@
 name: Clover S9 layers
 on:
+  push:
+    branches: [main, lane/e-m0, lane/e-m1]
+    # The spike's own sources, and the one file its run reads outside them: apps/desktop/package.json (run.mjs fails when the app's Electron pin differs from
+    # the spike's: that guards the Electron the release ships, so it stays). Not the lockfiles or the desktop's other manifests (parked 2026-11-24): the spike
+    # installs from its own npm lockfile and reads no other file.
+    paths: ['spikes/s9-layers/**', '.github/workflows/spike-s9.yml', 'apps/desktop/package.json']
   workflow_dispatch:
 permissions:
   contents: read
-  packages: read
 jobs:
-  first-files:
+  layers:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/e-m0' || github.ref == 'refs/heads/lane/e-m1'
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: spikes/s9-layers/prototype
+        shell: bash
+    env:
+      CLOVER_S9_CI: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node 24)
+      - name: Install isolated spike dependencies (no root workspace)
+        run: npm ci --ignore-scripts --workspaces=false
+      - name: Download pinned Electron binary (CI only)
+        run: node node_modules/electron/install.js
+      - name: Configure Chromium sandbox helper on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          sudo apt-get install -y xdotool
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      - name: Typecheck and non-launching unit tests
+        run: npm run typecheck && npm test
+      - name: Run all four checks on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run all
+      - name: Run all four checks on macOS and Windows
+        if: runner.os != 'Linux'
+        run: npm run all
+      - name: Upload measurements even on failure
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 (Node 24)
         with:
-          bun-version-file: .bun-version
-      - if: runner.os == 'Linux'
-        run: |
-          bash scripts/ci/apt-retry.sh update -qq
-          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends xvfb xauth
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - shell: bash
-        run: |
-          cat > "$RUNNER_TEMP/main.cjs" <<'J'
-          const { app, BrowserWindow, protocol, session } = require("electron");
-          const http = require("node:http");
-          protocol.registerSchemesAsPrivileged([{ scheme: "layer", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-          app.whenReady().then(async () => {
-            const page = '<!doctype html><link rel="stylesheet" href="/a.css"><script src="/a.js"></script><script type="module" src="/b.js"></script><body>x';
-            const server = http.createServer((q, r) => {
-              if (q.url.endsWith(".css")) { r.setHeader("content-type", "text/css"); return r.end("body{}"); }
-              if (q.url.endsWith(".js")) { r.setHeader("content-type", "text/javascript"); return r.end(""); }
-              r.setHeader("content-type", "text/html"); r.end(page);
-            });
-            await new Promise((k) => server.listen(0, "127.0.0.1", k));
-            const at = `http://127.0.0.1:${server.address().port}`;
-            protocol.handle("layer", () => new Response("<!doctype html><body>", { headers: { "content-type": "text/html" } }));
-            const seen = {};
-            session.defaultSession.webRequest.onBeforeRequest((d, cb) => {
-              if (d.url.startsWith(at) && d.resourceType !== "subFrame") {
-                const f = d.frame;
-                const s = f === undefined || f === null ? "no frame" : f.detached ? "detached" : f.url === "" ? "empty address" : f.url.startsWith(at) ? "the page" : f.url;
-                const p = f === undefined || f === null || f.detached ? "" : ` parent=${f.parent ? f.parent.url : f.parent}`;
-                const k = `${d.resourceType}: ${s}${p}; initiator ${d.initiatorOrigin === at ? "the page's" : d.initiatorOrigin}`;
-                seen[k] = (seen[k] ?? 0) + 1;
-              }
-              cb({});
-            });
-            const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-            await win.loadURL("layer://one/");
-            for (let round = 0; round < 1500; round++) {
-              // A main process that is busy now and then, as the app's is while an editor opens.
-              if (round % 3 === 0) setTimeout(() => { const e = Date.now() + (round % 40); while (Date.now() < e) {} }, round % 7);
-              await win.webContents.executeJavaScript(`new Promise((k) => { document.querySelector("iframe")?.remove(); const f = document.createElement("iframe"); f.onload = () => k(1); f.src = ${JSON.stringify(at)} + "/?r=${round}"; document.body.append(f); setTimeout(k, 5000); })`);
-            }
-            console.log(`electron ${process.versions.electron} ${process.platform}`);
-            for (const [k, n] of Object.entries(seen).sort()) console.log(`SEEN ${n} ${k}`);
-            app.exit(0);
-          });
-          J
-          D="$(cd apps/desktop && node -p "require('node:fs').realpathSync(require('node:path').dirname(require.resolve('electron/package.json')))")"
-          node "$D/install.js"
-          E="$(cd apps/desktop && node -p "require('electron')")"
-          ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}"$E" "$RUNNER_TEMP/main.cjs"
+          name: clover-s9-${{ matrix.os }}
+          path: spikes/s9-layers/prototype/results/
+          retention-days: 14
+          if-no-files-found: error
