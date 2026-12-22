@@ -1089,10 +1089,10 @@ index 810334f..a1e2a47 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..c14f714
+index 0000000..9a966cb
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1085 @@
+@@ -0,0 +1,1086 @@
 +//! MOSS: Motion in the Quiet style (vendor/craft/README.md). The composition rests on the panel's own page; a bar of
 +//! tools and one soft card with the layers in time are under it, a bubble is by the layer that is selected, and the
 +//! media, the options and each of the editor's panels show as a card when asked for. Only in MOSS's panel
@@ -1266,6 +1266,7 @@ index 0000000..c14f714
 +}
 +
 +pub(crate) fn frame(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
++    parts::ink_caret(ui);
 +    let ctx = ui.ctx().clone();
 +    let t = app.tokens;
 +    asked(app, ui);

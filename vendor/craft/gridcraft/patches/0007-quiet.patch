@@ -663,10 +663,10 @@ index 50cd7fc..027ecf2 100644
          egui::Area::new(Id::unique("quick_analysis_button")).fixed_pos(button.min).order(Order::Foreground).show(&ctx, |ui| {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..d23857f
+index 0000000..cd4f020
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,934 @@
+@@ -0,0 +1,935 @@
 +//! MOSS: Sheets in the Quiet style (vendor/craft/README.md). The cells fill the panel under the formula; one bar of
 +//! tools, a bubble under what is selected, and the sheets, the options, the exports and each of the ribbon's tabs as
 +//! a card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -753,6 +753,7 @@ index 0000000..d23857f
 +
 +/// Everything under the panel's own header: the sheet and what rests on it.
 +pub(crate) fn frame(app: &mut SheetApp, ui: &mut Ui) {
++    parts::ink_caret(ui);
 +    let p = parts::palette();
 +    let t = Tokens::get(ui.ctx());
 +    let places = Places::new(ui.max_rect());

@@ -364,10 +364,10 @@ index 68344fe..4ddde17 100644
              let _ = app.run(id, json!({"value": false}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..33847f1
+index 0000000..0cef0ee
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,877 @@
+@@ -0,0 +1,878 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -511,6 +511,7 @@ index 0000000..33847f1
 +/// The window without the editor's own frame around it. `stale` says another window's document took this one's place
 +/// while it drew.
 +pub(crate) fn body(app: &mut WordApp, ui: &mut Ui, cx: &mut BodyCx<'_>, stale: &dyn Fn(&WordApp) -> bool) {
++    parts::ink_caret(ui);
 +    let p = parts::palette();
 +    let full = ui.available_rect_before_wrap();
 +    let places = Places::new(full);

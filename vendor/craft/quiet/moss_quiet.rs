@@ -419,6 +419,18 @@ pub fn lay_bar(places: &Places, keep: &[u8]) -> (Rect, Vec<Option<Rect>>) {
 /// A divider's place in [`lay_bar`]'s list.
 pub const GAP_ITEM: u8 = u8::MAX;
 
+/// The caret of a field is written in ink; the toolkit's own is blue.
+pub fn ink_caret(ui: &mut Ui) {
+    let ink = palette().text;
+    if ui.visuals().text_cursor.stroke.color != ink {
+        ui.visuals_mut().text_cursor.stroke.color = ink;
+    }
+    let ctx = ui.ctx().clone();
+    if ctx.global_style().visuals.text_cursor.stroke.color != ink {
+        ctx.global_style_mut(|s| s.visuals.text_cursor.stroke.color = ink);
+    }
+}
+
 /// Pages, cells and slides stay light in the dark: what rests on them casts the shadow it has on light.
 pub fn on_paper() {
     PAPER.set(true);

@@ -439,10 +439,10 @@ index 6d7e0d2..9e71ec5 100644
                  img,
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..226ade7
+index 0000000..6a63e6b
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,795 @@
+@@ -0,0 +1,796 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -523,6 +523,7 @@ index 0000000..226ade7
 +
 +/// Everything under the panel's own header: the slide and what rests on it.
 +pub(crate) fn frame(app: &mut SlideApp, ui: &mut Ui) {
++    parts::ink_caret(ui);
 +    let t = Tokens::get(ui.ctx());
 +    let all = ui.max_rect();
 +    let places = Places::new(all);

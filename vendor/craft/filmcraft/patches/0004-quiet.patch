@@ -967,10 +967,10 @@ index 4be3455..5dbb6a1 100644
                  apply = true;
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..7219569
+index 0000000..adda401
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,899 @@
+@@ -0,0 +1,900 @@
 +//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
 +//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
 +//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -1095,6 +1095,7 @@ index 0000000..7219569
 +}
 +
 +pub(crate) fn frame(app: &mut FilmcraftApp, ui: &mut Ui, full: Rect) {
++    parts::ink_caret(ui);
 +    let ctx = ui.ctx().clone();
 +    let p = parts::palette();
 +    if WORN.replace(Some(p)) != Some(p) {
