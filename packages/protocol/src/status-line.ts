@@ -179,7 +179,12 @@ export function stepOfTitle(title: string): string | undefined {
   return clip(line);
 }
 
-const clip = (line: string): string => (line.length <= STEP_MAX ? line : `${line.slice(0, STEP_MAX - 1).trimEnd()}\u2026`);
+/** Cut after the last whole word that fits (never "…"). */
+function clip(line: string): string {
+  if (line.length <= STEP_MAX) return line;
+  const at = line.lastIndexOf(" ", STEP_MAX);
+  return line.slice(0, at > STEP_MAX / 2 ? at : STEP_MAX).replace(/[\ud800-\udbff]$/, "").trimEnd();
+}
 
 /** A running tool as a step: its words, with the one detail its call may give (`safeDetail`). */
 export function stepOfTool(tool: string, argsJson?: string, title?: string): string {

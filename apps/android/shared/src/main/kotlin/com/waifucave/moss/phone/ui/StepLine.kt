@@ -4,13 +4,11 @@ import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.ui.openui.LocalCardAccent
 import com.waifucave.moss.phone.ui.openui.accentText
@@ -104,7 +102,7 @@ internal fun StepBubble(step: String, accent: String?, afterUser: Boolean = fals
     })
 }
 
-/** The bubble with the letters there are: one line, as wide as they are up to a bubble's widest, then cut. */
+/** The bubble with the letters there are: one line, as wide as they are up to a bubble's widest, where it fades. */
 @Composable
 internal fun StepWords(shown: String, accent: String?, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
@@ -113,7 +111,7 @@ internal fun StepWords(shown: String, accent: String?, modifier: Modifier = Modi
         BoxWithConstraints(modifier) {
             Row(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).background(c.botBubble, RoundedCornerShape(20.dp))
                 .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-                Text(shown, Modifier.weight(1f, fill = false), style = MossType.body, color = c.secondary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                FadingText(shown, MossType.body, c.secondary, Modifier.weight(1f, fill = false), maxLines = 1, softWrap = false)
                 Box(Modifier.padding(start = 2.dp).size(2.dp, 17.dp).background(cursor, RoundedCornerShape(1.dp)))
             }
         }

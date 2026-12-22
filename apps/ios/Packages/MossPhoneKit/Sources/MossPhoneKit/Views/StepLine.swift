@@ -80,7 +80,7 @@ struct StepBubble: View {
     }
 }
 
-/// The bubble with the letters there are: one line, as wide as they are up to a bubble's widest, then cut.
+/// The bubble with the letters there are: one line, as wide as they are up to a bubble's widest, where it fades.
 struct StepWords: View {
     let shown: String
     let accent: String?
@@ -88,7 +88,7 @@ struct StepWords: View {
     var body: some View {
         HStack(spacing: 2) {
             // An empty text has no height: the line keeps its own while nothing is written.
-            Text(shown.isEmpty ? "\u{200B}" : shown).font(.body).foregroundStyle(Theme.subtle).lineLimit(1).truncationMode(.tail)
+            Text(shown.isEmpty ? "\u{200B}" : shown).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
             Capsule().fill(ChoiceStyle.rim(accent)).frame(width: 2, height: cursor)
         }
         .modifier(ReplyBubble(style: .bubbles, wide: false))

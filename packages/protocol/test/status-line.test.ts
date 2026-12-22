@@ -23,11 +23,11 @@ describe("a tool as a step", () => {
   ];
   for (const [tool, args, words] of rows) test(`${tool} ${JSON.stringify(args)}: ${words}`, () => expect(stepOfTool(tool, JSON.stringify(args))).toBe(words));
 
-  test("a plugin tool's title stands for its name; a long step is cut", () => {
+  test("a plugin tool's title stands for its name; a long step is cut after a whole word", () => {
     expect(stepOfTool("mcp__lamp__SetHue", "{}", "Lamp colour")).toBe("Using Lamp colour");
     const long = stepOfTool("Read", JSON.stringify({ file_path: `/a/${"long name ".repeat(9)}.txt` }));
     expect(long.length).toBeLessThanOrEqual(STEP_MAX);
-    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe("Reading long name long name long name long name long name");
   });
 
   test("an agent's name is the list's or none", () => {

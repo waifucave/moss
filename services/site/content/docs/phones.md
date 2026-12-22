@@ -7,7 +7,7 @@ description: Choose MOSS or MOSS Code on iPhone and Android, pair with your envi
 
 ## Which app to open
 
-- **MOSS** is for your bots. Choose **New bot** or open an existing conversation to send a message or check a routine.
+- **MOSS** is for your bots. Choose **New bot**, say what it should do, or open an existing conversation to send a message or check a routine. A bot's settings, on **Instructions**, hold what it should do.
 - **MOSS Code** is for coding sessions. Start a session in a folder on your environment or pick up an existing one.
 
 Both apps run on iPhone and Android and share the same connection and pairing code. Your own environments do the work. Keep the environment you want to use awake, online and running MOSS. If all your environments are asleep, the phone cannot run a chat on its own.
