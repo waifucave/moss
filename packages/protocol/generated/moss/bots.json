@@ -254,7 +254,7 @@
       }
     },
     "bot.create": {
-      "doc": "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same name and model checks, and takes the name and the model only: a call that also carries instructions, an effort or a face is refused, so the app learns (the phone sets those on the desktop). It works only while the phone is paired with an answer key, and each device makes at most 5 bots in any 24 hours (the desktop's own create has no such cap). The phone changes, archives, restores or removes no bot and sets no user layer.",
+      "doc": "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most 5 bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
       "owner": "BT",
       "direction": "to-daemon",
       "roles": [
@@ -1300,6 +1300,71 @@
           "text"
         ],
         "additionalProperties": false
+      }
+    },
+    "bot.instructions.set": {
+      "doc": "Saves a bot's instructions from a paired phone, whole; the next turn uses them.",
+      "owner": "BT",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200000
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+              }
+            },
+            "required": [
+              "applied",
+              "card"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "bot.pluginSettings": {

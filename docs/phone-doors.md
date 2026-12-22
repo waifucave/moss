@@ -39,10 +39,11 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 
 - Start a coding session in any folder under this computer's home, with any installed backend (`agent.start`, and the three reads of the
   start sheet). The start raises the same cards the desktop's does, answered on the phone.
-- Make a bot (`bot.create`): a name and a model only. A call that also carries instructions, an effort or a face is refused (not
+- Make a bot (`bot.create`): a name, a model and what it should do (its instructions, optional). A call that also carries an effort or a face is refused (not
   dropped), so the app learns. At most 5 bots per device in any 24 hours (`PHONE_BOT_CREATES_PER_DAY`): a person makes a few bots a day at
   most, and five leaves room for a bad afternoon of trying names while bounding what a lost phone can fill the list with. The count is kept
   in `transcripts/.phone-bot-creates.json`, so a restart does not forget it. The desktop's own create has no cap.
+- Change what a bot should do afterwards (`bot.instructions.set`): the bot's instructions, whole, and nothing else of the bot.
 - Send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot's conversation or a coding session on this computer, in
   chunks of 512 KiB (the phone link ends a stream at 1 MiB a frame). One file is at most 50 MiB and 10 go in a message; one picture at most
   5.8 MiB (the desktop's own cap). A device has at most 4 uploads open, 100 MiB or 40 files staged and unsent, and sends at most 500 MiB and
@@ -151,7 +152,7 @@ with no retry, and gives the app a fixed sentence when it fails.
 
 ## What a phone still cannot do
 
-Edit, remove, restore or move a bot (its name, model and visual answers are entries of the settings list, above); set a bot's user layer;
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers); set a bot's user layer;
 install a plugin; sign a provider in through a browser; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 

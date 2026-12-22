@@ -685,6 +685,7 @@
       "bot.create",
       "bot.get",
       "bot.instructions.get",
+      "bot.instructions.set",
       "bot.list",
       "bot.markRead",
       "bot.records",
