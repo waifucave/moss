@@ -367,7 +367,7 @@ index 7786f40..e43a18a 100644
          let frozen_w = (ci.start(fc) as f32) * z;
          let frozen_h = (ri.start(fr) as f32) * z;
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index e1c5227..3d19951 100644
+index e1c5227..5ca08de 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
 @@ -47,7 +47,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
@@ -381,6 +381,15 @@ index e1c5227..3d19951 100644
      let rect = if rtl {
          Rect::from_min_max(pos2(available.left() + bar, available.top()), available.max)
      } else {
+@@ -143,7 +145,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+     }
+     update_zoom_glide(app, ui, place, sh.zoom, now);
+     view.scroll = view.scroll.max(egui::Vec2::ZERO);
+-    let (mut max_x, mut max_y) = (lines.ci.start(MAX_COLS - 20) as f32, lines.ri.start(MAX_ROWS - 40) as f32);
++    let (mut max_x, mut max_y) = (lines.ci.start(MAX_COLS - 20) as f32, lines.ri.start(MAX_ROWS - if crate::moss_quiet::hosted() { 10 } else { 40 }) as f32);
+     if paper {
+         // Page layout units run past sheet units (margins and gaps); the end is known once the
+         // pages reach the last row / column.
 @@ -237,6 +239,22 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
          crate::paper_view::paint_rulers(app, &painter, rect, &geo, &t);
      }
@@ -654,10 +663,10 @@ index 50cd7fc..027ecf2 100644
          egui::Area::new(Id::unique("quick_analysis_button")).fixed_pos(button.min).order(Order::Foreground).show(&ctx, |ui| {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..8891cb0
+index 0000000..d23857f
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,927 @@
+@@ -0,0 +1,934 @@
 +//! MOSS: Sheets in the Quiet style (vendor/craft/README.md). The cells fill the panel under the formula; one bar of
 +//! tools, a bubble under what is selected, and the sheets, the options, the exports and each of the ribbon's tabs as
 +//! a card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -711,6 +720,7 @@ index 0000000..8891cb0
 +
 +/// Before a frame draws: what the panel around the canvas asked for.
 +pub(crate) fn begin(app: &mut SheetApp, ctx: &egui::Context) {
++    parts::on_paper();
 +    #[cfg(test)]
 +    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
 +    let p = parts::palette();
@@ -1147,10 +1157,9 @@ index 0000000..8891cb0
 +    let r = places.foot(places.room());
 +    let row = Rect::from_center_size(r.center(), vec2(r.width(), 30.0));
 +    let id = ui.scope_id().with("quiet_foot");
-+    let before: f32 = ui.ctx().data(|d| d.get_temp(id)).unwrap_or(0.0);
-+    // From the panel's edge, so no piece of a row's number shows beside it.
-+    let ground = Rect::from_min_max(pos2(places.canvas.min.x, row.min.y - 3.0), pos2(row.min.x + before.min(row.width()), places.canvas.max.y));
-+    ui.painter().rect_filled(ground, egui::CornerRadius { ne: parts::CELL_R, ..Default::default() }, t.tab_bar);
++    // Across the panel, so the cells end at one edge.
++    let ground = Rect::from_min_max(pos2(places.canvas.min.x, row.min.y - 3.0), places.canvas.max);
++    ui.painter().rect_filled(ground, 0.0, t.tab_bar);
 +    // What isn't a tab still takes the press, so it doesn't fall through to a cell.
 +    ui.interact(ground, id.with("ground"), Sense::click());
 +    let mut line = ui.new_child(egui::UiBuilder::new().id_salt("quiet_foot").max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
@@ -1180,10 +1189,6 @@ index 0000000..8891cb0
 +    }
 +    let used = line.min_rect().width() + 6.0;
 +    seen("foot", Rect::from_min_size(row.min, vec2(used, row.height())));
-+    if (used - before).abs() > 0.5 {
-+        ui.ctx().data_mut(|d| d.insert_temp(id, used));
-+        ui.ctx().request_repaint();
-+    }
 +}
 +
 +/// What the status bar said that a person needs to know; whether it is a fault.
@@ -1217,6 +1222,24 @@ index 0000000..8891cb0
 +
 +// ---- what is selected ----
 +
++/// Where the bubble of a selection stands: over it, else at its right, and nowhere when it would cover a cell with
++/// something in it.
++fn beside(around: Rect, size: egui::Vec2, room: Rect, covers: impl Fn(Rect) -> bool) -> Option<Rect> {
++    let x = (around.max.x - 2.0 - size.x).min(room.max.x - size.x).max(room.min.x);
++    let over = Rect::from_min_size(pos2(x, around.min.y - 6.0 - size.y), size);
++    let right = Rect::from_min_size(pos2(around.max.x + 8.0, around.min.y.min(room.max.y - size.y).max(room.min.y)), size);
++    [over, right].into_iter().find(|r| room.contains_rect(*r) && !covers(*r))
++}
++
++/// Whether a cell under `r` (as the sheet counts, not mirrored) has something in it.
++fn filled(sh: &gridcraft_engine::model::Sheet, geo: &crate::grid::Geo, r: Rect) -> bool {
++    let (from, to) = (geo.cell_at(sh, r.min), geo.cell_at(sh, r.max));
++    (from.row..=to.row.min(from.row + 40)).any(|row| {
++        (from.col..=to.col.min(from.col + 60))
++            .any(|col| sh.cell(gridcraft_engine::core::CellRef::new(row, col)).is_some_and(|c| !c.input_text().is_empty()))
++    })
++}
++
 +fn bubble(app: &mut SheetApp, ui: &mut Ui, places: &Places, t: &Tokens) {
 +    let busy = app.editor.is_some()
 +        || app.dialog.is_some()
@@ -1238,22 +1261,15 @@ index 0000000..8891cb0
 +    if !around.is_positive() {
 +        return;
 +    }
-+    let many = !sel.current().is_single() && sel.ranges.len() == 1;
++    // One cell needs none: what it offers is in the bar, and the cells beside it are what one works with next.
++    let many = sel.ranges.len() == 1;
++    if sel.current().is_single() && many {
++        return;
++    }
 +    let n = if many { 6 } else { 5 };
 +    let size = places.bubble(Rect::from_min_size(places.canvas.center(), vec2(1.0, 1.0)), n, false).size();
-+    let (bottom, c) = (places.bar(0.0).min.y - parts::GAP, places.canvas);
-+    // Under the cells, its end where theirs is; over them where there is no room; over their last rows when they fill the panel.
-+    let under = around.max.y + 6.0;
-+    let over = around.min.y - 6.0 - size.y;
-+    let y = if under + size.y <= bottom {
-+        under
-+    } else if over >= cells.min.y {
-+        over
-+    } else {
-+        bottom - size.y
-+    };
-+    let x = (around.max.x - 2.0 - size.x).min(c.max.x - parts::GAP - size.x).max(c.min.x + parts::GAP);
-+    let rect = Rect::from_min_size(pos2(x, y), size);
++    let room = Rect::from_min_max(cells.min, pos2(places.canvas.max.x - parts::GAP, places.bar(0.0).min.y - parts::GAP));
++    let Some(rect) = beside(around, size, room, |r| filled(sh, &geo, geo.mirror_rect(r))) else { return };
 +    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
 +    let at = |i: usize| parts::bubble_cell(rect, i);
@@ -1587,10 +1603,10 @@ index 0000000..8891cb0
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..1bd84c0
+index 0000000..3ff663f
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,202 @@
 +//! MOSS: Sheets in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1685,21 +1701,46 @@ index 0000000..1bd84c0
 +}
 +
 +#[test]
-+fn a_cell_has_its_bubble_under_it_and_its_options() {
++fn several_cells_have_a_bubble_that_covers_nothing_filled() {
 +    let mut p = Panel::new(1286.0);
-+    p.app.session.execute("edit.goTo", json!({"reference": "C5"})).unwrap();
++    p.app.session.execute("edit.goTo", json!({"reference": "C9"})).unwrap();
++    p.frames(3);
++    assert!(p.at("b_all").is_none(), "one cell has a bubble over its neighbours");
++    p.app.session.execute("edit.goTo", json!({"reference": "C9:D10"})).unwrap();
 +    p.frames(3);
 +    let geo = p.app.grid.geo.clone().unwrap();
 +    let sheet = p.app.session.active().unwrap().wb.clone();
-+    let cell = geo.range_rect(sheet.active().unwrap(), gridcraft_engine::core::RangeRef::parse("C5").unwrap());
-+    let money = p.at("b_money").unwrap();
-+    assert!(money.min.y > cell.max.y && money.min.y < cell.max.y + 20.0, "{money:?} is under {cell:?}");
++    let cells = geo.range_rect(sheet.active().unwrap(), gridcraft_engine::core::RangeRef::parse("C9:D10").unwrap());
++    let over = p.at("b_money").unwrap();
++    assert!(over.max.y <= cells.min.y, "{over:?} is over {cells:?}");
 +    p.press("b_money");
 +    assert_ne!(crate::ribbon::active_style(&p.app).num_fmt.as_str(), "General");
 +    p.press("b_all");
 +    assert!(parts::open().right && p.at("decimals_more").is_some());
 +    p.press("decimals_more");
 +    assert!(crate::ribbon::active_style(&p.app).num_fmt.as_str().contains("0.000"));
++    p.app.session.execute("cell.set", json!({"cell": "C8", "input": "Hosting"})).unwrap();
++    p.app.session.execute("edit.goTo", json!({"reference": "C9:D10"})).unwrap();
++    p.frames(3);
++    let right = p.at("b_money").expect("there is room at the right").min.x;
++    assert!(right >= cells.max.x, "it covers the word over the cells");
++    p.app.session.execute("cell.set", json!({"cell": "E9", "input": "12"})).unwrap();
++    p.app.session.execute("edit.goTo", json!({"reference": "C9:D10"})).unwrap();
++    p.frames(3);
++    assert!(p.at("b_money").is_none(), "with no clear place there is no bubble");
++}
++
++#[test]
++fn the_sheets_last_row_can_be_brought_clear_of_the_bar() {
++    let mut p = Panel::new(1286.0);
++    p.app.session.execute("edit.goTo", json!({"reference": "A1048576"})).unwrap();
++    p.app.grid.ensure_visible = true;
++    p.frames(4);
++    let geo = p.app.grid.geo.clone().unwrap();
++    let sheet = p.app.session.active().unwrap().wb.clone();
++    let cell = geo.range_rect(sheet.active().unwrap(), gridcraft_engine::core::RangeRef::parse("A1048576").unwrap());
++    let bar = p.at("More").unwrap();
++    assert!(cell.max.y <= bar.min.y && cell.min.y > 0.0, "{cell:?} is behind the bar at {bar:?}");
 +}
 +
 +#[test]

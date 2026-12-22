@@ -348,7 +348,7 @@ index 3aa76a0..5a1c305 100644
      let Some(id) = app.session.active() else {
          show_no_photo(app, ui, canvas);
 diff --git a/crates/ui-egui/src/panels/detail/filmstrip.rs b/crates/ui-egui/src/panels/detail/filmstrip.rs
-index 2f917ce..4b4e5b0 100644
+index 2f917ce..f550862 100644
 --- a/crates/ui-egui/src/panels/detail/filmstrip.rs
 +++ b/crates/ui-egui/src/panels/detail/filmstrip.rs
 @@ -57,8 +57,11 @@ pub(super) fn film_label(name: &str) -> String {
@@ -365,15 +365,45 @@ index 2f917ce..4b4e5b0 100644
      let ids = app.session.visible_cloned();
      let active = app.session.selection.active;
      let cell_w = 120.0;
-@@ -108,6 +111,8 @@ pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
+@@ -104,7 +107,10 @@ pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
+             let p = ui.painter();
+             let label = app.session.catalog.photo(*id).and_then(|ph| ph.label);
+             let selected = state != lightcraft_engine::SelectionState::NotSelected;
+-            let base = if selected {
++            let base = if crate::moss_quiet::hosted() && !resp.hovered() {
++                // MOSS: the line around the photo says which is selected.
++                crate::moss_quiet::palette().card
++            } else if selected {
                  t.cell_selected
              } else if resp.hovered() {
                  t.cell_selected.gamma_multiply(0.6)
-+            } else if crate::moss_quiet::hosted() {
-+                crate::moss_quiet::palette().card
-             } else {
-                 t.canvas
-             };
+@@ -126,7 +132,7 @@ pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
+                     let [tw, th] = tex.size;
+                     let s = (img_area.width() / tw as f32).min(img_area.height() / th as f32);
+                     let fr = Rect::from_center_size(img_area.center(), vec2(tw as f32 * s, th as f32 * s));
+-                    p.image(tex.id(), fr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
++                    crate::quiet::photo(p, tex.id(), fr);
+                     crate::panels::grid::selection_ring(p, &t, fr, state);
+                     (fr, None)
+                 } else {
+diff --git a/crates/ui-egui/src/panels/edit.rs b/crates/ui-egui/src/panels/edit.rs
+index 2bbb312..b4e890f 100644
+--- a/crates/ui-egui/src/panels/edit.rs
++++ b/crates/ui-egui/src/panels/edit.rs
+@@ -83,8 +83,11 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId) {
+     camera_line(app, ui, id, &t);
+     // header: Edit + Auto / B&W / HDR
+     let mut reset_clicked = false;
+-    let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+-    ui.painter().text(pos2(hr.left() + 24.0, hr.bottom() - 10.0), Align2::LEFT_CENTER, crate::i18n::tr("Edit"), t.semibold(15.0), t.text);
++    // (MOSS: the card has the name already.)
++    if !crate::moss_quiet::hosted() {
++        let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
++        ui.painter().text(pos2(hr.left() + 24.0, hr.bottom() - 10.0), Align2::LEFT_CENTER, crate::i18n::tr("Edit"), t.semibold(15.0), t.text);
++    }
+     egui::Frame::NONE.inner_margin(egui::Margin { left: 24, right: 22, top: 8, bottom: 14 }).show(ui, |ui| {
+         let tip = reset_tip(&app.ui.settings.keymap, ui.ctx().os() == egui::os::OperatingSystem::Mac);
+         let clicks = header_buttons(ui, crate::is_bw(&d), d.hdr.enabled, &tip);
 diff --git a/crates/ui-egui/src/panels/edit/histogram.rs b/crates/ui-egui/src/panels/edit/histogram.rs
 index 875053c..513dab0 100644
 --- a/crates/ui-egui/src/panels/edit/histogram.rs
@@ -402,7 +432,7 @@ index c26c87f..66c61ad 100644
      {
          app.toast_error(ui.ctx(), e);
 diff --git a/crates/ui-egui/src/panels/grid.rs b/crates/ui-egui/src/panels/grid.rs
-index 891488f..3bee8a7 100644
+index 891488f..c91e9ae 100644
 --- a/crates/ui-egui/src/panels/grid.rs
 +++ b/crates/ui-egui/src/panels/grid.rs
 @@ -351,6 +351,9 @@ fn show_inner(app: &mut LightcraftApp, ui: &mut egui::Ui) {
@@ -434,7 +464,63 @@ index 891488f..3bee8a7 100644
                  cell(app, ui, id, r, CellView { square, onscreen, ppp, stack: stacks.get(&id).copied() });
              }
          }
-@@ -1155,7 +1161,7 @@ pub fn drag_feedback(app: &mut LightcraftApp, ctx: &egui::Context) {
+@@ -660,6 +666,16 @@ pub fn layout(aspects: &[f32], groups: &[(usize, usize)], avail_w: f32, target:
+ /// [`Tokens::ring_selected`]; the two are told apart by weight, not by lightness alone.
+ pub(crate) fn selection_ring(p: &egui::Painter, t: &Tokens, photo: Rect, state: lightcraft_engine::SelectionState) {
+     use lightcraft_engine::SelectionState;
++    if crate::moss_quiet::hosted() {
++        // MOSS: one line around it, with the corners of the rest.
++        let width = match state {
++            SelectionState::Active => 2.5,
++            SelectionState::Selected => 1.5,
++            SelectionState::NotSelected => return,
++        };
++        p.rect_stroke(photo.expand(1.5), 6.0, Stroke::new(width, t.ring_active), StrokeKind::Outside);
++        return;
++    }
+     match state {
+         SelectionState::Active => {
+             // both on the same rect, so no seam opens between them at a fractional scale
+@@ -692,7 +708,7 @@ fn group_header(app: &mut LightcraftApp, ui: &mut egui::Ui, run: &DateRun, ids:
+         p.hline(r.x_range(), r.bottom(), Stroke::new(1.0, t.divider));
+     }
+     let g = p.layout_no_wrap(label, t.semibold(15.0), if resp.hovered() { t.text } else { t.text_label });
+-    let x = r.left() + 8.0;
++    let x = r.left() + if crate::moss_quiet::hosted() { 4.0 } else { 8.0 };
+     let gw = g.size().x;
+     p.galley(pos2(x, r.center().y - g.size().y / 2.0), g, t.text);
+     p.text(pos2(x + gw + 10.0, r.center().y), Align2::LEFT_CENTER, count, t.font(12.5), t.text_dim);
+@@ -794,7 +810,7 @@ fn cell(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId, r: Rect, view:
+     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &spoken));
+     let p = ui.painter();
+     let img_rect = if square {
+-        let base = if selected { t.cell_selected } else { t.cell };
++        let base = if selected && !crate::moss_quiet::hosted() { t.cell_selected } else { t.cell };
+         p.rect_filled(r, 0.0, crate::theme::label_background(base, photo.label, selected));
+         Rect::from_min_max(r.min + vec2(10.0, 24.0), r.max - vec2(10.0, 10.0))
+     } else {
+@@ -858,7 +874,7 @@ fn paint_cell_thumbnail(
+         let [tw, th] = tex.size;
+         // Preserve the decoded preview's ratio when it differs from the catalog dimensions.
+         let fit = super::detail::fit_texture_rect(img_rect, [tw, th]);
+-        p.image(tex.id(), fit, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
++        crate::quiet::photo(p, tex.id(), fit);
+         selection_ring(p, t, fit, state);
+         (fit, None)
+     } else {
+@@ -976,8 +992,9 @@ fn library_header(app: &LightcraftApp, ui: &mut egui::Ui, cnt: &str) -> Rect {
+     let room = (hr.width() - 20.0 - count_w - 36.0).max(0.0);
+     let font = t.semibold(17.0);
+     let title = crate::widgets::elide_head(&full, room, |s| ui.painter().layout_no_wrap(s.to_string(), font.clone(), t.text).size().x);
+-    let title_rect = ui.painter().text(pos2(hr.left() + 20.0, hr.center().y), Align2::LEFT_CENTER, &title, font, t.text);
+-    let count_box = Rect::from_min_max(pos2(hr.right() - 20.0 - count_w, hr.top()), pos2(hr.right() - 20.0, hr.bottom()));
++    let side = if crate::moss_quiet::hosted() { crate::quiet::EDGE } else { 20.0 };
++    let title_rect = ui.painter().text(pos2(hr.left() + side, hr.center().y), Align2::LEFT_CENTER, &title, font, t.text);
++    let count_box = Rect::from_min_max(pos2(hr.right() - side - count_w, hr.top()), pos2(hr.right() - side, hr.bottom()));
+     let label = egui::Label::new(egui::RichText::new(cnt).font(t.font(12.5)).color(t.text_dim)).truncate().show_tooltip_when_elided(false);
+     let count = ui
+         .scope_builder(egui::UiBuilder::new().max_rect(count_box).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| ui.add(label))
+@@ -1155,7 +1172,7 @@ pub fn drag_feedback(app: &mut LightcraftApp, ctx: &egui::Context) {
          ctx,
          |ui| {
              egui::Frame::NONE.fill(t.accent).corner_radius(10.0).inner_margin(egui::Margin::symmetric(9, 3)).show(ui, |ui| {
@@ -496,20 +582,43 @@ index 739c8d8..7c555aa 100644
          },
      );
 diff --git a/crates/ui-egui/src/panels/presets.rs b/crates/ui-egui/src/panels/presets.rs
-index b261506..4f7a58c 100644
+index b261506..3dea40f 100644
 --- a/crates/ui-egui/src/panels/presets.rs
 +++ b/crates/ui-egui/src/panels/presets.rs
-@@ -86,7 +86,7 @@ impl AppliedByPhoto {
+@@ -86,10 +86,14 @@ impl AppliedByPhoto {
  /// groups of built-in and user presets, each row applying its preset on click.
  pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
      let t = Tokens::get(ui.ctx());
 -    egui::Frame::NONE.fill(t.chrome).stroke(egui::Stroke::new(1.0, t.divider)).show(ui, |ui| {
 +    egui::Frame::NONE.fill(t.chrome).stroke(crate::quiet::edge(t.divider)).show(ui, |ui| {
          ui.spacing_mut().item_spacing.y = 0.0;
-         let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
-         ui.painter().text(pos2(hr.left() + 24.0, hr.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr("Presets"), t.semibold(15.0), t.text);
+-        let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+-        ui.painter().text(pos2(hr.left() + 24.0, hr.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr("Presets"), t.semibold(15.0), t.text);
++        // (MOSS: the card has the name already.)
++        let hosted = crate::moss_quiet::hosted();
++        let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), if hosted { 32.0 } else { 46.0 }), Sense::hover());
++        if !hosted {
++            ui.painter().text(pos2(hr.left() + 24.0, hr.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr("Presets"), t.semibold(15.0), t.text);
++        }
+         let mut hdr = ui.new_child(
+             egui::UiBuilder::new()
+                 .max_rect(Rect::from_min_max(pos2(hr.right() - 80.0, hr.top()), hr.right_bottom()))
+diff --git a/crates/ui-egui/src/panels/profiles.rs b/crates/ui-egui/src/panels/profiles.rs
+index 4757e9c..c5b18fd 100644
+--- a/crates/ui-egui/src/panels/profiles.rs
++++ b/crates/ui-egui/src/panels/profiles.rs
+@@ -29,7 +29,8 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui, id: PhotoId) {
+     if icon_button(&mut back, "profilesBack", Icon::ChevronLeft, vec2(28.0, 28.0), false, true, "Back to Edit").clicked() {
+         app.ui.right = RightPanel::Edit;
+     }
+-    ui.painter().text(pos2(hr.left() + 46.0, hr.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr("Profiles"), t.semibold(15.0), t.text);
++    let name = if crate::moss_quiet::hosted() { "Edit" } else { "Profiles" };
++    ui.painter().text(pos2(hr.left() + 46.0, hr.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr(name), t.semibold(15.0), t.text);
+     divider(ui);
+     // the applied profile and its amount
+     let (cr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
 diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
-index cca0b3e..46e038c 100644
+index cca0b3e..9db5317 100644
 --- a/crates/ui-egui/src/panels/right.rs
 +++ b/crates/ui-egui/src/panels/right.rs
 @@ -37,7 +37,7 @@ fn scroll_salt(panel: RightPanel) -> (&'static str, RightPanel) {
@@ -521,6 +630,18 @@ index cca0b3e..46e038c 100644
      frame.show(ui, |ui| {
          // the bursts are the view's, not a photo's: they are there without a selection
          if app.ui.right == RightPanel::Bursts {
+@@ -129,6 +129,11 @@ fn held_offset(ctx: &egui::Context) -> Option<f32> {
+ }
+ 
+ pub fn header(ui: &mut egui::Ui, title: &str) {
++    if crate::moss_quiet::hosted() {
++        // MOSS: the card has the name already.
++        ui.add_space(4.0);
++        return;
++    }
+     let t = Tokens::get(ui.ctx());
+     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+     ui.painter().text(pos2(r.left() + 24.0, r.center().y + 2.0), Align2::LEFT_CENTER, crate::i18n::tr(title), t.semibold(15.0), t.text);
 diff --git a/crates/ui-egui/src/panels/topbar.rs b/crates/ui-egui/src/panels/topbar.rs
 index 21b501f..7a9110d 100644
 --- a/crates/ui-egui/src/panels/topbar.rs
@@ -536,10 +657,10 @@ index 21b501f..7a9110d 100644
      if std::mem::take(&mut app.ui.focus_search) {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..a0ccf04
+index 0000000..761de52
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,619 @@
+@@ -0,0 +1,635 @@
 +//! MOSS: the Photo library in the Quiet style (vendor/craft/README.md). The photos fill the panel; one bar of tools, a
 +//! bubble at the photo picked in the grid, and the library, the edits and every other panel as a card that shows when
 +//! asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -609,9 +730,25 @@ index 0000000..a0ccf04
 +    STATE.with_borrow(|s| s.film.map(|film| (full, film)))
 +}
 +
-+/// Where the photos of the grid lie: in line with the name over them.
++/// Where the panel's title row begins; the names and the photos of the grid begin there too.
++pub(crate) const EDGE: f32 = 24.0;
++
++/// Where the photos of the grid lie: in line with the name over them (their list keeps 4 points of its own).
 +pub(crate) fn inset(area: Rect) -> Rect {
-+    if parts::hosted() { area.shrink2(vec2(12.0, 0.0)) } else { area }
++    if parts::hosted() { area.shrink2(vec2(EDGE - 4.0, 0.0)) } else { area }
++}
++
++/// The corners of a photo in a list.
++pub(crate) const PHOTO_R: u8 = 4;
++
++/// A photo in the grid or the strip.
++pub(crate) fn photo(p: &egui::Painter, texture: egui::TextureId, at: Rect) {
++    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
++    if parts::hosted() {
++        p.add(egui::epaint::RectShape::filled(at, egui::CornerRadius::same(PHOTO_R), Color32::WHITE).with_texture(texture, whole));
++    } else {
++        p.image(texture, at, whole, Color32::WHITE);
++    }
 +}
 +
 +/// Room at the end of a list of photos, so its last row comes clear of the bar.
@@ -1328,3 +1465,44 @@ index d888021..96bc418 100644
      // an export that can't start (e.g. no folder) says why instead of doing nothing
      if let Err(e) = app.run(f, json!({}))
          && matches!(f, "app.export" | "app.exportPrevious")
+diff --git a/crates/ui-egui/src/thumb.rs b/crates/ui-egui/src/thumb.rs
+index 34d1ca6..a0734e3 100644
+--- a/crates/ui-egui/src/thumb.rs
++++ b/crates/ui-egui/src/thumb.rs
+@@ -491,9 +491,12 @@ fn marks_row(ctx: &egui::Context, p: &Painter, t: &Tokens, m: &Metrics, th: &Thu
+         Marks { rating: 0, edited: false, ..Marks::of(photo) }
+     };
+     let layout = bar_layout(rect.width(), marks, m, !th.surround);
+-    let bar = marks_extent(rect, marks, th.hot, only_label, !th.surround, m)?;
+-    if !only_label && (th.hot || m.band) {
+-        p.rect_filled(bar, 0.0, Color32::from_black_alpha(120));
++    // MOSS: no band where there is no mark to read on it.
++    let hot = th.hot && !(crate::moss_quiet::hosted() && layout.is_empty());
++    let bar = marks_extent(rect, marks, hot, only_label, !th.surround, m)?;
++    if !only_label && (hot || m.band) {
++        let round = if crate::moss_quiet::hosted() { crate::quiet::PHOTO_R } else { 0 };
++        p.rect_filled(bar, egui::CornerRadius { nw: 0, ne: 0, sw: round, se: round }, Color32::from_black_alpha(120));
+     }
+     let y = bar.center().y;
+     let mut x = bar.left() + m.pad;
+diff --git a/crates/ui-egui/src/widgets/button.rs b/crates/ui-egui/src/widgets/button.rs
+index 41f671f..32c1e9d 100644
+--- a/crates/ui-egui/src/widgets/button.rs
++++ b/crates/ui-egui/src/widgets/button.rs
+@@ -149,6 +149,16 @@ pub fn look(t: &Tokens, kind: Kind, state: State) -> Look {
+         Look { fill: Some(fill), border: None, content: Color32::WHITE }
+     };
+     let look = match kind {
++        // MOSS: the panel's one accent, near white in the dark with dark words on it.
++        Kind::Primary if crate::moss_quiet::hosted() => {
++            let q = crate::moss_quiet::palette();
++            let fill = match state {
++                State::Idle | State::Disabled => q.strong,
++                State::Hovered => crate::widgets::lerp(q.strong, q.card, 0.12),
++                State::Pressed => crate::widgets::lerp(q.strong, q.card, 0.22),
++            };
++            Look { fill: Some(fill), border: None, content: q.on_strong }
++        }
+         Kind::Primary => filled(t.accent),
+         Kind::Danger => filled(t.reject),
+         Kind::Secondary => Look {

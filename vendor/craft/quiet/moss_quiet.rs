@@ -152,6 +152,8 @@ thread_local! {
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The page behind the parts is dark: a shadow for a dark page is a smudge on a light one.
     static DARK_PAGE: Cell<bool> = const { Cell::new(false) };
+    /// The work under the parts is light paper on that page ([`on_paper`]).
+    static PAPER: Cell<bool> = const { Cell::new(false) };
     /// The parts were drawn since the panel last heard ([`told`]).
     static DRAWN: Cell<bool> = const { Cell::new(false) };
     static WANTED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
@@ -417,10 +419,15 @@ pub fn lay_bar(places: &Places, keep: &[u8]) -> (Rect, Vec<Option<Rect>>) {
 /// A divider's place in [`lay_bar`]'s list.
 pub const GAP_ITEM: u8 = u8::MAX;
 
+/// Pages, cells and slides stay light in the dark: what rests on them casts the shadow it has on light.
+pub fn on_paper() {
+    PAPER.set(true);
+}
+
 /// The soft surface every part rests on: two shadows, the fill, and a rim that only shows on a like ground.
 pub fn surface(p: &Painter, rect: Rect, radius: u8, look: &Look) {
     let r = CornerRadius::same(radius);
-    let (far, near) = if look.dark && DARK_PAGE.get() { (136, 102) } else { (30, 20) };
+    let (far, near) = if look.dark && DARK_PAGE.get() && !PAPER.get() { (136, 102) } else { (30, 20) };
     for (y, blur, a) in [(10, 30, far), (2, 8, near)] {
         p.add(Shadow { offset: [0, y], blur, spread: 0, color: Color32::from_rgba_unmultiplied(0x0E, 0x0E, 0x11, a) }.as_shape(rect, r));
     }

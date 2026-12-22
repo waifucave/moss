@@ -402,10 +402,10 @@ index 262b875..6990a5b 100644
          return Ok(json!({"open": app.ui.open_panel}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..c37409e
+index 0000000..ab950b2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,685 @@
+@@ -0,0 +1,686 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -508,6 +508,7 @@ index 0000000..c37409e
 +// ---- the panel ----
 +
 +fn begin(app: &mut VectorcraftApp, ctx: &egui::Context) {
++    parts::on_paper();
 +    #[cfg(test)]
 +    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
 +    if !STATE.with_borrow_mut(|s| std::mem::replace(&mut s.started, true)) {

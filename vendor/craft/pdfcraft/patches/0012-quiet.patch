@@ -479,10 +479,10 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..2354b61
+index 0000000..1b512dd
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1163 @@
+@@ -0,0 +1,1164 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -578,6 +578,7 @@ index 0000000..2354b61
 +// ---- before a frame ----
 +
 +fn begin(app: &mut PdfCraftApp, ui: &Ui) {
++    parts::on_paper();
 +    #[cfg(test)]
 +    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
 +    let ctx = ui.ctx().clone();

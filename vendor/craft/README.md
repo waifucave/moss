@@ -355,7 +355,7 @@ Sheets (`gridcraft/patches/0007-quiet.patch`):
 | --- | --- |
 | Formula bar | The row over the cells, with the cell's name |
 | Sheet tabs | At the bottom left, and as a list in the left card (rename, colour, hide, order) |
-| Font, fill, number format, alignment, borders | The bubble at the cells for the likely ones; all of them in the options |
+| Font, fill, number format, alignment, borders | The bar for the likely ones, and a bubble at several cells where it covers nothing filled; all of them in the options |
 | Insert, Page layout, Formulas, Data, Review, View | More, a card for each |
 | Sum, average and count of a selection | Beside the sheets |
 | Zoom, page views | All options, at its end |

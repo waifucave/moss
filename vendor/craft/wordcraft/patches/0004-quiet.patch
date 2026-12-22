@@ -364,10 +364,10 @@ index 68344fe..4ddde17 100644
              let _ = app.run(id, json!({"value": false}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..278aeba
+index 0000000..33847f1
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,876 @@
+@@ -0,0 +1,877 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -468,6 +468,7 @@ index 0000000..278aeba
 +
 +/// Before a frame draws: what the panel around the canvas asked for.
 +pub(crate) fn begin(app: &mut WordApp, ctx: &egui::Context) {
++    parts::on_paper();
 +    #[cfg(test)]
 +    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
 +    let document = app.session.document_id();
