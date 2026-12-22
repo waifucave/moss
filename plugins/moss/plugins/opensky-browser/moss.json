@@ -18,7 +18,7 @@
         "type": "stdio",
         "command": "bun",
         "args": [
-          "bin/opensky.mjs",
+          "${plugin}/bin/opensky.mjs",
           "repl",
           "--host",
           "moss"

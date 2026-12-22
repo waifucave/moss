@@ -57,6 +57,9 @@ const SERVERS: Record<string, readonly string[]> = {
   // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
   // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
   "moss/opensky/opensky": ["js", "js_reset"],
+  // The browser-only OpenSky (Linux and Windows): no helper, so its tools are called, with the harmless
+  // inputs below.
+  "moss/opensky-browser/opensky": ["js", "js_reset"],
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -93,6 +96,10 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_pose: { node: "acceptance-smoke", settle: true },
   scene_pose_reset: { node: "acceptance-smoke" },
   [BROWSER_TOOL]: { verb: "tabs" },
+  // OpenSky's js (the browser-only server's harmless call: it writes a line and nothing else; the Mac
+  // OpenSky server is never called, as its call would start its helper app).
+  js: { code: "nodeRepl.write('acceptance smoke')" },
+  js_reset: {},
   WebSearch: { query: "acceptance smoke" },
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
   // It returns a template's files and writes nothing (plugins/moss/plugins/plugin-builder/src/tools.ts).
