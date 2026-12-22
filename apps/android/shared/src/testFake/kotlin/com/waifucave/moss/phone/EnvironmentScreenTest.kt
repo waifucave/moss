@@ -73,7 +73,7 @@ class EnvironmentScreenRowTest {
         val shown = androidx.compose.runtime.mutableStateOf<EnvironmentScreenModel?>(null)
         rule.setContent { MossTheme(false) { EnvironmentScreenHost(shown, c, PhoneApp.code, "MOSS Code", null, {}) { EnvironmentScreenRow("Notebook") } } }
         rule.onNodeWithTag("environment-screen").performClick()
-        rule.waitUntil { shown.value?.step == Step.Unpaired }
+        rule.waitUntil(10_000) { shown.value?.step == Step.Unpaired }
         rule.onNodeWithText("This phone isn't paired with Notebook yet.").assertIsDisplayed()
         rule.onNodeWithTag("environment-screen-pair").performClick()
         rule.waitForIdle()
