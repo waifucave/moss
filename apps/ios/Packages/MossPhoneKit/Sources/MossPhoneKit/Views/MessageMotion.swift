@@ -45,6 +45,9 @@ enum MessageMotion {
     /// The thinking bubble goes to its next words, or becomes the message.
     static let change = 0.34 / speed, oldWords = 0.11 / speed, newWords = 0.21 / speed, newWordsAfter = 0.09 / speed
     static var changes: Animation { .timingCurve(0.3, 1 + bounce * 0.5, 0.45, 1, duration: change) }
+    /// The same, `t` seconds after it began.
+    static func changed(_ t: Double) -> Double { t >= change ? 1 : changing.value(at: t / change) }
+    private static let changing = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.3, y: 1 + bounce * 0.5), endControlPoint: UnitPoint(x: 0.45, y: 1))
 
     /// A row drawn again later stands at once.
     static let fresh = 1.0
@@ -77,11 +80,11 @@ final class ChatRoom {
 
     /// The clock of the bubbles that make room (s): it runs only while one of them moves.
     private(set) var now = 0.0
-    @ObservationIgnored private var moving: [ObjectIdentifier: Moves] = [:]
+    @ObservationIgnored private var moving: [ObjectIdentifier: any Moving] = [:]
     @ObservationIgnored private var link: CADisplayLink?
     var runs: Bool { link != nil }
 
-    func runs(_ m: Moves) {
+    func runs(_ m: any Moving) {
         moving[ObjectIdentifier(m)] = m
         guard link == nil else { return }
         let l = CADisplayLink(target: Frames(self), selector: #selector(Frames.frame))
@@ -112,9 +115,15 @@ struct BubblePlace: Equatable {
     var moves = false
 }
 
+/// Something that moves by the conversation's clock: what began since the last frame begins at `start`; false once it stands.
+@MainActor
+protocol Moving: AnyObject {
+    func tick(from start: Double, to now: Double) -> Bool
+}
+
 /// What one bubble still has to go: each push is a spring of its own, and they add up.
 @MainActor
-final class Moves {
+final class Moves: Moving {
     private var pushes: [(way: CGFloat, near: Double, at: Double?)] = []
     private var below: CGFloat?
 
@@ -133,7 +142,6 @@ final class Moves {
         let now = room.now
         return pushes.reduce(0) { $0 + $1.way * MessageMotion.springAt($1.at.map { max(0, now - $0) } ?? 0, $1.near) }
     }
-    /// What began since the last frame begins at `start`; false once the bubble stands.
     func tick(from start: Double, to now: Double) -> Bool {
         for i in pushes.indices where pushes[i].at == nil { pushes[i].at = start }
         pushes.removeAll { now - ($0.at ?? now) > MessageMotion.over }
@@ -201,6 +209,8 @@ struct Leaves: ViewModifier {
 struct Becoming: Equatable {
     let size: CGSize
     let words: String
+    let room: ChatRoom
+    static func == (a: Becoming, b: Becoming) -> Bool { a.size == b.size && a.words == b.words && a.room === b.room }
 }
 extension EnvironmentValues {
     @Entry var becoming: Becoming?
@@ -208,10 +218,9 @@ extension EnvironmentValues {
 
 /// The bubble's ground on its way from one size to another: it stays where it stands, at the bottom of its leading edge.
 struct GrowingGround: Shape {
-    var from: CGSize
-    var grown: Double
+    let from: CGSize
+    let grown: Double
     let radius: CGFloat
-    var animatableData: Double { get { grown } set { grown = newValue } }
     func path(in rect: CGRect) -> Path {
         let w = max(2 * radius, from.width + (rect.width - from.width) * grown), h = max(2 * radius, from.height + (rect.height - from.height) * grown)
         return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: CGRect(x: rect.minX, y: rect.maxY - h, width: w, height: h))
@@ -244,7 +253,7 @@ struct ComingPiece<Content: View>: View {
 
     init(comes: Bool, became: String?, isBubble: Bool, place: BubblePlace, key: String, room: ChatRoom?, @ViewBuilder content: () -> Content) {
         self.comes = comes; self.isBubble = isBubble; self.place = place; self.key = key; self.room = room; self.content = content()
-        let from: Becoming? = if comes, let became, let room, room.thinks, room.thinkingSize.width > 0 { Becoming(size: room.thinkingSize, words: became) } else { nil }
+        let from: Becoming? = if comes, let became, let room, room.thinks, room.thinkingSize.width > 0 { Becoming(size: room.thinkingSize, words: became, room: room) } else { nil }
         _from = State(initialValue: from)
     }
     var body: some View {
@@ -257,23 +266,41 @@ struct ComingPiece<Content: View>: View {
     }
 }
 
-/// A message that was the thinking bubble: the same bubble grows to its size, the old words fade in it and the new ones come in.
+/// How long ago a bubble began to grow, by the conversation's clock.
+@MainActor
+final class Growth: Moving {
+    private var at: Double?, begun = false, done = false
+    func since(in room: ChatRoom) -> Double {
+        if done { return .infinity }
+        if !begun { begun = true; room.runs(self) }
+        let now = room.now
+        return at.map { max(0, now - $0) } ?? 0
+    }
+    func tick(from start: Double, to now: Double) -> Bool {
+        if at == nil { at = start }
+        done = now - at! > MessageMotion.over
+        return !done
+    }
+}
+
+/// A message that was the thinking bubble: the same bubble grows to its size, the old words fade in it and the new ones come in. By
+/// our own clock: the system's animation of a shape moves the bubble's place too, and it hopped.
 struct Became: ViewModifier {
     let from: Becoming
     let radius: CGFloat
-    @State private var grown = false
+    @State private var growth = Growth()
     func body(content: Content) -> some View {
+        let t = growth.since(in: from.room)
+        let ground = GrowingGround(from: from.size, grown: MessageMotion.changed(t), radius: radius)
         content
-            .animation(.linear(duration: MessageMotion.newWords).delay(MessageMotion.newWordsAfter)) { $0.opacity(grown ? 1 : 0) }
+            .opacity(min(1, max(0, (t - MessageMotion.newWordsAfter) / MessageMotion.newWords)))
             .background(alignment: .bottomLeading) {
                 Text(from.words).font(.body).foregroundStyle(Theme.subtle).lineLimit(1).fixedSize()
                     .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                    .animation(.linear(duration: MessageMotion.oldWords)) { $0.opacity(grown ? 0 : 1) }
+                    .opacity(max(0, 1 - t / MessageMotion.oldWords))
                     .accessibilityHidden(true)
             }
             // Old words and new are only ever seen inside the bubble as it stands.
-            .animation(MessageMotion.changes) { $0.clipShape(GrowingGround(from: from.size, grown: grown ? 1 : 0, radius: radius)) }
-            .background { Color.clear.animation(MessageMotion.changes) { $0.background(Theme.botBubble, in: GrowingGround(from: from.size, grown: grown ? 1 : 0, radius: radius)) } }
-            .onAppear { grown = true }
+            .clipShape(ground).background(Theme.botBubble, in: ground)
     }
 }

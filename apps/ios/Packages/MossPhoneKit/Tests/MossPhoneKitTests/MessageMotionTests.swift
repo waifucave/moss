@@ -45,6 +45,23 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertFalse(room.runs)
     }
 
+    /// The thinking bubble grows into the message: from its own size, a little past the new one, to it.
+    @MainActor func testTheThinkingBubbleGrowsIntoTheMessage() {
+        let room = ChatRoom(), growth = Growth()
+        XCTAssertEqual(growth.since(in: room), 0)
+        room.tick(from: 50, to: 50.05)
+        XCTAssertEqual(growth.since(in: room), 0.05, accuracy: 1e-9)
+        XCTAssertEqual(MessageMotion.changed(0), 0, accuracy: 1e-6)
+        XCTAssertEqual(MessageMotion.changed(MessageMotion.change), 1)
+        let way = (0...100).map { MessageMotion.changed(MessageMotion.change * Double($0) / 100) }
+        XCTAssertGreaterThan(way.max()!, 1)
+        room.tick(from: 51.1, to: 51.2)
+        XCTAssertEqual(growth.since(in: room), .infinity)
+        XCTAssertFalse(room.runs)
+        let ground = GrowingGround(from: CGSize(width: 90, height: 40), grown: 0, radius: 20).path(in: CGRect(x: 0, y: 0, width: 200, height: 60)).boundingRect
+        XCTAssertEqual(ground, CGRect(x: 0, y: 20, width: 90, height: 40), "it stays at the bottom of its leading edge")
+    }
+
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
     private func play(_ does: [(Double, String?)], until: Double = 10_000) -> [(at: Double, shown: String?)] {
         var line = ThinkingLine(), out: [(at: Double, shown: String?)] = [], now = 0.0, rest = does
