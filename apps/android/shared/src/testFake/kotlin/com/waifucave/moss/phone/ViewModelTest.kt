@@ -351,14 +351,16 @@ class ViewModelTest {
         assertEquals(setOf(0, 1), d.toggle(0, 0).picked[1])
     }
 
-    /** Two questions that read the same would share one answer: never answered here, with the line that says so. */
-    @Test fun aCallWhoseQuestionsReadTheSameGoesToTheComputer() = runTest {
+    /** Two questions that read the same share the engine's one entry for that text: it holds both answers, each by its place or header. */
+    @Test fun aCallWhoseQuestionsReadTheSameIsAnsweredHere() = runTest {
         val twin = AskQuestion("ask_twin", listOf(
             AskQuestion.Part(null, "Which one?", listOf(AskQuestion.Option("A"))),
             AskQuestion.Part(null, "Which one?", listOf(AskQuestion.Option("B"))),
         ))
-        assertFalse(twin.answerableHere)
-        assertNull(QuestionDraft(twin).toggle(0, 0).toggle(0, 1).answers)
+        assertNull(QuestionDraft(twin).toggle(0, 0).answers)
+        assertEquals(mapOf("Which one?" to "Question 1: A\nQuestion 2: B"), QuestionDraft(twin).toggle(0, 0).toggle(0, 1).answers)
+        val named = twin.copy(questions = listOf(twin.questions[0].copy(header = "Saturday"), twin.questions[1].copy(header = "Sunday")))
+        assertEquals(mapOf("Which one?" to "Saturday: A\nSunday: B"), QuestionDraft(named).toggle(0, 0).toggle(0, 1).answers)
     }
 
     /** A bot's open question can be skipped; a coding agent's can't (it holds the agent until answered). */

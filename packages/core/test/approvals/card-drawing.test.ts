@@ -1,0 +1,216 @@
+// Every card the engine raises, and how any screen draws it (`Card.say`; protocol `card-readable.ts`). `engine-cards.json` holds real
+// cards, made by the engine's own requesters through the real broker, beside cards made of things no build has heard of; for each, the
+// fields as they must be drawn, with their headings. The two phones' own tests read the same file (`CardDrawingTests.swift`,
+// `CardDrawingTest.kt`) and must draw every card in it whole, with every answer a button. So a new kind of card, field or shape fails
+// here until it is in the file, and once in the file it is held against both phones.
+//
+// To bring the file up to date: MOSS_UPDATE_CARDS=1 scripts/pinned-bun test test/approvals/card-drawing.test.ts (from packages/core).
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CARD_FIELD_NAMES, Card, OkCheckboxId, SealedValue, ChangeSubject, drawnFields, fieldLabel, readableInput, type ReadableValue } from "@waifucave/moss-protocol";
+import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approvals/broker";
+import { AGENT_START_KEY, botApprovalCheck } from "../../src/approvals/bot-check";
+import { personsBrowserCard } from "../../src/browser/service";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
+import { deletionCard } from "../../src/deletion/person";
+import { markFresh } from "../../src/migration/old-home/choice";
+import { runOldHomeOffer } from "../../src/migration/old-home/offer";
+import { confirmChange } from "../../src/settings-list/bot-tools";
+
+const FILE = join(import.meta.dir, "engine-cards.json");
+const SRC = join(import.meta.dir, "../../src");
+const UPDATE = process.env.MOSS_UPDATE_CARDS === "1";
+
+type AnyCard = Record<string, unknown> & { kind: string; change?: string; fields: Record<string, { type?: string; language?: string }>; options: { id: string; kind: string }[]; say?: { labels?: Record<string, string> } };
+interface Entry { site: string; card: AnyCard; drawn: { name: string; label: string; value: ReadableValue }[] }
+interface File_ { engine: Entry[]; invented: Entry[] }
+
+/** A card as the file keeps it: what differs from run to run made the same. */
+function still(raw: AnyCard, n: number, kind: string): AnyCard {
+  // A run's own temporary folder and date never reach the file.
+  const card = JSON.parse(JSON.stringify(raw).replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01")) as AnyCard;
+  // (A test's short-hand box ids aren't ids the protocol takes: the same boxes under ids it does.)
+  const children = (card.children as { id: string }[] | undefined)?.map((c, i) => (OkCheckboxId.safeParse(c.id).success ? c : { ...c, id: `pack-${i + 1}` }));
+  return { ...card, ...(children === undefined ? {} : { children }), id: `card_${kind}${String(n).padStart(4, "0")}`, issuedAt: 1_000, ...(typeof card.expiresAt === "number" ? { expiresAt: 601_000 } : {}), hash: "0".repeat(64) };
+}
+const drawnOf = (card: AnyCard) => drawnFields(card).map(({ name, value }) => ({ name, label: fieldLabel(name, card.say?.labels), value: value.type === "picture" ? value : readableInput(value) }));
+const entry = (site: string, card: AnyCard): Entry => ({ site, card, drawn: drawnOf(card) });
+/** What makes two cards the same to a screen: the kind, each field's shape and each answer's kind. */
+const shapeOf = (site: string, c: AnyCard): string => JSON.stringify([site, c.kind, c.change ?? null, Object.entries(c.fields).map(([k, v]) => [k, v.type, v.language ?? null]).sort(), c.options.map((o) => o.kind), Object.keys(c.say?.labels ?? {}).sort()]);
+
+/** A request raised on a broker of its own, its card. */
+function raised(req: Omit<MossApprovalRequest, "origin"> & { origin?: MossApprovalRequest["origin"] }): AnyCard {
+  const b = new MossApprovalBroker({ clock: new FakeClock(), levels: () => req.level ?? "ask-risky" });
+  b.setBotNames((id) => (id === "cook" ? "Cook" : undefined));
+  return b.get(b.raiseHeld({ origin: "user", ...req } as MossApprovalRequest, () => {})!)!.card as unknown as AnyCard;
+}
+/** The card a bot's call raises, through the real approval check. */
+async function called(tool: string, input: Record<string, unknown>, opts: Parameters<typeof botApprovalCheck>[1] = {}): Promise<AnyCard> {
+  let req: MossApprovalRequest | undefined;
+  const check = botApprovalCheck({ request: async (r) => { req = r as MossApprovalRequest; return { allowed: false, by: "card" }; } }, opts);
+  await check({ kind: "bot", botId: "cook", sessionId: "s_cook", computer: "Beta", level: "ask-risky", paths: { scratch: "/tmp/cook" }, caller: {} } as never, () => "user")(tool, input, { signal: new AbortController().signal, toolUseID: "t1" } as never);
+  return raised(req!);
+}
+export const startCard = (backend: string, name?: string): Promise<AnyCard> => called("Agent", {}, {
+  hostTools: () => ["Agent"],
+  agentStart: async () => ({ kind: "card", backend, ...(name === undefined ? {} : { name }), text: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are." }),
+});
+
+/** The cards no collected test raises on a broker, each from its own builder, or (last) from the words in its source. */
+async function direct(): Promise<{ site: string; card: AnyCard }[]> {
+  const out: { site: string; card: AnyCard }[] = [];
+  const add = (site: string, card: AnyCard) => void out.push({ site, card });
+  add("approvals/bot-check.ts", await startCard("opencode", "OpenCode"));
+  add("approvals/bot-check.ts", await startCard("someones-agent"));
+  add("approvals/bot-check.ts", await called("Bash", { command: "git status" }));
+  add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }));
+  add("approvals/bot-check.ts", await called("mcp__notes__add", { title: "Pasta", tags: ["food", "fast"], when: { day: 3, repeat: true } }));
+  add("approvals/bot-check.ts", await called("mcp__browser__Browser", { action: "click", ref: "e1" }, { bundledTool: () => "browser" as never, toolPlugin: () => "browser", browserHost: async () => "example.com" }));
+  add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta") }));
+  add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
+  for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
+  await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });
+  const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
+  mkdirSync(join(old, "bots"));
+  markFresh(fresh, 1);
+  for (const alive of [false, true]) await runOldHomeOffer({ home: fresh, oldHome: old, alive: async () => ({ alive }), log: () => {}, broker: { request: async (r: MossApprovalRequest) => { add("migration/old-home/offer.ts", raised(r)); return { allowed: false, by: "cancelled" }; } } } as never);
+  // The builders below sit inside a method; the source check in this file holds their fields to these.
+  const change = (site: string, change: ChangeSubject, fields: MossApprovalRequest["fields"], over: Partial<MossApprovalRequest> = {}) => add(site, raised({ kind: "change", change, computers: [], effect: "other", fields, ...over }));
+  const text = (t: string) => ({ type: "text" as const, text: t });
+  change("bots/provider-consent.ts", "bot-provider", { title: text("Let this bot use a provider its plugin chose?"), what: text("This bot's plugin, not you, chose a model whose provider uses your stored key."), reason: text("You can choose the model yourself in the bot's settings instead: then nothing asks."), source: { type: "code", code: "cook" }, host: { type: "code", code: "fireworks" }, command: { type: "code", code: "fireworks/kimi-k3" } }, { bot: "cook", words: { labels: { source: "Bot", host: "Provider", command: "Model" } } });
+  change("routines/engine.ts", "routine-level", { title: text("Let a routine run at a higher level?"), what: text("The routine named below asks to run at automatic."), detail: { type: "rows", rows: [{ label: "The routine", value: "Morning", name: true }] }, computer: text("Beta"), command: { type: "code", code: "# Morning\n\nRead the news.", language: "markdown" } }, { bot: "cook", computers: ["Beta"], words: { labels: { detail: "Which one", command: "What it does" } } });
+  const rows = { type: "rows" as const, rows: [{ label: "Plugin", value: "Notes", name: true as const }] };
+  change("plugin-host/api/settings.ts", "plugin-setting-host", { title: text("Change where this plugin sends its requests?"), source: rows, detail: { type: "list", items: ["a.example → b.example"] } });
+  change("runtime-sdk/plugin-auth.ts", "plugin-sign-out", { title: text("Sign out of this plugin?"), source: rows, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } });
+  change("plugin-host/registry-methods.ts", "plugin-update", { title: text("Update this plugin?"), what: text("A newer version of this plugin is on npm."), source: rows, detail: { type: "list", items: ["Its new code runs on the OK you gave before."] } });
+  change("plugin-host/registry-methods.ts", "plugin-index-remove", { title: text("Remove this index?"), detail: { type: "list", items: ["example.org/index"] } });
+  add("settings-list/secrets-tool.ts", raised({ kind: "tool", bot: "cook", session: "s_cook", computers: ["Beta"], effect: "fetch", fields: { title: text("Send a saved secret to this address?"), detail: { type: "rows", rows: [{ label: "Secret", value: "mail" }] }, command: { type: "code", code: "https://example.com/in" } }, words: { act: "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", command: "Address" } } }));
+  return out;
+}
+
+/** The tests whose requests are collected as they run (`collect-cards.ts`). */
+const COLLECTED = [
+  "src/agents/tests/adapter-card.test.ts", "src/bots/tests/deferred-commands.test.ts", "src/bots/tests/records-service.test.ts",
+  "src/devices/tests/main-methods.test.ts", "src/devices/tests/peer-program-keys.test.ts", "src/devices/tests/program-key-card.test.ts",
+  "src/links/tests/group.test.ts", "src/registry/tests/ok-cards.test.ts", "src/plugin-host/tests/registry-methods.test.ts",
+  "src/plugin-host/tests/layer-confirm-install.test.ts", "src/surfaces/tests/answers.test.ts", "src/surfaces/tests/key-loss.test.ts",
+  "test/approvals/answer-key-rotation.test.ts", "test/approvals/ask-less.test.ts", "test/approvals/browser-classing.test.ts",
+  "test/approvals/cloud-cards.test.ts", "test/approvals/edit-folder-offer.test.ts", "test/approvals/outside-sandbox.test.ts",
+  "test/approvals/own-cards.test.ts", "test/approvals/shell-access.test.ts", "test/computers/ask-user.test.ts", "test/computers/node-parts.test.ts",
+];
+async function collected(): Promise<{ site: string; card: AnyCard }[]> {
+  const out = join(mkdtempSync(join(tmpdir(), "cards-")), "cards.jsonl");
+  const p = Bun.spawn([process.execPath, "test", "--preload", "./test/approvals/collect-cards.ts", ...COLLECTED], { cwd: join(import.meta.dir, "../.."), env: { ...process.env, MOSS_CARD_COLLECT: out }, stdout: "ignore", stderr: "ignore" });
+  await p.exited; // those tests' own results are their own runs'
+  return existsSync(out) ? readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { site: string; card: AnyCard }) : [];
+}
+
+/** Cards made of what no build has heard of. */
+function invented(): AnyCard[] {
+  const base = (over: Record<string, unknown>): AnyCard => ({ id: "card_x", kind: "moon-landing", computer: "Beta", origin: "bot", bot: "cook", issuedAt: 1, expiresAt: null, hash: "0", options: [{ id: "yes", kind: "approve", label: "Land" }, { id: "later", kind: "postpone", label: "Next week" }, { id: "no", kind: "deny", label: "Not now" }], fields: {}, ...over }) as unknown as AnyCard;
+  // One pixel, a PNG.
+  const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==";
+  const every = (type: string) => Object.fromEntries(CARD_FIELD_NAMES.map((n) => [n, SAMPLES[type]!]));
+  return [
+    base({
+      say: { ask: "Cook wants to land on the moon", labels: { fuel: "Fuel left", crew: "Who comes along" }, always: "Always: Cook may land on the moon", said: [] },
+      fields: {
+        title: { type: "text", text: "Land on the moon?" }, fuel: { type: "gauge", percent: 41, reserve: false, tanks: { left: 12.5, right: null } },
+        crew: { type: "people", people: [{ name: "Ada", role: "pilot" }, { name: "Lin", role: "cook" }] }, view: { type: "picture", mime: "image/png", data: PIXEL },
+        stops: ["Orbit", "Crater"], landing_speed: 3, "note-to-self": "Bring pasta.", nothing: null, empty: {},
+      },
+      weather: { sky: "clear", wind: [1, 2] },
+    }),
+    // No words from the engine at all, not even a title: a heading of the phone's own, the fields by their names.
+    base({ kind: "x", bot: undefined, fields: { someThing: { type: "chart", x: [1, 2, 3] } }, options: [{ id: "go-ahead", kind: "approve" }, { id: "no", kind: "deny", label: { fr: "Non", en: "No" }, cost: { amount: 3, unit: "euro" } }] }),
+    // A shape this build knows, carrying more than it knows: the more is on screen too.
+    base({ fields: { title: { type: "text", text: "Send this?", tone: "urgent" }, what: { type: "rows", rows: [{ label: "To", value: "Lin", verified: false }] }, command: { type: "code", code: "ls", language: "sh", runAs: "admin" } } }),
+    // Boxes that read the same are told apart by their ids.
+    base({ kind: "plugin-ok", fields: { title: { type: "text", text: "Turn on?" } }, options: [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }], children: [{ id: "pack-a", label: "Mail", checked: true }, { id: "pack-b", label: "Mail", checked: false, reads: "your inbox" }] }),
+    // Every field the protocol names, in every shape it has.
+    ...Object.keys(SAMPLES).map((type) => base({ kind: "tool", fields: every(type) })),
+  ];
+}
+const SAMPLES: Record<string, Record<string, unknown>> = {
+  text: { type: "text", text: "Some words" }, code: { type: "code", code: "ls -la\n./run", language: "sh" },
+  list: { type: "list", items: ["one", "two"] }, rows: { type: "rows", rows: [{ label: "Name", value: "Cook", name: true }, { label: "Size", value: "12 KB" }] },
+};
+
+const file = (): File_ => JSON.parse(readFileSync(FILE, "utf8")) as File_;
+
+describe("the engine's cards, as every screen draws them", () => {
+  test("a sample of every shape a sealed value has", () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(SealedValue.options.map((o) => o.shape.type.value as string).sort());
+  });
+
+  test("the file holds every card the engine's requesters raise", async () => {
+    const own = await direct(), more = await collected();
+    expect(more.length).toBeGreaterThan(20);
+    if (UPDATE) {
+      const seen = new Set<string>();
+      const engine = [...own, ...more].filter((e) => { const s = shapeOf(e.site, e.card); return !e.site.includes("/tests/") && !seen.has(s) && seen.add(s); }).sort((a, b) => (shapeOf(a.site, a.card) < shapeOf(b.site, b.card) ? -1 : 1));
+      writeFileSync(FILE, `${JSON.stringify({ engine: engine.map((e, n) => entry(e.site, still(e.card, n, "engine"))), invented: invented().map((c, n) => entry("invented", still(c, n, "invented"))) } satisfies File_, null, 1)}\n`);
+    }
+    const known = new Set(file().engine.map((e) => shapeOf(e.site, e.card)));
+    const missing = [...own, ...more].filter((e) => !e.site.includes("/tests/")).map((e) => shapeOf(e.site, e.card)).filter((s) => !known.has(s));
+    expect(missing).toEqual([]);
+  }, 180_000);
+
+  test("the invented cards and every drawing are up to date", () => {
+    const f = file();
+    expect(f.invented).toEqual(JSON.parse(JSON.stringify(invented().map((c, n) => entry("invented", still(c, n, "invented"))))) as Entry[]);
+    for (const e of f.engine) expect(e.drawn).toEqual(JSON.parse(JSON.stringify(drawnOf(e.card))) as Entry["drawn"]);
+  });
+
+  test("every source file that builds a card has one in the file", () => {
+    const sites = new Set(file().engine.map((e) => e.site));
+    // Helpers and openers: the card is another file's, collected as this one's or that one's.
+    const elsewhere: Record<string, string> = {
+      "agents/manager.ts": "agents/manager.ts", "computers/call-cards.ts": "computers/ask-user.ts", "links/group.ts": "devices/rpc.ts", "links/relay.ts": "devices/rpc.ts",
+      "plugin-host/registry-methods.ts": "plugin-host/registry-methods.ts", "approvals/browser-attach-gate.ts": "approvals/bot-check.ts", "daemon.ts": "approvals/bot-check.ts",
+      "tree/here-judge.ts": "approvals/bot-check.ts", "approvals/broker.ts": "approvals/bot-check.ts",
+    };
+    const files = (readdirSync(SRC, { recursive: true }) as string[]).map((p) => p.replaceAll("\\", "/")).filter((p) => p.endsWith(".ts") && p !== "cowork/repository.ts" /* a workspace's title */ && !/(^|\/)tests?\/|\.test\.ts$|^contracts\//.test(p));
+    const builders = files.filter((p) => /\btitle(:|\s*=)\s*(\{\s*type:\s*"text"|text\(|title\()/.test(readFileSync(join(SRC, p), "utf8")));
+    expect(builders.length).toBeGreaterThan(15);
+    expect(builders.filter((p) => !sites.has(elsewhere[p] ?? p))).toEqual([]);
+  });
+
+  test("every card of the engine is described in words, holds to the protocol, and keeps its answers", () => {
+    for (const { card } of file().engine) {
+      expect(Card.safeParse(card).error?.issues ?? []).toEqual([]);
+      if (card.binds !== undefined) { expect(card.say).toBeUndefined(); continue; }
+      const say = (card as unknown as Card).say!;
+      expect(say.ask).not.toBe("");
+      expect(Object.keys(say.labels).sort()).toEqual(Object.keys(card.fields).sort());
+      expect(say.always !== undefined).toBe(card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined);
+      // No sentence speaks the machine's language.
+      expect(`${say.ask} ${say.always ?? ""}`).not.toMatch(/\bkind\b|\btarget\b|agent-start:|builtin:|undefined|\[object/);
+    }
+  });
+});
+
+describe("starting a coding agent, in words", () => {
+  test("the sentence, the task as words, one line for Always", async () => {
+    const card = await startCard("opencode", "OpenCode") as unknown as Card;
+    expect(card.say).toEqual({
+      ask: "Cook wants to start OpenCode on Beta", always: "Always: Cook may start OpenCode on Beta",
+      labels: { title: "Request", what: "Good to know", computer: "Environment", detail: "What it is asked to do", rule: "What Always keeps" }, said: ["computer", "rule", "title"],
+    });
+    expect(card.fields.detail).toMatchObject({ type: "code", language: "text" });
+    expect(card.fields.what).toEqual({ type: "text", text: "A coding agent works outside MOSS's sandbox." });
+  });
+  test("an agent whose name isn't MOSS's own to say is named by its id in a field, not in the sentence", async () => {
+    const card = await startCard("someones-agent") as unknown as Card;
+    expect(card.say?.ask).toBe("Cook wants to start a coding agent on Beta");
+    expect(card.fields.source).toEqual({ type: "rows", rows: [{ label: "Agent", value: "someones-agent" }] });
+  });
+  test("what Always keeps is the same rule as before", async () => {
+    const card = await startCard("opencode", "OpenCode") as unknown as Card;
+    expect(AGENT_START_KEY).toBe("agent-start:");
+    expect(card.fields.rule).toEqual({ type: "rows", rows: [{ label: "kind", value: "tool" }, { label: "target", value: "Start opencode" }, { label: "bot", value: "cook" }, { label: "computers", value: "Beta" }] });
+  });
+});

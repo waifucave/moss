@@ -121,6 +121,43 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A bot asks to start a coding agent: one sentence, what it is asked to do, and what "Always" keeps under its button; it is
+    /// answered here, from an engine that has words for it and from an older one that sent a table.
+    @MainActor
+    func testStartingAnAgentIsReadAndAnsweredHere() throws {
+        for (scenario, heading, always) in [("startAgent", "Alpha wants to start OpenCode on Beta", "Always: Alpha may start OpenCode on Beta"), ("startAgentOld", "Start an agent", "Always: Alpha may start opencode, on Beta")] {
+            let app = launch(["-screen", "cards", "-scenario", scenario])
+            let title = app.staticTexts[heading]
+            XCTAssertTrue(title.waitForExistence(timeout: 10), heading)
+            XCTAssertTrue(app.staticTexts[always].exists, always)
+            XCTAssertFalse(app.staticTexts["target"].exists, "no table")
+            let approve = app.buttons["Approve"].firstMatch
+            scroll(app, up: true, until: { approve.isHittable && approve.isEnabled })
+            XCTAssertTrue(approve.isEnabled, "the card is answered on the phone")
+            approve.tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 10), "answered: the card goes")
+            app.terminate()
+        }
+    }
+
+    /// A card of a kind, fields, shapes and an answer this phone has never heard of: each part under its heading, and the unknown answer answers.
+    @MainActor
+    func testACardOfThingsThisPhoneHasNeverHeardOfIsDrawnAndAnswered() throws {
+        let app = launch(["-screen", "cards", "-scenario", "inventedCard"])
+        let title = app.staticTexts["Alpha wants to book a picnic for Saturday"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        for words in ["Where", "The meadow by the lake", "What to bring", "Lemon pasta salad", "The forecast", "A sketch of the spot"] {
+            XCTAssertTrue(app.staticTexts[words].exists, words)
+        }
+        XCTAssertTrue(app.buttons["Book it"].exists); XCTAssertTrue(app.buttons["Not now"].exists)
+        let later = app.buttons["Ask me on Friday"].firstMatch
+        scroll(app, up: true, until: { later.isHittable && later.isEnabled })
+        XCTAssertTrue(later.isEnabled)
+        later.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 10), "answered: the card goes")
+        app.terminate()
+    }
+
     func testTheProviderConsentCardDrawsItsProvider() throws {
         let app = launch(["-screen", "cards", "-scenario", "providerConsent"])
         XCTAssertTrue(app.staticTexts["Site"].waitForExistence(timeout: 10), "the host field is drawn with the desktop's label")

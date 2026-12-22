@@ -183,6 +183,8 @@ export interface AgentStartPolicyOptions {
   contained(backend: string): Promise<boolean>;
   /** The backends offered on this computer, by id. */
   backends(): readonly string[];
+  /** A backend's name where a sentence of the engine's may carry it (`trustedTitleName`); undefined: it is named by its id. */
+  name?: (backend: string) => string | undefined;
   /** A plugin's agent definition by Glossary's name, for the session. */
   definition?: (ctx: BotSessionContext, name: string) => AgentDefinitionView | undefined;
   starts: AgentStarts;
@@ -251,8 +253,9 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     };
     // An outside agent's start is taken from the budgets by the approval check only once it is allowed: a declined start never uses one up.
     if (!contained) {
+      const shown = o.name?.(backend);
       return {
-        kind: "card", backend, text, computer, call, take,
+        kind: "card", backend, ...(shown === undefined ? {} : { name: shown }), text, computer, call, take,
         covered: () => o.starts.covered(ctx.sessionId, wish, place.own === true), allowed: () => o.starts.allowed(ctx.sessionId, wish),
       };
     }

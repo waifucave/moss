@@ -126,7 +126,10 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     const r = await startAt("ask-risky", "bot", "codex", { prompt: brief, agent: "alpha:study-buddy" });
     expect(r.cards).toHaveLength(1);
     const fields = r.cards[0]!.fields as Record<string, { code?: string; text?: string }>;
-    expect(fields.what!.code).toContain("codex");
+    // The agent is named: here by its id in a field, since this policy knows no name of MOSS's own for it.
+    expect(JSON.stringify(fields.source)).toContain("codex");
+    expect(fields.what!.text).toBe("A coding agent works outside MOSS's sandbox.");
+    expect((r.card as { say?: { always?: string } }).say?.always).toMatch(/^Always: .+ may start codex on /);
     expect(fields.detail!.code).toBe(`Read the folder; write notes.md.\n\n---\n\n${brief}`);
     expect(r.card!.options.map((op) => [op.kind, op.remember])).toEqual([["approve", undefined], ["approve", "always"], ["deny", undefined]]);
     // The kept answer is for the bot and the backend, never the task's words.

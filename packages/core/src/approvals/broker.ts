@@ -33,6 +33,7 @@ import type { HeldFolder, PathClass } from "./ordinary-paths";
 import { shortFolder } from "./edit-folders";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "./strings";
 import { ruleShapeOf } from "./bot-check";
+import { cardSay } from "./card-words";
 import { botOwnerPlugin } from "../runtime-sdk/turn-loop/only-backends";
 import { isAnyPluginId, isUserTurn, topPluginIdOf } from "@waifucave/moss-protocol";
 
@@ -402,6 +403,19 @@ export class MossApprovalBroker implements ApprovalBroker {
     return () => { if (this.#botNames === fn) this.#botNames = undefined; };
   }
 
+  /** The card in words (`Card.say`), from the request it is raised for. */
+  #sayOf(req: MossApprovalRequest, card: Omit<Card, "hash">): NonNullable<Card["say"]> {
+    let name: Text | undefined;
+    if (req.bot !== undefined) try { name = this.#botNames?.(req.bot); } catch { /* the id stands */ }
+    const shape = req.ruleKey === undefined ? undefined : ruleShapeOf(req.ruleKey);
+    return cardSay({
+      card, effect: req.effect, computers: req.computers, ...(req.paths === undefined ? {} : { paths: req.paths }),
+      ...(req.bot === undefined ? {} : { bot: req.bot, name: botDisplayName(name, req.bot) }), ...(req.session === undefined ? {} : { session: req.session }),
+      ...(shape === undefined ? {} : { rule: { kind: shape.kind, target: shape.kind === "file" ? shortFolder(ruleDisplay(shape.target)) : ruleDisplay(shape.target) } }),
+      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.words === undefined ? {} : { words: req.words }),
+    });
+  }
+
   /** The card's headline for a request with `headlineByBot`: the bot's name as the user sees it, then MOSS's words. */
   #headlineOf(req: MossApprovalRequest): string {
     const id = req.bot ?? "";
@@ -516,6 +530,9 @@ export class MossApprovalBroker implements ApprovalBroker {
       options: structuredClone(options),
       ...(req.children === undefined ? {} : { children: structuredClone(req.children) }),
     };
+    // The card in words, for every screen (card-words.ts). Not on a card that binds a call: the computer that holds the call
+    // rebuilds that one from its own tables.
+    if (req.binds === undefined && req.boundCard === undefined) unhashed.say = this.#sayOf(req as MossApprovalRequest, unhashed);
     // Rule 9, a holder's own card: shown exactly as it came, its binding as sealed.
     const bc = req.boundCard;
     if (bc !== undefined) {

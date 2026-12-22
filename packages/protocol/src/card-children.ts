@@ -2,8 +2,8 @@
  *  apps' sealed pages and their main processes (the iPhone has its own Swift copy of the same rules: `drawnWhole`,
  *  `cutFields`). Pure.
  *
- *  What a window may draw: every box has its own id, a label of its own that reads as one line, and no two boxes read the
- *  same (two the person can't tell apart is a card that can't be answered knowingly). A card that fails any of that is
+ *  What a window may draw: every box has its own id and reads as one line, and no two boxes read the same: two with one name
+ *  carry their ids beside it, and one with no name goes by its id. A card whose boxes share an id, or have none, is broken: it is
  *  not drawn here: its Approve is withheld and the card says why in `CHILDREN_NOT_DRAWN_TEXT`; Deny stays (a no grants
  *  nothing). A long list is cut: it is opened and read to its end before Approve counts. */
 
@@ -23,7 +23,7 @@ export const CHILDREN_UNREAD_TEXT = "Open the list and read it to its end first:
 
 /** What a card says when it carries boxes this window can't draw whole (a repeated label or id, a box with no label): fail
  *  closed, never a guess at what the person ticked. */
-export const CHILDREN_NOT_DRAWN_TEXT = "This card has boxes MOSS can't show properly (two read the same, or one has no name), so it can't be allowed. You can still say no.";
+export const CHILDREN_NOT_DRAWN_TEXT = "This card has boxes MOSS can't show properly (two are one and the same, or a name is too long), so it can't be allowed. You can still say no.";
 
 /** What the main process says when an Approve from a part's own button (a plugin's page, the island) reaches a card that has boxes:
  *  the boxes are drawn only on the app's own card. */
@@ -66,21 +66,25 @@ export function drawChildren(raw: unknown): DrawnChildren {
   if (!Array.isArray(raw)) return { drawn: false, why: "the boxes aren't a list" };
   const out: DrawnChild[] = [];
   const ids = new Set<string>();
-  const lines = new Set<string>();
+  // Two names that differ only in the spaces around or between their words read the same.
+  const reads = (line: string): string => line.replaceAll("⏎", "").trim().replace(/\s+/g, " ") === "" ? "" : line.trim().replace(/\s+/g, " ");
+  const times = new Map<string, number>();
   for (const c of raw as unknown[]) {
     const id = c !== null && typeof c === "object" ? (c as { id?: unknown }).id : undefined;
     if (typeof id !== "string" || id === "") return { drawn: false, why: "a box has no id" };
     if (ids.has(id)) return { drawn: false, why: "two boxes share an id" };
-    const line = childLine((c as { label?: unknown }).label);
-    if (line.replaceAll("⏎", "").trim() === "") return { drawn: false, why: "a box has no name" };
-    // A name too long to be on screen whole in the list's own box could never count as seen: the card is not drawn.
-    if (line.length > CHILDREN_LABEL_MAX) return { drawn: false, why: "a box's name is too long to read" };
-    // Two names that differ only in the spaces around or between their words read the same.
-    const same = line.trim().replace(/\s+/g, " ");
-    if (lines.has(same)) return { drawn: false, why: "two boxes read the same" };
     ids.add(id);
-    lines.add(same);
+    const line = childLine((c as { label?: unknown }).label);
+    times.set(reads(line), (times.get(reads(line)) ?? 0) + 1);
     out.push({ id, line, checked: (c as { checked?: unknown }).checked === true });
+  }
+  for (const c of out) {
+    // Boxes that read the same are told apart by their ids, said beside the name; a box with no name goes by its id.
+    const same = reads(c.line);
+    if (same === "") c.line = c.id;
+    else if (times.get(same)! > 1) c.line = `${c.line} (${c.id})`;
+    // A name too long to be on screen whole in the list's own box could never count as seen: the card is not drawn.
+    if (c.line.length > CHILDREN_LABEL_MAX) return { drawn: false, why: "a box's name is too long to read" };
   }
   return { drawn: true, children: out, cut: out.length > CHILDREN_CUT_ITEMS };
 }
