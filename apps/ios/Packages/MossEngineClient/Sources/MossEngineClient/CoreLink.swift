@@ -128,7 +128,7 @@ public enum LinkError: Error, Sendable, Equatable {
 
     /// The engine has no such door, or doesn't open it to a phone (an older engine, or a door not merged yet).
     public var isNotOffered: Bool {
-        if case .rpc(let code, let words, _) = self { return code == -32601 || (code == -32001 && words.contains("may not call")) }
+        if case .rpc(let code, let words, _) = self { return code == -32601 || code == -32010 || (code == -32001 && words.contains("may not call")) }
         return false
     }
 }

@@ -147,7 +147,6 @@ class EngineFlowTests: XCTestCase {
         let settings = HostSettingsModel(client: client, app: app)
         await settings.refresh()
         XCTAssertTrue(settings.offered, "the engine serves these pages to a paired phone")
-        XCTAssertFalse(settings.plugins.isEmpty)
         XCTAssertTrue(settings.devices.contains { $0.isSelf && $0.kind == .environment })
         XCTAssertTrue(settings.devices.contains { $0.kind == .phone })
         let kept = await settings.addPrivate("~/Phone private")

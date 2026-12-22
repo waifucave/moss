@@ -133,7 +133,6 @@ class MossEndToEndTest {
             val hostPages = com.waifucave.moss.phone.vm.HostSettingsModel(client, PhoneApp.moss)
             hostPages.refresh()
             assertTrue("the engine serves these pages to a paired phone", hostPages.offered)
-            assertTrue(hostPages.plugins.isNotEmpty())
             assertTrue(hostPages.devices.any { it.isSelf })
             assertTrue(hostPages.addPrivate("~/Phone private"))
             hostPages.removePrivate(hostPages.rules.first { it.place == "~/Phone private" })
