@@ -147,6 +147,35 @@ index bd668d6..77bb1c4 100644
                  match bs.page {
                      Page::Home => home(app, ui, &mut bs, &mut out),
                      Page::New => new_page(app, ui, &mut out),
+diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
+index b68f350..d4b7cd2 100644
+--- a/crates/ui-egui/src/backstage/print.rs
++++ b/crates/ui-egui/src/backstage/print.rs
+@@ -29,9 +29,13 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
+         bs.preview = Some((key, preview));
+     }
+     let pages: Vec<Json> = bs.preview.as_ref().and_then(|(_, p)| p.get("pageList")).and_then(Json::as_array).cloned().unwrap_or_default();
+-    ui.horizontal_top(|ui| {
++    // MOSS: in a narrow panel the page lies under its settings.
++    let room = ui.available_width();
++    let under = crate::moss_quiet::hosted() && room < 700.0;
++    let layout = egui::Layout::top_down(egui::Align::Min);
++    ui.with_layout(if under { layout } else { egui::Layout::left_to_right(egui::Align::Min) }, |ui| {
+         ui.vertical(|ui| {
+-            ui.set_width(340.0);
++            ui.set_width(if under { room } else { 340.0 });
+             if let Some(discover) = &app.services.printers {
+                 crate::printing::show(&mut app.printing, ui, discover, |label| lang.tr(label).to_owned());
+             }
+@@ -77,7 +81,7 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
+             // Paper proportions from the preview (points); hostile sizes fall back to Letter.
+             let w = page.get("width").and_then(Json::as_f64).filter(|w| w.is_finite() && *w > 1.0).unwrap_or(612.0) as f32;
+             let h = page.get("height").and_then(Json::as_f64).filter(|h| h.is_finite() && *h > 1.0).unwrap_or(792.0) as f32;
+-            let scale = (520.0 / h).min(440.0 / w);
++            let scale = (520.0 / h).min(440.0_f32.min(ui.available_width()) / w);
+             let (rect, _) = ui.allocate_exact_size(vec2(w * scale, h * scale), Sense::hover());
+             let p = ui.painter();
+             p.rect_filled(rect.translate(vec2(2.0, 3.0)), 2.0, t.shadow);
 diff --git a/crates/ui-egui/src/formula_bar.rs b/crates/ui-egui/src/formula_bar.rs
 index 00ebf6c..14d7115 100644
 --- a/crates/ui-egui/src/formula_bar.rs
@@ -316,8 +345,29 @@ index 00ebf6c..14d7115 100644
      icons::paint(ui.painter(), mb, Icon::Chevron, t.text_dim);
      let r = ui.interact(mb, id.with("drop"), Sense::click());
      egui::Popup::menu(&r).show(|ui| {
+diff --git a/crates/ui-egui/src/grid/geo.rs b/crates/ui-egui/src/grid/geo.rs
+index 7786f40..e43a18a 100644
+--- a/crates/ui-egui/src/grid/geo.rs
++++ b/crates/ui-egui/src/grid/geo.rs
+@@ -67,12 +67,14 @@ impl Geo {
+     pub fn with_lines(sh: &Sheet, rect: Rect, scroll: egui::Vec2, lines: &SheetLines) -> Geo {
+         let zoom = (sh.zoom as f32 / 100.0).clamp(0.1, 4.0);
+         let z = zoom * DISPLAY_SCALE;
+-        let header_h = if sh.show_headings { (COL_HEADER_H * zoom.max(0.75)).round() } else { 0.0 };
++        // MOSS: room for the headings to breathe.
++        let hosted = crate::moss_quiet::hosted();
++        let header_h = if sh.show_headings { (if hosted { 26.0 } else { COL_HEADER_H } * zoom.max(0.75)).round() } else { 0.0 };
+         let ri = lines.ri.clone();
+         let ci = lines.ci.clone();
+         let last_row = ri.at((scroll.y + rect.height() / z) as f64 + 200.0) + 1;
+         let digits = (last_row as f32).log10().floor() as i32 + 1;
+-        let header_w = if sh.show_headings { ((digits.max(2) as f32 * 7.0 + 14.0) * zoom.max(0.75)).round() } else { 0.0 };
++        let header_w = if sh.show_headings { ((digits.max(2) as f32 * 7.0 + if hosted { 24.0 } else { 14.0 }) * zoom.max(0.75)).round() } else { 0.0 };
+         let (fr, fc) = sh.freeze.unwrap_or((0, 0));
+         let frozen_w = (ci.start(fc) as f32) * z;
+         let frozen_h = (ri.start(fr) as f32) * z;
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index e1c5227..718bf26 100644
+index e1c5227..3d19951 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
 @@ -47,7 +47,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
@@ -412,6 +462,37 @@ index e1c5227..718bf26 100644
          let d = ui.input(|i| i.smooth_scroll_delta);
          next -= (if d.x != 0.0 { dir * d.x } else { d.y }) / geo.z;
      }
+@@ -628,7 +657,8 @@ pub(crate) fn paint_headers(
+                 }
+                 let x = geo.x(sh, c);
+                 let cr = Rect::from_min_size(pos2(x, top.top()), vec2(w, top.height()));
+-                if col_sel(c) {
++                // MOSS: a heading over the selection is written in full ink; it is filled when all of it is selected.
++                if col_sel(c) && (!crate::moss_quiet::hosted() || full_col(c)) {
+                     pc.rect_filled(cr, 0.0, if full_col(c) { t.header_all_bg } else { t.header_sel_bg });
+                     pc.line_segment([pos2(cr.left(), cr.bottom() - 1.0), pos2(cr.right(), cr.bottom() - 1.0)], Stroke::new(2.0, t.accent));
+                 }
+@@ -669,7 +699,7 @@ pub(crate) fn paint_headers(
+                 }
+                 let y = geo.y(sh, rr);
+                 let cr = Rect::from_min_size(pos2(left.left(), y), vec2(left.width(), h));
+-                if row_sel(rr) {
++                if row_sel(rr) && (!crate::moss_quiet::hosted() || full_row(rr)) {
+                     pr.rect_filled(cr, 0.0, if full_row(rr) { t.header_all_bg } else { t.header_sel_bg });
+                     pr.line_segment([pos2(cr.right() - 1.0, cr.top()), pos2(cr.right() - 1.0, cr.bottom())], Stroke::new(2.0, t.accent));
+                 }
+@@ -693,7 +723,10 @@ pub(crate) fn paint_headers(
+         pos2(corner.right() - 3.0, corner.bottom() - 3.0),
+         pos2(corner.left() + 7.0, corner.bottom() - 3.0),
+     ];
+-    p.add(egui::Shape::convex_polygon(tri, Color32::from_gray(190), Stroke::NONE));
++    // MOSS: the corner still selects everything, without a mark of its own.
++    if !crate::moss_quiet::hosted() {
++        p.add(egui::Shape::convex_polygon(tri, Color32::from_gray(190), Stroke::NONE));
++    }
+     p.line_segment([pos2(r.left(), geo.cells.top() - 0.5), pos2(r.right(), geo.cells.top() - 0.5)], Stroke::new(1.0, t.header_line));
+     p.line_segment([pos2(geo.cells.left() - 0.5, r.top()), pos2(geo.cells.left() - 0.5, r.bottom())], Stroke::new(1.0, t.header_line));
+ }
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
 index cee822b..43b76e7 100644
 --- a/crates/ui-egui/src/lib.rs
@@ -573,10 +654,10 @@ index 50cd7fc..027ecf2 100644
          egui::Area::new(Id::unique("quick_analysis_button")).fixed_pos(button.min).order(Order::Foreground).show(&ctx, |ui| {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..2b4aaf7
+index 0000000..8891cb0
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,926 @@
+@@ -0,0 +1,927 @@
 +//! MOSS: Sheets in the Quiet style (vendor/craft/README.md). The cells fill the panel under the formula; one bar of
 +//! tools, a bubble under what is selected, and the sheets, the options, the exports and each of the ribbon's tabs as
 +//! a card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -1067,8 +1148,9 @@ index 0000000..2b4aaf7
 +    let row = Rect::from_center_size(r.center(), vec2(r.width(), 30.0));
 +    let id = ui.scope_id().with("quiet_foot");
 +    let before: f32 = ui.ctx().data(|d| d.get_temp(id)).unwrap_or(0.0);
-+    let ground = Rect::from_min_size(row.min, vec2(before.min(row.width()), row.height()));
-+    ui.painter().rect_filled(ground, parts::CELL_R, t.tab_bar);
++    // From the panel's edge, so no piece of a row's number shows beside it.
++    let ground = Rect::from_min_max(pos2(places.canvas.min.x, row.min.y - 3.0), pos2(row.min.x + before.min(row.width()), places.canvas.max.y));
++    ui.painter().rect_filled(ground, egui::CornerRadius { ne: parts::CELL_R, ..Default::default() }, t.tab_bar);
 +    // What isn't a tab still takes the press, so it doesn't fall through to a cell.
 +    ui.interact(ground, id.with("ground"), Sense::click());
 +    let mut line = ui.new_child(egui::UiBuilder::new().id_salt("quiet_foot").max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
@@ -2120,7 +2202,7 @@ index c9c8a49..c71f2a9 100644
  mod accounting_symbol_tests {
      use super::*;
 diff --git a/crates/ui-egui/src/tabs.rs b/crates/ui-egui/src/tabs.rs
-index 684f951..dab3e32 100644
+index 684f951..bfcad12 100644
 --- a/crates/ui-egui/src/tabs.rs
 +++ b/crates/ui-egui/src/tabs.rs
 @@ -30,7 +30,7 @@ fn edge_sheet(sheets: &[Arc<Sheet>], last: bool) -> Option<usize> {
@@ -2280,7 +2362,7 @@ index 684f951..dab3e32 100644
 +        changed | data.remove_temp::<bool>(request_id).unwrap_or(false)
 +    });
 +    if view.show_sheet_tabs {
-+        ui.allocate_ui_with_layout(vec2(tabs_width, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
++        ui.allocate_ui_with_layout(vec2(tabs_width, 30.0), egui::Layout::left_to_right(if hosted { egui::Align::Min } else { egui::Align::Center }), |ui| {
 +            // Translate vertical wheel movement into horizontal
 +            // worksheet-tab scrolling.
 +            let wheel_scroll = if ui.rect_contains_pointer(ui.max_rect()) {
