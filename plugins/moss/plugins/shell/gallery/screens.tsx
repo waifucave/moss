@@ -10,6 +10,8 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
+import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
+import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
@@ -635,6 +637,7 @@ const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((t
   ...(i ? { startedBy: { kind: "session", session: project.id } } : {}),
 }));
 export const screenStories: Story[] = [
+  ...(["starting", "slow", "failed", 300, 480, 580, 720, 920] as const).map((state) => ({ id: `daybreak/code-start-${state}`, title: `MOSS Code opens · ${typeof state === "number" ? `${state} ms into the app` : state}`, width: 1100, height: 760, desktop: true, subject: [".start-page"], render: () => <Opening state={state} /> })),
   { id: "screen/project", title: "Storefront project", width: 1240, height: 800, desktop: true, subject: [".cl-project-member"], render: () => <Screen config={{
     start: { route: { route: "agent", params: { session: project.id } }, panels: [] },
     world: { extraSessions: projectSessions, transcripts: {
@@ -691,3 +694,10 @@ export const screenStories: Story[] = [
 
 /** The M2 screens' ids, for the gallery test. */
 export const M2_SCREENS = M2.map((s) => `screen/${s.id}-1440`);
+
+/** The start page still, in each of its states and at five moments of its leaving, over the default shell. */
+function Opening({ state }: { state: StartState }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => startStill(box.current!, "MOSS Code", state, "Studio"), [state]);
+  return <div style={{ position: "relative", height: "100%", transform: "translate(0)" }}><Screen config={tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS } })} /><div ref={box} /></div>;
+}

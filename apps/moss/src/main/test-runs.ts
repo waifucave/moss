@@ -717,6 +717,10 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
     { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
   ];
+  // The start page in its states, and at five moments of its leaving, over the window as it opens.
+  if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
+    name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },
+  }));
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));

@@ -52,6 +52,7 @@ import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
@@ -2739,9 +2740,15 @@ let nativeMark: (text: string) => void = () => {};
 /** A marked headless build's render scheme (MOSS_TEST_APPEARANCE_FILE), while it holds one; never set in a real build. */
 let testThemeOverride: "dark" | "light" | undefined;
 
+/** A window that opens before the core has said its Theme choice opens in the last one, and doesn't change under the start page. */
+function openInLastLook(): void {
+  if (!headless && coreThemeSource === undefined && previewAppearance === undefined) nativeTheme.themeSource = readLastLook(app.getPath("userData"));
+}
+
 /** The Theme choice, on every window at once (live). Setting the same value again is a no-op, and "system" keeps following the OS. */
 function applyThemeSource(value: unknown): void {
   coreThemeSource = value;
+  if (value !== undefined && !headless) keepLastLook(app.getPath("userData"), themeSourceOf(value));
   const override = typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string" ? testThemeOverride : undefined;
   // The preview's command may pin the window to light or dark (its pictures); any other value follows the core's Theme choice as ever.
   const pinned = previewAppearance === "light" || previewAppearance === "dark" ? previewAppearance : undefined;
@@ -2849,6 +2856,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     if (!headless) mainWindow.focus();
     return mainWindow;
   }
+  openInLastLook();
   const dark = nativeTheme.shouldUseDarkColors;
   const plan = mainWindowPlan({
     platform: process.platform,
@@ -2988,6 +2996,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     return had;
   }
   if (sessionWindows.size >= MAX_SESSION_WINDOWS) { log(`window: a session window was not opened (${MAX_SESSION_WINDOWS} are open)`); return undefined; }
+  openInLastLook();
   const dark = nativeTheme.shouldUseDarkColors;
   const plan = mainWindowPlan({
     platform: process.platform,

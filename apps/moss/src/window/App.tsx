@@ -3,7 +3,7 @@
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
-import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
+import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -67,8 +67,8 @@ export function App() {
       return;
     }
     if (!startup.current) {
-      const host = document.createElement("div");
-      document.body.append(host);
+      // The page the window opened on, or, back from Settings before the engine came, a new one.
+      const host = document.getElementById("moss-start") ?? document.body.appendChild(document.createElement("div"));
       startup.current = startConnection(host, "MOSS", {
         environment: () => localName.current,
         retry: () => { void bridge().retryEngine(); },
@@ -152,7 +152,13 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
+      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState }) => {
+        document.getElementById("moss-start-still")?.remove();
+        if (g.start !== undefined) {
+          const still = document.body.appendChild(document.createElement("div"));
+          still.id = "moss-start-still";
+          startStill(still, "MOSS", g.start, "Studio");
+        }
         setMenuScene(g.menu);
         setBotTab(g.botTab);
         if (typeof g.botPanel === "string" || (g.page === "settings" && g.bot !== undefined && g.bot !== "")) setBotOpens((n) => n + 1);
@@ -279,6 +285,9 @@ const root = document.getElementById("moss");
 markThinBars(document.documentElement, navigator.platform);
 if (root !== null) {
   const menu = window.location.hash === "#menu";
-  if (menu) document.documentElement.classList.add("menu-window");
+  if (menu) {
+    document.documentElement.classList.add("menu-window");
+    document.getElementById("moss-start")?.remove();
+  }
   createRoot(root).render(menu ? <MenuPanel /> : <App />);
 }

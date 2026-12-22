@@ -12,6 +12,7 @@ import { copyReplyMath } from "../../../scripts/reply-math";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { startPage } from "../../../packages/plugin-sdk/src/ui/start/mark";
 import { releaseBuildDefine, RELEASE_BUILD_BANNER, testBuildDefine } from "../../../scripts/test-build";
 
 const unknown = process.argv.slice(2).filter((a) => a !== "--test-build" && a !== "--release");
@@ -49,7 +50,8 @@ await build({
   define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) },
 }, "the window");
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(windowOut, "daybreak.css"));
-cpSync(join(root, "src", "window", "index.html"), join(windowOut, "index.html"));
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(windowOut, "start.css"));
+writeFileSync(join(windowOut, "index.html"), startPage(readFileSync(join(root, "src", "window", "index.html"), "utf8"), "MOSS"));
 // MOSS's app-icon family (build/family, drawn by scripts/make-app-icons.py): shipped beside the built main
 // process so the running app can wear one (src/main/app-icon.ts).
 cpSync(join(root, "build", "family"), join(out, "main", "app-icons"), { recursive: true });
