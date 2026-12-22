@@ -306,7 +306,7 @@
   "squares_subtract": "subtract",
   "stamp": "stamp",
   "star": "star",
-  "star_filled": "star",
+  "star_filled": "star:filled",
   "step_back": "step-back",
   "step_back_filled": "step-back",
   "step_forward": "step-forward",

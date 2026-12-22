@@ -22,6 +22,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, write
 import { dirname, join, resolve } from "node:path";
 import { commonControls, disclosurePainter, editorIcons, namedPainter } from "./ui-icons";
 import { checkBundledRegistry, panelControls, panelSource } from "./panel-icons";
+import { symbolModule } from "./ui-symbols";
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 export const PINS_FILE = "vendor/craft/pins.json";
@@ -380,6 +381,8 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), id === "lightcraft" ? panelSource(id) : editorIcons(id));
   }
+  // A control written as a character (▲, ✓) shows the kit's drawing too: the web shell installs this once.
+  writeFileSync(join(dir, `apps/${id}-web/src/moss_symbols.rs`), symbolModule());
   if (editor.assets !== undefined) await putAssets(dir, editor.assets);
   if (editor.craftFonts === true) {
     const fonts = join(into, "craft-fonts");

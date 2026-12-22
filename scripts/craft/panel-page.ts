@@ -2,21 +2,28 @@
 // import methods as the panel. Only the location of the web build is different.
 import { Editor } from "../../plugins/office/client/editor";
 import { appById as office } from "../../plugins/office/shared/apps";
-import { PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
+import { FigEditor, PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
 import { LightEditor } from "../../plugins/creative/client/light";
 import { appById as creative } from "../../plugins/creative/shared/apps";
 import { LIBRARY } from "../../plugins/creative/shared/library";
 import { FilmEditor } from "../../plugins/media/client/editor";
 import { EffectEditor } from "../../plugins/media/client/effect-editor";
 import { appById as media } from "../../plugins/media/shared/apps";
-import type { Panel } from "./panel-icons";
+import type { Canvas } from "./panel-sample";
 import { editorTheme } from "../../vendor/craft/host-theme";
 import theme from "../../plugins/moss/plugins/base-theme/theme.json" with { type: "json" };
 
 interface Files { glue: string; wasm: string }
 
-function client(id: Panel, files: Files) {
+function client(id: Canvas, files: Files) {
   switch (id) {
+    case "gridcraft": {
+      // The Sheets panel's default look: MOSS's toolbar is the command bar.
+      const sheets = new Editor({ ...office(id)!, ...files });
+      sheets.setChrome("none");
+      return sheets;
+    }
+    case "figcraft": return new FigEditor({ ...creative(id)!, ...files });
     case "wordcraft":
     case "deckcraft": return new Editor({ ...office(id)!, ...files });
     case "vectorcraft": return new VectorEditor({ ...creative(id)!, ...files });
@@ -29,16 +36,16 @@ function client(id: Panel, files: Files) {
   }
 }
 
-export async function show(id: Panel, files: Files, documentName: string) {
+export async function show(id: Canvas, files: Files, documentName: string) {
   const panel = client(id, files);
   const bytes = new Uint8Array(await (await fetch("/sample")).arrayBuffer());
   const base = new URL("/build/", location.href).href;
   console.info("MOSS preview starting");
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const mode = dark ? "dark" : "light";
-  const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor;
+  const bundled = panel instanceof VectorEditor || panel instanceof PdfEditor || panel instanceof LightEditor || panel instanceof FigEditor || id === "gridcraft";
   panel.attach(document.body);
-  if (bundled) {
+  if (bundled && "setTheme" in panel) {
     const tokens = { ...theme.tokens, ...(dark ? theme.dark.tokens : {}), appearance: mode };
     panel.setTheme(editorTheme(tokens, id === "pdfcraft" ? { controlPin: null } : {}));
   }
@@ -81,7 +88,7 @@ export async function show(id: Panel, files: Files, documentName: string) {
   // Three canvases receive the actual MOSS host theme. The others have
   // a local appearance preference, independent of the browser's scheme.
   if (bundled) {
-    if (panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
+    if (id !== "gridcraft" && panel.canvas.getAttribute("data-moss-appearance") !== mode) throw new Error(id + " did not receive the host theme");
   } else if (panel instanceof Editor) {
     await panel.call("execute", id === "deckcraft" ? ["view.dark", { on: dark }] : ["ui.dark", { value: dark }]);
   } else {

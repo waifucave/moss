@@ -1,0 +1,250 @@
+diff --git a/apps/vectorcraft-web/src/web.rs b/apps/vectorcraft-web/src/web.rs
+index 3d24036..5444c7d 100644
+--- a/apps/vectorcraft-web/src/web.rs
++++ b/apps/vectorcraft-web/src/web.rs
+@@ -26,6 +26,10 @@ use crate::file_drops::{DragPosition, DropBatch, FileDrops};
+ use crate::locks::WebLocks;
+ use crate::pencil::SharedPointers;
+ 
++#[cfg(target_arch = "wasm32")]
++#[path = "moss_symbols.rs"]
++mod moss_symbols;
++
+ pub(crate) type Inbox = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+ 
+ /// The files waiting to open, by where they came from (`Services::inbox` and `page_inbox`). The
+@@ -138,6 +142,7 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
+             web_options(),
+             Box::new(move |cc| {
+                 let ctx = &cc.egui_ctx;
++                moss_symbols::install(ctx);
+                 crate::fonts::spawn_background_fonts(ctx.clone());
+                 let loss = GraphicsLoss::default();
+                 watch_canvas(&page, &loss, ctx);
+diff --git a/crates/ui-egui/src/dialogs/graph_type.rs b/crates/ui-egui/src/dialogs/graph_type.rs
+index 1d75fd7..9af0f36 100644
+--- a/crates/ui-egui/src/dialogs/graph_type.rs
++++ b/crates/ui-egui/src/dialogs/graph_type.rs
+@@ -19,19 +19,18 @@
+ 
+ use std::ops::RangeInclusive;
+ 
+-use craft::behavior::{ColumnWidth, Mixed};
++use craft::behavior::{ColumnWidth, IconId, Mixed};
+ use craft::theme::variant::Tone;
+ use craft::ui::choice::{Checkbox, Segmented};
+-use craft::ui::contract::{Bind, Entry, MemoProps, Props as _, Show as _, ShowContainer as _};
++use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
+ use craft::ui::dialog::{DialogId, DialogResult, DialogStack, FieldRefusal, HeldAnswer, HeldOk, StackDialog, dialog_id};
+ use craft::ui::form::Field;
+ use craft::ui::layout_components::Grid;
+ use craft::ui::notices::{Notice, NoticeLayout};
+ use craft::ui::patterns::form_dialogs::FormDialog;
+ use craft::ui::pickers::Select;
+-use craft::ui::primitives::{Glyph, IconSpec};
++use craft::ui::primitives::IconSpec;
+ use craft::ui::runtime::env::Label;
+-use craft::ui::style::UiTokens;
+ use craft::ui::text::{NumberField, TextField};
+ use egui::{Context, Ui};
+ use serde_json::{Map, Value, json};
+@@ -941,29 +940,13 @@ fn tick_marks(ui: &mut Ui, v: &mut GraphTypeValues, length: &str, marks: &str) {
+     });
+ }
+ 
+-/// The picture of the type at its place in [`GraphKind::ALL`].
+-#[derive(MemoProps)]
+-struct KindGlyph(usize);
+-
+-impl Glyph for KindGlyph {
+-    fn paint(&self, painter: &egui::Painter, _: &UiTokens, rect: egui::Rect, color: egui::Color32, _: bool) {
+-        if let Some(kind) = GraphKind::ALL.get(self.0) {
+-            paint_kind(painter, rect, *kind, color);
+-        }
+-    }
+-}
+-
+-static KIND_GLYPHS: [KindGlyph; 9] =
+-    [KindGlyph(0), KindGlyph(1), KindGlyph(2), KindGlyph(3), KindGlyph(4), KindGlyph(5), KindGlyph(6), KindGlyph(7), KindGlyph(8)];
+-
+ /// The nine Type buttons. With series picked, the types that cannot go in the graph are off.
+ fn type_row(ui: &mut Ui, v: &mut GraphTypeValues, s: &GraphSubject) {
+     let own = (!s.series.is_empty()).then(|| graph_kind(v, s));
+     let entries: Vec<Entry<&'static str>> = GraphKind::ALL
+         .iter()
+-        .zip(&KIND_GLYPHS)
+-        .map(|(&kind, glyph)| {
+-            Entry::new(kind.id(), kind_name(kind)).icon(IconSpec::glyph(glyph)).enabled(own.is_none_or(|graph| kind.combines_with(graph)))
++        .map(|&kind| {
++            Entry::new(kind.id(), kind_name(kind)).icon(IconSpec::svg(IconId::new(kind_icon(kind)))).enabled(own.is_none_or(|graph| kind.combines_with(graph)))
+         })
+         .collect();
+     let shown = chosen(v).map_or(Mixed::Mixed, |kind| Mixed::Same(kind.id()));
+@@ -987,84 +970,18 @@ fn kind_name(kind: GraphKind) -> &'static str {
+     }
+ }
+ 
+-/// Draw the picture of graph type `kind` in `r` with `ink`.
+-fn paint_kind(p: &egui::Painter, r: egui::Rect, kind: GraphKind, ink: egui::Color32) {
+-    let at = |x: f32, y: f32| egui::pos2(r.left() + x * r.width(), r.top() + y * r.height());
+-    let faint = ink.gamma_multiply(0.45);
+-    let block = |from: (f32, f32), to: (f32, f32), color: egui::Color32| {
+-        p.rect_filled(egui::Rect::from_two_pos(at(from.0, from.1), at(to.0, to.1)), 0.0, color);
+-    };
+-    let stroke = egui::Stroke::new(1.5, ink);
+-    // Three columns or bars: where each one starts across the picture, and how long it is.
+-    let marks = [(0.04, 0.55), (0.37, 0.95), (0.7, 0.75)];
++/// The registry's icon of a graph type: the tool's own.
++fn kind_icon(kind: GraphKind) -> &'static str {
+     match kind {
+-        GraphKind::Column | GraphKind::StackedColumn => {
+-            for (x, len) in marks {
+-                block((x, 1.0 - len), (x + 0.26, 1.0), ink);
+-                if kind == GraphKind::StackedColumn {
+-                    block((x, 1.0 - len), (x + 0.26, 1.0 - len * 0.55), faint);
+-                }
+-            }
+-        }
+-        GraphKind::Bar | GraphKind::StackedBar => {
+-            for (y, len) in marks {
+-                block((0.0, y), (len, y + 0.26), ink);
+-                if kind == GraphKind::StackedBar {
+-                    block((len * 0.55, y), (len, y + 0.26), faint);
+-                }
+-            }
+-        }
+-        GraphKind::Line | GraphKind::Area | GraphKind::Scatter => paint_points(p, &at, kind, ink),
+-        GraphKind::Pie => {
+-            let (centre, radius) = (r.center(), r.width().min(r.height()) / 2.0);
+-            p.circle_stroke(centre, radius - 0.75, stroke);
+-            let arc = (0..=8).map(|i| {
+-                let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_2 * 1.3 * i as f32 / 8.0;
+-                centre + egui::vec2(a.cos(), a.sin()) * radius
+-            });
+-            let wedge: Vec<egui::Pos2> = std::iter::once(centre).chain(arc).collect();
+-            p.add(egui::Shape::convex_polygon(wedge, ink, egui::Stroke::NONE));
+-        }
+-        GraphKind::Radar => {
+-            let (centre, radius) = (r.center(), r.width().min(r.height()) / 2.0);
+-            let ring = |reach: [f32; 5]| -> Vec<egui::Pos2> {
+-                let corner = |(i, len): (usize, &f32)| {
+-                    let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * i as f32 / 5.0;
+-                    centre + egui::vec2(a.cos(), a.sin()) * radius * *len
+-                };
+-                reach.iter().enumerate().map(corner).collect()
+-            };
+-            p.add(egui::Shape::closed_line(ring([1.0; 5]), egui::Stroke::new(1.0, faint)));
+-            p.add(egui::Shape::closed_line(ring([0.85, 0.5, 0.75, 0.45, 0.7]), stroke));
+-        }
+-    }
+-}
+-
+-/// The pictures of the line, area and scatter types: four data points joined by a line, filled
+-/// down to the baseline, or on their own with a second row of points.
+-fn paint_points(p: &egui::Painter, at: &dyn Fn(f32, f32) -> egui::Pos2, kind: GraphKind, ink: egui::Color32) {
+-    let points = [(0.05, 0.7), (0.35, 0.3), (0.65, 0.5), (0.95, 0.1)];
+-    match kind {
+-        GraphKind::Area => {
+-            // A band under each segment: the area under the line is not convex as a whole.
+-            for pair in points.windows(2) {
+-                if let [(x0, y0), (x1, y1)] = *pair {
+-                    let band = vec![at(x0, 1.0), at(x0, y0), at(x1, y1), at(x1, 1.0)];
+-                    p.add(egui::Shape::convex_polygon(band, ink, egui::Stroke::NONE));
+-                }
+-            }
+-        }
+-        GraphKind::Scatter => {
+-            for (x, y) in points.into_iter().chain([(0.2, 0.25), (0.5, 0.85), (0.8, 0.6)]) {
+-                p.circle_filled(at(x, y), 1.8, ink);
+-            }
+-        }
+-        _ => {
+-            p.add(egui::Shape::line(points.iter().map(|(x, y)| at(*x, *y)).collect(), egui::Stroke::new(1.5, ink)));
+-            for (x, y) in points {
+-                p.circle_filled(at(x, y), 2.0, ink);
+-            }
+-        }
++        GraphKind::Column => "dc-graph-column",
++        GraphKind::StackedColumn => "dc-graph-stacked-column",
++        GraphKind::Bar => "dc-graph-bar",
++        GraphKind::StackedBar => "dc-graph-stacked-bar",
++        GraphKind::Line => "dc-graph-line",
++        GraphKind::Area => "dc-graph-area",
++        GraphKind::Scatter => "dc-graph-scatter",
++        GraphKind::Pie => "dc-graph-pie",
++        GraphKind::Radar => "dc-graph-radar",
+     }
+ }
+ 
+diff --git a/crates/ui-egui/src/page_glyphs.rs b/crates/ui-egui/src/page_glyphs.rs
+index b73297c..9867f68 100644
+--- a/crates/ui-egui/src/page_glyphs.rs
++++ b/crates/ui-egui/src/page_glyphs.rs
+@@ -1,31 +1,10 @@
+-//! Glyphs drawn in code for the page-orientation and artboard-layout toggles.
++//! Glyphs drawn in code for the artboard-layout toggles.
+ 
+ use craft::ui::contract::MemoProps;
+ use craft::ui::primitives::Glyph;
+ use craft::ui::style::UiTokens;
+ use egui::{Painter, Pos2, Rect, Shape, Stroke, vec2};
+ 
+-/// A portrait or landscape sheet with a folded corner. The selected look is the button's own.
+-#[derive(MemoProps)]
+-pub struct PageGlyph {
+-    /// The sheet lies wide.
+-    pub landscape: bool,
+-}
+-
+-impl Glyph for PageGlyph {
+-    fn paint(&self, painter: &Painter, _tokens: &UiTokens, rect: Rect, color: egui::Color32, _mirrored: bool) {
+-        let size = if self.landscape { vec2(16.0, 12.0) } else { vec2(12.0, 16.0) };
+-        let page = Rect::from_center_size(rect.center(), size);
+-        let fold = 4.0;
+-        let stroke = Stroke::new(1.2, color);
+-        let outline =
+-            vec![page.left_top(), page.right_top() - vec2(fold, 0.0), page.right_top() + vec2(0.0, fold), page.right_bottom(), page.left_bottom()];
+-        painter.add(Shape::closed_line(outline, stroke));
+-        let corner = vec![page.right_top() - vec2(fold, 0.0), page.right_top() + vec2(-fold, fold), page.right_top() + vec2(0.0, fold)];
+-        painter.add(Shape::line(corner, stroke));
+-    }
+-}
+-
+ /// Small artboards in the grid cells `tiles` (column, row), faded, and over them their order as a
+ /// line from a dot on the first to an arrowhead on the last.
+ #[derive(MemoProps)]
+diff --git a/crates/ui-egui/src/panels/properties/artboard_sections.rs b/crates/ui-egui/src/panels/properties/artboard_sections.rs
+index c9e8a58..2af0ede 100644
+--- a/crates/ui-egui/src/panels/properties/artboard_sections.rs
++++ b/crates/ui-egui/src/panels/properties/artboard_sections.rs
+@@ -21,7 +21,6 @@ use vectorcraft_engine::cmd::newdoc;
+ 
+ use super::object_sections::HALVES;
+ use crate::VectorcraftApp;
+-use crate::page_glyphs::PageGlyph;
+ use crate::panels::{artboards, transform};
+ 
+ /// Edit Artboards (the Artboard tool): a Transform section with the active artboard's reference
+@@ -140,11 +139,6 @@ pub(crate) fn artboard_presets(app: &VectorcraftApp) -> Vec<(&'static str, Vec<n
+         .collect()
+ }
+ 
+-/// A portrait page, the Portrait button's icon.
+-static PORTRAIT: PageGlyph = PageGlyph { landscape: false };
+-/// A landscape page, the Landscape button's icon.
+-static LANDSCAPE: PageGlyph = PageGlyph { landscape: true };
+-
+ /// The Preset menu and the Portrait and Landscape buttons. Dialogs keep the chosen size in their
+ /// draft until OK. With `fits` (Artboard Options) the menu starts with Fit to Artwork Bounds and Fit
+ /// to Selected Art, each enabled by its entry; the second return value is a chosen Fit: false for
+@@ -190,8 +184,8 @@ pub(crate) fn artboard_size_controls(
+             });
+             // Two toggles rather than a segmented control: a click on the shown orientation must still turn
+             // the other selected artboards.
+-            for (is_landscape, label, glyph) in [(false, tl!("Portrait"), &PORTRAIT), (true, tl!("Landscape"), &LANDSCAPE)] {
+-                let out = ToggleButton::new(label, Bind::given(landscape == is_landscape)).icon(IconSpec::glyph(glyph)).icon_only().show(ui);
++            for (is_landscape, label, glyph) in [(false, tl!("Portrait"), "orientation_portrait"), (true, tl!("Landscape"), "orientation_landscape")] {
++                let out = ToggleButton::new(label, Bind::given(landscape == is_landscape)).icon(IconSpec::svg(IconId::new(glyph))).icon_only().show(ui);
+                 if out.value().is_some() {
+                     orientation = Some(is_landscape);
+                 }

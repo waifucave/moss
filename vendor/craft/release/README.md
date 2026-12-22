@@ -51,6 +51,7 @@ stops the build.
 
 Design and Sheets use the UI kit through their respective `0005-moss-icons.patch` files.
 Photo library's `0014-moss-icons.patch` connects its drawing commands and preserves rotation.
+Each editor's `moss-symbols` patch does the same for controls written as a character or drawn by hand.
 `vendor/craft/README.md` describes each change in full.
 
 Design uses jpeg-encoder 0.7.1. This software is based in part on the work of the Independent JPEG Group.

@@ -1,0 +1,28 @@
+{
+  "$comment": "Characters the editors use as a control's picture (a reorder button's ▲, a menu's ✓), and the MOSS drawing each shows in the interface's own text. A document's text never passes here. Key names (⌘ ⇧) and the arrows of sentences and shortcuts stay letters.",
+  "families": ["semibold", "tab-title", "ui", "ui-bold"],
+  "drawings": {
+    "chevron-up": ["▲", "▴", "⏶"],
+    "chevron-down": ["▼", "▾", "⏷"],
+    "chevron-left": ["◀", "◂", "⏴"],
+    "chevron-right": ["▶", "▸", "⏵"],
+    "check": ["✓", "✔"],
+    "close": ["✕", "✖"],
+    "star:filled": ["★"],
+    "star": ["☆"],
+    "warning": ["⚠"],
+    "gear": ["⚙"],
+    "trash": ["🗑"],
+    "pencil": ["✏"],
+    "reset": ["↺"],
+    "reply": ["↳"],
+    "arrow-up": ["⬆"],
+    "arrow-down": ["⬇"],
+    "arrow-left": ["⬅"],
+    "arrow-right": ["➡"],
+    "arrow-up-left": ["⬉"],
+    "arrow-up-right": ["⬈"],
+    "arrow-down-left": ["⬋"],
+    "arrow-down-right": ["⬊"]
+  }
+}

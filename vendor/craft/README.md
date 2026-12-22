@@ -143,7 +143,8 @@ it links to no outside chat or site; the credit and licences stay (below).
 
 The master drawings, grid and stroke live in `packages/plugin-sdk/src/ui/icons/icons.json`.
 `scripts/craft/ui-icons.ts` turns those contours into Rust paths once at build time.
-Controls keep the editor's size, neutral foreground, disabled opacity and reading direction.
+Controls keep the editor's size, its own ink, disabled opacity and reading direction: a colour that carries a meaning
+(a set star, a warning, a running stopwatch) stays. A name ending in `:filled` paints the inside of the kit's own outline.
 Document artwork keeps its own renderer.
 
 - Design and Sheets use their respective `0005-moss-icons.patch` files in
@@ -157,7 +158,36 @@ Document artwork keeps its own renderer.
   `panel-icons.json` follow the versions in their plugin manifests. They use the new drawings
   inside the canvases in CI previews. Published packages keep their existing controls until rebuilt.
 
+### Controls written as a character, and small marks drawn by hand
+
+An editor also writes some controls as a character (▲ and ▼ on a reorder button, ✓ before a menu's choice, ★). The kit
+draws those through one hook: egui asks a priority `GlyphRasterizer` about each cluster before any font, and
+`scripts/craft/ui-symbols.ts` generates it (`moss_symbols.rs`) from `symbols.json`. Only the interface's font families
+are answered, so a cell's or a page's text keeps its faces, and sentences, shortcuts and key names stay letters.
+The patches that install it in each web shell also put the kit's icon where the editor drew one with lines:
+
+- `gridcraft/patches/0006-moss-symbols.patch`: the hook in `apps/gridcraft-web/src/web.rs`; stock dropdowns take the
+  chevron of the other pickers (`src/icons.rs` `combo_arrow` and its callers); the filter menu's two sort arrows.
+- `figcraft/patches/0006-moss-symbols.patch`: the hook; the credits' dropdown; the Present button's triangle
+  (`panels/right.rs`); the two text-direction buttons (`panels/typography/fields.rs`).
+- `vectorcraft/patches/0006-moss-symbols.patch`: the hook; the nine graph types and the portrait and landscape buttons
+  use the icons the registry already has (`dialogs/graph_type.rs`, `panels/properties/artboard_sections.rs`,
+  `page_glyphs.rs`).
+- `pdfcraft/patches/0011-moss-symbols.patch`: the hook; a tab group's chevron (`src/tab_group.rs`).
+- `lightcraft/patches/0015-moss-symbols.patch`: the hook; the check, close and arrow marks of the face, keyword, filter
+  and import tiles (`panels/{person,unnamed,keywording,keyword_list,chips}.rs`, `panels/detail/{info,masks}.rs`,
+  `dialogs/import/body.rs`), a hidden section's eye (`widgets.rs`) and the anchor grids' arrows (`dialogs/export.rs`,
+  `dialogs/settings/slide_overlays.rs`); a shortcut's remove button (`dialogs/keymap.rs`).
+
+Marks that show data or state keep their own drawing: a checkbox's tick, a keyframe's diamond, a colour's swatch and its
+slash, bullets, arrowhead and warp previews, rulers and handles.
+
 ### Picture checks
+
+Every `craft-build.yml` run with a web build also takes pictures of it as it ships, and of the build the plugins pin today,
+through the panel's own client (`scripts/craft/shipped-shots.mjs`, artifact `craft-<editor>-pictures`, two pixels to a
+point). `pictures_of` takes them again of an earlier run, without building. `scenes.json` lists the menus and panels to open.
+
 
 For each of the five bundled editors, run `craft-build.yml` with the `web` target. Builds of different
 editors can run together. The `web_builds` input of `picture-craft.yml` accepts a comma-separated

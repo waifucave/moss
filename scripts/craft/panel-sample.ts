@@ -2,15 +2,19 @@
 // from the public editor packages and the normal full-window picture job.
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { richDocx, titledPptx } from "../acceptance/craft-fixtures";
-import { onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
+import { richDocx, richXlsx, titledPptx } from "../acceptance/craft-fixtures";
+import { designRestJson, onePagePdf, smallSvg, solidPng } from "../acceptance/creative-step";
 import { panelNames, type Panel } from "./panel-icons";
 import { pickFiles } from "./stage-web";
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 
+/** Every editor MOSS can picture: the seven panels with recorded names, and Sheets and Design. */
+export type Canvas = Panel | "gridcraft" | "figcraft";
+export const canvases: readonly Canvas[] = [...panelNames, "gridcraft", "figcraft"];
+
 /** Trunk can also build worker modules, including PDF's OCR worker. Match the
  * editor entry point and the exact binary its glue loads. */
-export function previewFiles(id: Panel, paths: readonly string[]) {
+export function previewFiles(id: Canvas, paths: readonly string[]) {
   const pair = id === "lightcraft" || id === "filmcraft" || id === "effectcraft"
     ? { glue: id + "_web.js", wasm: id + "_web_bg.wasm" }
     : pickFiles(id, paths);
@@ -19,10 +23,12 @@ export function previewFiles(id: Panel, paths: readonly string[]) {
   return pair;
 }
 
-function sample(id: Panel): [string, Uint8Array] {
+function sample(id: Canvas): [string, Uint8Array] {
   switch (id) {
     case "wordcraft": return ["Report.docx", richDocx()];
     case "deckcraft": return ["Deck.pptx", titledPptx(solidPng(96, 72, [135, 113, 90]))];
+    case "gridcraft": return ["Budget.xlsx", richXlsx()];
+    case "figcraft": return ["Design.json", designRestJson("Design")];
     case "vectorcraft": return ["Logo.svg", smallSvg("Logo")];
     case "pdfcraft": return ["Plan.pdf", onePagePdf("CRAFT PICTURE")];
     case "lightcraft": return ["Amber.png", solidPng(96, 64, [210, 122, 44])];
@@ -32,10 +38,10 @@ function sample(id: Panel): [string, Uint8Array] {
 }
 
 if (import.meta.main) {
-  const id = panelNames.find(panel => panel === process.argv[2]);
+  const id = canvases.find(panel => panel === process.argv[2]);
   const out = process.argv[3];
   const dist = process.argv[4];
-  if (!id || !out || !dist || process.env.GITHUB_WORKFLOW !== "picture-craft" || process.env.GITHUB_ACTIONS !== "true")
+  if (!id || !out || !dist || !["picture-craft", "craft-build"].includes(process.env.GITHUB_WORKFLOW ?? "") || process.env.GITHUB_ACTIONS !== "true")
     throw new Error("Expected an editor picture job");
   const files = previewFiles(id, readdirSync(dist));
   const [name, data] = sample(id);

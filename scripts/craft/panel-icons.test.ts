@@ -5,6 +5,7 @@ import { join } from "node:path";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import built from "../../vendor/craft/icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
+import { drawnPath } from "./ui-icons";
 import { bundledPanel, checkBundledRegistry, exportPanels, panelControls, panelNames, type Panel } from "./panel-icons";
 
 const counts = {
@@ -53,12 +54,21 @@ test("the seven panels have a drawing for each of the recorded command and tool 
       for (const [command, drawing] of commands) {
         expect(index[command], id).toBe(drawing);
         expect(rust).toContain(registry ? JSON.stringify(command) : "Icon::" + command);
-        const svg = readFileSync(join(dir, "svg", drawing + ".svg"), "utf8");
-        expect(svg).toContain('d="' + art.paths[drawing] + '"');
+        const svg = readFileSync(join(dir, "svg", drawing.replace(":", "-") + ".svg"), "utf8");
+        expect(svg).toContain('d="' + drawnPath(drawing) + '"');
         expect(svg).toContain('stroke="currentColor" stroke-width="' + art.stroke + '"');
       }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a set star and an empty one are told apart by their inside, and a grid is a grid", () => {
+  const photos = panelControls("lightcraft");
+  expect(photos.get("StarFilled")).toBe("star:filled");
+  expect(photos.get("Star")).toBe("star");
+  expect(drawnPath("star:filled")).toBe(art.paths.star);
+  expect(drawnPath("no-such-drawing:filled")).toBe("");
+  expect(panelControls("vectorcraft").get("grid-3x3")).toBe("gridlines");
 });
 
 test("similar panel commands retain their directions and their distinct tool meanings", () => {

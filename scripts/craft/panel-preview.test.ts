@@ -11,7 +11,7 @@ test("Vector uses a specific MOSS control in each slot of the right-hand icon co
   const commands = new Map<string, string>([...Object.entries(shared), ...panelControls("vectorcraft")]);
   const rail = panels.vectorcraft.rail;
   expect(rail.map(name => commands.get(name))).toEqual([
-    "palette", "colour-wheels", "styles", "brush", "spray-symbol", "pattern-repeat",
+    "palette", "colour-wheels", "styles", "brush", "spray-symbol", "gridlines",
     "stroke-style", "gradient-linear", "opacity", "controls", "design", "artboard",
     "free-transform", "objects-left", "combine", "type", "paragraph", "text-cursor",
     "history", "play", "info", "map",
@@ -38,7 +38,8 @@ test("all 23 font group positions have a kit drawing, including seven widget arr
     expect(source).toContain('"dropdown" => 0,');
   }
   expect(disclosurePainter()).toContain('"dropdown" => &[ // chevron-right');
-  expect(disclosurePainter()).toContain("open.clamp(0.0, 1.0)");
+  // 0 points along the line, 1 down (an open row, a picker) and -1 up (a stepper's first arrow).
+  expect(disclosurePainter()).toContain("open.clamp(-1.0, 1.0)");
   expect(disclosurePainter()).toContain("if mirrored { -dx }");
 });
 
@@ -63,8 +64,9 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
     const rust = panelSource(id, controls);
     if (named) expect(rust).toBe(namedPainter(controls));
     expect(rust).toContain(`Stroke::new(${art.stroke.toFixed(4)} * k, ink)`);
-    expect(rust).toContain("let ink = neutral(ink);");
-    expect(rust).toContain("from_rgba_premultiplied(grey, grey, grey, a)");
+    // A gold star, an amber warning and a lit stopwatch keep the colour the editor gives them.
+    expect(rust).not.toContain("neutral(");
+    expect(rust).not.toContain("from_rgba");
     expect(rust.includes("turn.unwrap_or")).toBe(id === "lightcraft");
     expect(rust.includes("if mirrored")).toBe(named);
     expect(rust.includes("_ => &[]")).toBe(named);

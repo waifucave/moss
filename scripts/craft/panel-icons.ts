@@ -5,9 +5,10 @@ import { join } from "node:path";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import panels from "../../vendor/craft/panel-icons.json" with { type: "json" };
 import pins from "../../vendor/craft/pins.json" with { type: "json" };
-import { enumPainter, namedPainter } from "./ui-icons";
+import { drawnPath, enumPainter, namedPainter } from "./ui-icons";
 
-type Icon = keyof typeof art.paths;
+/** A kit drawing by name, or `<name>:filled` (ui-icons.ts). */
+type Icon = string;
 export type Panel = keyof typeof panels;
 export const panelNames = Object.keys(panels) as Panel[];
 
@@ -50,7 +51,7 @@ export function panelControls(id: Panel) {
   }
   const result = new Map<string, Icon>();
   for (const [drawing, names] of Object.entries(panel.controls)) {
-    if (!Object.hasOwn(art.paths, drawing)) throw new Error(`Unknown MOSS drawing: ${drawing}`);
+    if (!drawnPath(drawing)) throw new Error(`Unknown MOSS drawing: ${drawing}`);
     for (const name of names) {
       if (!/^[a-zA-Z][a-zA-Z0-9._-]*$/.test(name) || result.has(name)) throw new Error(`Bad or duplicate ${id} name: ${name}`);
       result.set(name, drawing as Icon);
@@ -60,7 +61,7 @@ export function panelControls(id: Panel) {
 }
 
 function drawing(name: Icon) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${art.grid}" height="${art.grid}" viewBox="0 0 ${art.grid} ${art.grid}" fill="none" stroke="currentColor" stroke-width="${art.stroke}" stroke-linecap="round" stroke-linejoin="round"><path d="${art.paths[name]}"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${art.grid}" height="${art.grid}" viewBox="0 0 ${art.grid} ${art.grid}" fill="${name.endsWith(":filled") ? "currentColor" : "none"}" stroke="currentColor" stroke-width="${art.stroke}" stroke-linecap="round" stroke-linejoin="round"><path d="${drawnPath(name)}"/></svg>`;
 }
 
 // Keep the editor's enum variant or registry key. Never generate an anonymous wildcard
@@ -82,7 +83,7 @@ export function exportPanels(dir: string) {
     writeFileSync(join(folder, "controls.json"), JSON.stringify(Object.fromEntries(controls), null, 2) + "\n");
     for (const name of controls.values()) drawings.add(name);
   }
-  for (const name of drawings) writeFileSync(join(dir, "svg", name + ".svg"), drawing(name) + "\n");
+  for (const name of drawings) writeFileSync(join(dir, "svg", name.replace(":", "-") + ".svg"), drawing(name) + "\n");
 }
 
 if (import.meta.main) {
