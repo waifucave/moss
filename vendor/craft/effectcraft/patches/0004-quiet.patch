@@ -2180,14 +2180,15 @@ index 0000000..c14f714
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..468e135
+index 0000000..7a03007
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,162 @@
 +//! MOSS: Motion in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
 +use egui::{Rect, vec2};
++use egui_kittest::kittest::Queryable as _;
 +use serde_json::json;
 +
 +use crate::EffectcraftApp;
@@ -2248,12 +2249,15 @@ index 0000000..468e135
 +    for width in [1286.0, 470.0] {
 +        std::thread::spawn(move || {
 +            let p = Panel::new(width);
-+            let (picture, more, timeline) = (p.at("panel.composition").unwrap(), p.at("quiet.more").unwrap(), p.at("panel.timeline").unwrap());
++            let (picture, more, timeline) = (p.at("viewer.comp").unwrap(), p.at("quiet.more").unwrap(), p.at("panel.Timeline").unwrap());
 +            assert!(picture.min.y >= parts::TOP, "{picture:?} is under the strip");
 +            assert!(picture.max.y <= more.min.y, "{picture:?} is behind the bar at {more:?}");
 +            assert!(more.max.y <= timeline.min.y, "the bar at {more:?} is over the timeline at {timeline:?}");
 +            assert!(timeline.max.y <= 698.0);
-+            assert!(p.at("header.home").is_none() && p.at("viewer.controls").is_none() && p.at("timeline.search").is_none(), "the editor's own chrome is drawn");
++            assert!(
++                p.at("header.home").is_none() && p.at("viewer.controls").is_none() && p.at("timeline.search").is_none(),
++                "the editor's own chrome is drawn"
++            );
 +        })
 +        .join()
 +        .unwrap();
@@ -2265,7 +2269,7 @@ index 0000000..468e135
 +    let mut p = Panel::new(1286.0);
 +    let id = p.h.state().session.active_comp_arc().unwrap().layers[0].id.0;
 +    let bar = p.at(&format!("timeline.layer.{id}.bar")).unwrap();
-+    let card = p.at("panel.timeline").unwrap();
++    let card = p.at("panel.Timeline").unwrap();
 +    assert!(bar.width() > card.width() * 0.9, "the whole length shows: {bar:?} in {card:?}");
 +    p.press(&format!("timeline.layer.{id}.bar"));
 +    assert_eq!(p.h.state().session.state.selected_layers.iter().map(|l| l.0).collect::<Vec<_>>(), [id]);
@@ -2334,7 +2338,7 @@ index 0000000..468e135
 +    assert!(parts::open().left && p.at("quiet.import").is_some());
 +    parts::ask("main".into());
 +    p.frames(2);
-+    assert!(p.at("quiet.export.webm").is_some() && p.at("quiet.open.renderQueue").is_some());
++    assert!(p.at("quiet.export.webm").is_some() && p.at("quiet.open.RenderQueue").is_some());
 +    parts::ask("right".into());
 +    p.frames(2);
 +    assert!(parts::open().right && p.at("quiet.comp.settings").is_some() && p.at("quiet.export.webm").is_none());
